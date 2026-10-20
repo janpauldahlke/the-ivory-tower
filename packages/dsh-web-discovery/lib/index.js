@@ -455,6 +455,9 @@ function buildEngines(cwd) {
   }
   return engines;
 }
+function renderJson(_args, value) {
+  return [{ type: "text", text: JSON.stringify(value) }];
+}
 function registerDiscoveryTools(ctx) {
   const disposers = [];
   const unregisterSearch = ctx.tools.register({
@@ -503,7 +506,8 @@ function registerDiscoveryTools(ctx) {
           },
           recorded: { type: "string" }
         }
-      }
+      },
+      render: renderJson
     },
     execute: async (args, exec) => {
       let cwd;

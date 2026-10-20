@@ -80,6 +80,11 @@ function buildEngines(cwd: string): Partial<Record<DiscoveryEngineKind, Discover
 type ToolErrorResult = { ok: false; error: string }
 type ToolSuccessResult = Record<string, unknown>
 
+/** Sibling law (missions / agent-processes): every tool needs output.render. */
+function renderJson(_args: unknown, value: unknown) {
+  return [{ type: 'text' as const, text: JSON.stringify(value) }]
+}
+
 export function registerDiscoveryTools(ctx: Context): () => void {
   const disposers: (() => void)[] = []
 
@@ -138,6 +143,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
           recorded: { type: 'string' },
         },
       },
+      render: renderJson,
     },
     execute: async (
       args: { query?: string; engine?: DiscoveryEngineKind; limit?: number; mission_id?: string; cwd?: string },
