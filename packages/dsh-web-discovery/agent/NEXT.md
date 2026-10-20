@@ -1,44 +1,17 @@
 # NEXT — concrete next steps (in order)
 
-**State:** docs curated 2026-10-16 (this chain is now: `CONTEXT` → `PHASES` →
-`DECISIONS` → phase files; `archive/` = history). Working tree clean, tests
-green, blockers unchanged from `CRITIQUE.md`.
+**State 2026-10-20:** P_01–P_05 code + P_07 alias shipped (unpushed commits).
+Hermetic tests green in both repos. Remaining work is **operator dogfood**.
 
-1. **Unblock B2** (5 min, operator): run and paste the output into
-   `P_02.md` §audit:
-   ```
-   browser39 --version; browser39 --help; browser39 search --help; browser39 fetch --help
-   browser39 search "node fetch timeout" --output json --no-persist > /tmp/b39.json
-   ```
-   Is there snippet text in `markdown`? (2026-10-13 probe says **no** — confirm.)
-2. **Unblock B1:** open in the IDE: missions `skills/web-mission-workflow/SKILL.md`,
-   `readDiscoverySurface` (`src/host/store.ts`), `mission_fetch` + `page_quality`.
-3. **Unblock B3:** find the DSH built-in web-search tool's name and result shape
-   (source or a tool-list dump) → input for the P_03 contract freeze.
-4. **Start P_01** (agent-executable, in this order):
-   - ~~rename the profile links~~ **NOT NEEDED — see the B4 correction in
-     `CONTEXT.md`: the alias resolves correctly (DSH keys bundles by dependency
-     name); renaming would need a pnpm reinstall on the only working profile.**
-   - ~~`limit` default 10 → 5~~ **DONE 2026-10-16** (`DEFAULT_LIMIT` /
-     `MAX_LIMIT` / `clampLimit()` single source of truth; 57 smoke checks green).
-   - ~~skill text hardening in missions~~ **DONE 2026-10-16** (step 2 of
-     `skills/web-mission-workflow/SKILL.md` in the sibling repo now forbids
-     recalled URLs, gives the query recipe from the Goal, caps discovery at
-     ≤ 2 calls before the first fetch, and says `mission_fetch` is the preview;
-     committed separately in `dsh-web-missions` — needs `npm run build` there so
-     the shipped `files[]` copy is raw, so no rebuild is needed — it ships as-is).
-   - provenance log + per-mission used/exists/useful summary (needs B1);
-   - operator boots `:3090` → run the three live checks in `P_01.md` step 3.
-5. After 3 live missions, review CRITIQUE C1 (do the models obey the skill?)
-   before moving on to P_02.
+1. **Boot** `:3090` via `./agent/scripts/boot-3090.sh` if down; optional SearXNG
+   on `:8888` (README snippet — JSON format required).
+2. **Dogfood P_06** (~20 missions): fill [`../operator/dogfood-P06.md`](../operator/dogfood-P06.md)
+   (gitignored). Half with `categorizerEndpoint` set; ≥5 with `engine=searxng`.
+3. **Write verdicts** into [`P_06.md`](./P_06.md) (LLM keep/kill, browser39 #1,
+   P_07 gate, Alejandro proposal).
+4. **If P_07 gate open:** profile `ALIAS_WEB_SEARCH=1`, disable stock DSH
+   web-search, run ~5 non-mission chats; rollback = unset env.
+5. Operator **push / npm publish** when ready (agents never push).
 
-**Don't do yet:** P_04 categorizer, P_07 namespace takeover, sending the
-Alejandro proposal without numbers, any push/publish. SearXNG
-**install/pull** scripts are refused; if/when the agent *starts* the engine,
-lifecycle goes through `dsh-agent-processes` (DECISIONS §7 / §8 #7–#8) — not
-before P_05/P_06 need it. browser39 npm dep = **both** packages (DECISIONS
-§8 #10); dual-install OK; no resolve hacks; bundle-wrapper = later.
-
-~~**Add browser39 npm dep**~~ **DONE 2026-10-20** — `@aquintanar/browser39@2.0.0`
-+ `resolveBrowser39Bin` (npm `bin.js` via node, then PATH). Boot:
-`./agent/scripts/boot-3090.sh` (this repo; copy `.env.local` from example).
+**Don't:** re-litigate DECISIONS; auto-search on `mission_start` (lean = agent
+calls `discovery_search`); SearXNG install scripts; kill sacred `:8080`.

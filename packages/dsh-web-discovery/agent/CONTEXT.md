@@ -24,17 +24,19 @@ contract v1 receipt = the interface); the same agent's next turn fetches keepers
 via `mission_fetch`. URLs in / URLs out, same sequential loop, no second brain.
 The product win: **the model stops recalling URLs → fewer 404s** (DECISIONS §0).
 
-## Status (verified 2026-10-16 ~02:00)
+## Status (verified 2026-10-20)
 
 | Claim | Reality |
 | --- | --- |
-| Packaging | **Done.** `dsh-build-tools@^0.2.0`, strict prepare, name `dsh-web-discovery`, GitHub `janpauldahlke/dsh-web-discovery` (`main` clean), npm `1.0.0` latest (+ stale `0.0.0-stage` in the version list) |
-| Hermetic tests | **Green** — `npm test` 48 checks (stub SearXNG + fake browser39), re-run 2026-10-16 |
-| Live dogfood | **No.** `:3090` is down, so `discovery: off` until booted. **The profile link is fine, not stale** — see the B4 correction below |
-| Engines on this box | Discovery depends on **`@aquintanar/browser39@2.0.0`** (same pin as missions — dual install OK, DECISIONS §8 #10); PATH cargo 1.7.1 is **not** the law. **no SearXNG** until P_02 (`:8888`). Pins: `ENV.md` (gitignored) |
-| Acceptance boot | **`./agent/scripts/boot-3090.sh`** (this repo) — agent owns `:3090`; sacred `:3080`/`:8080` untouched |
-| Current tool surface | **One verb:** `discovery_search { query, engine?, limit?, mission_id?, cwd? }`; auto order is still `searxng → browser39` (flip is P_02); `limit` default still **10** (P_01 step 7 changes it to 5) |
-| Decisions | **All settled** — `DECISIONS.md` is the Fable-5 verdict with amendments folded in. Preview/scan cut, YaCy dropped, categorizer = optional in-tool stage, same-loop law locked. **Do not re-litigate.** |
+| Packaging | **Done.** `dsh-build-tools@^0.2.0`, name `dsh-web-discovery`, export `./discovery` for missions |
+| Hermetic tests | **Green** — `npm test` 73 checks (stub SearXNG + fake browser39 + LLM stub) |
+| Plan P_01–P_05 / P_07 code | **Shipped** (commits on `main`, unpushed). P_06 = operator dogfood in `operator/dogfood-P06.md` (gitignored) |
+| Live dogfood | **Operator.** Fill `operator/dogfood-P06.md`; verdicts → `agent/P_06.md` |
+| Engines on this box | `@aquintanar/browser39@2.0.0` (npm); SearXNG optional `:8888`. Pins: `ENV.md` (gitignored) |
+| Acceptance boot | **`./agent/scripts/boot-3090.sh`** — agent owns `:3090`; sacred `:3080`/`:8080` untouched |
+| Current tool surface | `discovery_search` (contract v1 + heuristic/LLM categorizer); optional `web_search` alias via `ALIAS_WEB_SEARCH=1`. Auto order **browser39 → searxng**; `limit` default **5** |
+| Missions | Sibling depends on this package (`file:../dsh-web-discovery`); registers `discovery_search` if companion plugin absent |
+| Decisions | **Settled** — do not re-litigate. |
 
 ## Product contract (do not break)
 
