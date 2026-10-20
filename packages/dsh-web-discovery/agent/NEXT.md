@@ -12,6 +12,11 @@ Hermetic tests green in both repos. Remaining work is **operator dogfood**.
 4. **If P_07 gate open:** profile `ALIAS_WEB_SEARCH=1`, disable stock DSH
    web-search, run ~5 non-mission chats; rollback = unset env.
 5. Operator **push / npm publish** when ready (agents never push).
+6. **Outro (after P_06 verdicts):** fresh harness compile + profile install on
+   **`:3070`** with bare `dsh-web-*` package names (no `dsh-local-*` dual
+   symlinks). See [`P_06.md`](./P_06.md) §Outro. Do not run during the `:3090`
+   dogfood ride.
 
 **Don't:** re-litigate DECISIONS; auto-search on `mission_start` (lean = agent
-calls `discovery_search`); SearXNG install scripts; kill sacred `:8080`.
+calls `discovery_search`); SearXNG install scripts; kill sacred `:8080`; dig
+or rename the working profile’s dual symlink wiring before the `:3070` prove.
