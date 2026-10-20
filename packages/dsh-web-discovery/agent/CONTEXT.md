@@ -1,9 +1,9 @@
 # CONTEXT — cold-start handover (authoritative)
 
-**Read order for a new session:** this file → [`PHASES.md`](./PHASES.md) →
-[`DECISIONS.md`](./DECISIONS.md) → your phase file → [`NEXT.md`](./NEXT.md).
-Everything in [`archive/`](./archive/) is **superseded history** — do not
-implement from it.
+**Read order for a new session:** this file → [`CONCLUSION.md`](./CONCLUSION.md)
+(product verdict) → [`PHASES.md`](./PHASES.md) → [`DECISIONS.md`](./DECISIONS.md)
+→ your phase file → [`NEXT.md`](./NEXT.md). Everything in [`archive/`](./archive/)
+is **superseded history** — do not implement from it.
 
 **Repos:** this one (`~/dev/dsh-web-discovery`) + sibling
 `~/dev/dsh-web-missions` (npm `dsh-web-missions@1.0.0`, dsh.pub PR #139 merged).
