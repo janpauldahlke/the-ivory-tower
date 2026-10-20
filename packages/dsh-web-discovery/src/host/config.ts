@@ -197,7 +197,7 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
       if (typeof value !== 'string') {
         throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a string`)
       }
-      ;(config as Record<string, string | number | boolean>)[spec.key] = value
+      ;(config as unknown as Record<string, string | number | boolean>)[spec.key] = value
     } else if (spec.kind === 'boolean') {
       if (typeof value !== 'boolean') {
         throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a boolean`)

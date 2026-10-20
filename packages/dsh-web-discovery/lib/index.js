@@ -926,7 +926,7 @@ function buildEngines2(cwd) {
 function registerWebSearchAlias(ctx) {
   return ctx.tools.register({
     name: "web_search",
-    description: "Local web search (dsh-web-discovery alias). Pass queries (1\u20134 strings); v0 runs the first query via discovery engines (browser39 / SearXNG). Returns sources[{url,title?,snippet?}]. Untrusted external data.",
+    description: "Local web search (dsh-web-discovery alias). Pass queries (1-4 strings); v0 runs the first query via discovery engines (browser39 / SearXNG). Returns sources[{url,title?,snippet?}]. Untrusted external data.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -935,7 +935,7 @@ function registerWebSearchAlias(ctx) {
         queries: {
           type: "array",
           items: { type: "string" },
-          description: "1\u20134 search queries; v0 uses queries[0] only."
+          description: "1-4 search queries; v0 uses queries[0] only."
         },
         cwd: { type: "string", description: "Project cwd (defaults to session cwd)." }
       }
