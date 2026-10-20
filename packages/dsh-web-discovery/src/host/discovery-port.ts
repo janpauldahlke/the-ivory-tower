@@ -17,7 +17,13 @@ export interface DiscoveryHit {
 
 export type DiscoveryEngineKind = 'searxng' | 'browser39'
 
-export const DISCOVERY_ENGINES: readonly DiscoveryEngineKind[] = ['searxng', 'browser39']
+/** Auto order (DECISIONS §6 / P_02): browser39 first, SearXNG fall-through. */
+export const DISCOVERY_ENGINES: readonly DiscoveryEngineKind[] = ['browser39', 'searxng']
+
+/** Wall-clock budget per discovery_search across all engines (DECISIONS §2). */
+export const MAX_DISCOVERY_MS = 45_000
+/** Soft cap for the browser39 attempt inside the total budget. */
+export const MAX_BROWSER39_MS = 25_000
 
 /** Default results per search (DECISIONS §2: 5 — the main model judges a small
  *  table nearly for free, and every extra row is token tax in the receipt).
@@ -30,7 +36,7 @@ export const MAX_LIMIT = 50
 export interface SearchOptions {
   /** Max results to return (default DEFAULT_LIMIT). */
   limit?: number
-  /** Pin one engine; absent = auto (try searxng, then browser39). */
+  /** Pin one engine; absent = auto (browser39 then searxng). */
   engine?: DiscoveryEngineKind
 }
 
@@ -59,6 +65,8 @@ export type DiscoveryErrorCode =
    *  reports HTTP 202 with no results). Engine-availability failure → maps to
    *  no_engine at the tool layer (fall through / next engine), not search_failed. */
   | 'browser39_blocked'
+  /** Wall-clock budget exhausted across engines (P_02 / DECISIONS §2). */
+  | 'budget_exhausted'
 
 /** Engine-level failure with a stable code (never thrown into the tool layer
  *  unrendered — the tool maps it to the `{ ok: false, error }` contract). */

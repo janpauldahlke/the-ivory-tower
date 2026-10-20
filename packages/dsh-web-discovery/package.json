@@ -26,7 +26,7 @@
   "scripts": {
     "build": "node build.mjs && tsc --noEmit",
     "smoke": "node build.mjs && node scripts/smoke-m7.mjs",
-    "test": "node scripts/smoke-m7.mjs",
+    "test": "node build.mjs && node scripts/smoke-m7.mjs",
     "prepare": "node build.mjs"
   },
   "keywords": [

@@ -1,5 +1,7 @@
 // src/host/discovery-port.ts
-var DISCOVERY_ENGINES = ["searxng", "browser39"];
+var DISCOVERY_ENGINES = ["browser39", "searxng"];
+var MAX_DISCOVERY_MS = 45e3;
+var MAX_BROWSER39_MS = 25e3;
 var DEFAULT_LIMIT = 5;
 var MAX_LIMIT = 50;
 var DiscoveryEngineError = class extends Error {
@@ -105,7 +107,7 @@ function defaultRunner(timeoutMs) {
     );
   });
 }
-var DEFAULT_TIMEOUT_MS2 = 3e4;
+var DEFAULT_TIMEOUT_MS2 = 25e3;
 var SERP_CHROME_HOST = "duckduckgo.com";
 function unwrapSerpHref(href) {
   let u;
@@ -210,6 +212,8 @@ function engineReason(kind, error) {
       return "browser39 search binary not found";
     case "browser39_blocked":
       return "browser39 blocked by the search engine (bot challenge / rate limit)";
+    case "budget_exhausted":
+      return "discovery wall-clock budget exhausted";
     default:
       return `${kind} engine error (${error.code})`;
   }
@@ -220,6 +224,10 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
     return { ok: false, error: "query_required: pass a non-empty search query" };
   }
   const limit = clampLimit(opts.limit);
+  const now = deps.nowMs ?? (() => Date.now());
+  const started = now();
+  const maxTotal = deps.maxDiscoveryMs ?? MAX_DISCOVERY_MS;
+  const maxB39 = deps.maxBrowser39Ms ?? MAX_BROWSER39_MS;
   const candidates = opts.engine ? [opts.engine] : DISCOVERY_ENGINES.filter((k) => deps.engines[k] !== void 0);
   if (candidates.length === 0) {
     return {
@@ -229,6 +237,13 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
   }
   const failures = [];
   for (const kind of candidates) {
+    const elapsed = now() - started;
+    if (elapsed >= maxTotal) {
+      return {
+        ok: false,
+        error: `budget_exhausted: discovery exceeded ${maxTotal}ms across engines (${failures.join("; ") || "no engine answered in time"})`
+      };
+    }
     const engine = deps.engines[kind];
     if (!engine) {
       failures.push(
@@ -236,11 +251,15 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
       );
       continue;
     }
+    if (kind === "browser39" && elapsed >= maxB39) {
+      failures.push(`browser39 skipped (already ${elapsed}ms \u2265 ${maxB39}ms soft cap)`);
+      continue;
+    }
     try {
       const urls = await engine.search(query, { limit });
       return { ok: true, query, engine: engine.kind, count: urls.length, urls };
     } catch (error) {
-      if (error instanceof DiscoveryEngineError && (error.code === "searxng_unreachable" || error.code === "browser39_missing" || error.code === "browser39_blocked")) {
+      if (error instanceof DiscoveryEngineError && (error.code === "searxng_unreachable" || error.code === "browser39_missing" || error.code === "browser39_blocked" || error.code === "budget_exhausted")) {
         failures.push(engineReason(engine.kind, error));
         continue;
       }
@@ -427,6 +446,8 @@ export {
   DiscoveryConfigError,
   DiscoveryEngineError,
   DiscoveryStoreError,
+  MAX_BROWSER39_MS,
+  MAX_DISCOVERY_MS,
   MAX_LIMIT,
   clampLimit,
   configPath,

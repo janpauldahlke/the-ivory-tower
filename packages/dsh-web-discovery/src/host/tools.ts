@@ -107,7 +107,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
         engine: {
           type: 'string',
           enum: [...DISCOVERY_ENGINES],
-          description: 'Pin one engine; omit to auto-select (searxng first, then browser39).',
+          description: 'Pin one engine; omit to auto-select (browser39 first, then searxng).',
         },
         limit: { type: 'number', description: `Max results (default ${DEFAULT_LIMIT}, clamped to 1..${MAX_LIMIT}).` },
         mission_id: {

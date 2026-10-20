@@ -8,6 +8,8 @@ export {
   DEFAULT_LIMIT,
   DISCOVERY_ENGINES,
   DiscoveryEngineError,
+  MAX_BROWSER39_MS,
+  MAX_DISCOVERY_MS,
   MAX_LIMIT,
 } from './discovery-port.ts'
 export type {

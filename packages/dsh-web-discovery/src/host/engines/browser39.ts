@@ -78,7 +78,8 @@ export function defaultRunner(timeoutMs: number): Browser39Runner {
     })
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000
+/** Default spawn timeout — soft-capped by MAX_BROWSER39_MS at the tool layer. */
+const DEFAULT_TIMEOUT_MS = 25_000
 const SERP_CHROME_HOST = 'duckduckgo.com'
 
 export interface Browser39EngineOptions {

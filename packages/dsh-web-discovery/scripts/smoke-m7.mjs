@@ -235,7 +235,7 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
 }
 {
   const r = await runDiscoverySearch({ engines: { searxng: deadSxr, browser39: goodB39 } }, 'test query')
-  check('auto-fallback: searxng dead → browser39 answers', r.ok === true && r.engine === 'browser39' && r.count === 3 && r.urls[0].url === 'https://one.example/a', J(r.ok ? { engine: r.engine, count: r.count } : r.error))
+  check('auto: browser39 answers when present (searxng dead ok)', r.ok === true && r.engine === 'browser39' && r.count === 3 && r.urls[0].url === 'https://one.example/a', J(r.ok ? { engine: r.engine, count: r.count } : r.error))
 }
 {
   const r = await runDiscoverySearch({ engines: { searxng: deadSxr, browser39: missingB39 } }, 'q', { engine: 'searxng' })
@@ -252,7 +252,9 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
   const CHALLENGE_PAGE = { url: 'u', title: 't', status: 202, links: [] }
   const blockedB39 = createBrowser39Engine({ bin: 'b39', runner: fakeRunner(CHALLENGE_PAGE) })
   const rAuto = await runDiscoverySearch({ engines: { searxng: deadSxr, browser39: blockedB39 } }, 'q')
-  check('auto: searxng dead + browser39 blocked → no_engine naming the block', rAuto.ok === false && rAuto.error.startsWith('no_engine:') && /blocked/.test(rAuto.error), J(rAuto.error))
+  check('auto: browser39 blocked + searxng dead → no_engine naming the block', rAuto.ok === false && rAuto.error.startsWith('no_engine:') && /blocked/.test(rAuto.error), J(rAuto.error))
+  const rFall = await runDiscoverySearch({ engines: { searxng: createSearxngEngine({ endpoint: sxrEndpoint }), browser39: blockedB39 } }, 'q', { limit: 1 })
+  check('auto: browser39 blocked → fall through to searxng', rFall.ok === true && rFall.engine === 'searxng', J(rFall.ok ? { engine: rFall.engine } : rFall.error))
   const rPinned = await runDiscoverySearch({ engines: { browser39: blockedB39 } }, 'q', { engine: 'browser39' })
   check('pinned browser39 blocked → no_engine naming browser39 (not search_failed)', rPinned.ok === false && rPinned.error.startsWith('no_engine:') && /browser39/.test(rPinned.error), J(rPinned.error))
 }
@@ -261,10 +263,14 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
   check('empty query → query_required', r.ok === false && r.error.startsWith('query_required:'), J(r.error))
 }
 {
-  const sxrHits = await createSearxngEngine({ endpoint: sxrEndpoint }).search('q', { limit: 1 })
   const r = await runDiscoverySearch({ engines: { searxng: createSearxngEngine({ endpoint: sxrEndpoint }), browser39: goodB39 } }, 'q', { limit: 1 })
-  check('auto: searxng alive wins first (limit 1)', r.ok === true && r.engine === 'searxng' && r.urls[0].url === 'https://alpha.example/one', J(r.ok ? { engine: r.engine, first: r.urls[0]?.url } : r.error))
-  void sxrHits
+  check('auto: browser39 wins first when both alive (P_02 order)', r.ok === true && r.engine === 'browser39', J(r.ok ? { engine: r.engine, first: r.urls[0]?.url } : r.error))
+  // Budget: clock already past max → budget_exhausted before any engine runs.
+  const rBudget = await runDiscoverySearch(
+    { engines: { browser39: goodB39 }, maxDiscoveryMs: 10, nowMs: (() => { let t = 0; return () => (t += 100) })() },
+    'q',
+  )
+  check('budget_exhausted when wall clock spent', rBudget.ok === false && rBudget.error.startsWith('budget_exhausted:'), J(rBudget.error))
 }
 
 // --- limit default / clamp (DECISIONS §2: default 5, ceiling 50) ---------------
