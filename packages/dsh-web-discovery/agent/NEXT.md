@@ -33,4 +33,7 @@ green, blockers unchanged from `CRITIQUE.md`.
    before moving on to P_02.
 
 **Don't do yet:** P_04 categorizer, P_07 namespace takeover, sending the
-Alejandro proposal without numbers, any push/publish.
+Alejandro proposal without numbers, any push/publish. SearXNG
+**install/pull** scripts are refused; if/when the agent *starts* the engine,
+lifecycle goes through `dsh-agent-processes` (DECISIONS §7 / §8 #7–#8) — not
+before P_05/P_06 need it.

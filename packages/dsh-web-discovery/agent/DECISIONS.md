@@ -171,8 +171,17 @@ Skill copy for missions `web-mission-workflow`:
 - The categorizer never fetches, never rewrites queries, never loops.
 - No cloud categorizer **by default** (opt-in only, labelled `llm-remote`).
 - No sidebar UI.
-- No vendored SearXNG/YaCy install scripts beyond a README snippet.
+- No vendored SearXNG/YaCy **install/pull** scripts beyond a README snippet
+  (operator already has Docker / image; we do not consent→download for them).
 - No new engines beyond `browser39` + `searxng`.
+
+**Engine process ownership (locked 2026-10-20):** if the *agent* starts
+SearXNG (or any long-lived engine helper), it **owns** that process end-to-end.
+Prefer tracking through **`dsh-agent-processes`** (`process_start` with port,
+`process_wait_ready`, `process_stop`) — never raw `bash &`. Clean startup and
+clean teardown are non-negotiable: tracked-only kill, no orphan children, no
+silent kill of foreign PIDs on `:8888`. Advanced path still allowed: operator
+runs Docker themselves and discovery only HTTP-talks to an already-up engine.
 
 ---
 
@@ -186,6 +195,8 @@ Skill copy for missions `web-mission-workflow`:
 | 4 | Batch preview? | Moot (preview cut; `mission_fetch` is the preview) |
 | 5 | Same loop vs categorizer vs subagent | Same loop + optional in-tool categorizer (§3–4) |
 | 6 | Engine order | browser39 first (lock), fast fall-through on blocked (§6) |
+| 7 | SearXNG Docker install script? | **No.** README snippet only — no consent→pull (2026-10-20) |
+| 8 | Who owns a process the agent started? | **The agent**, via `dsh-agent-processes`. Clean start + teardown required; tracked-only kill (2026-10-20) |
 
 ---
 
