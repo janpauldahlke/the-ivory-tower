@@ -14,9 +14,11 @@ var CONFIG_DIR = "web-discovery";
 var CONFIG_FILENAME = "config.json";
 var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
 var DEFAULT_BROWSER39_BIN = "browser39";
+var DEFAULT_RECEIPT_CHAR_BUDGET = 6e3;
 var DEFAULT_CONFIG = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
-  browser39Bin: DEFAULT_BROWSER39_BIN
+  browser39Bin: DEFAULT_BROWSER39_BIN,
+  receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET
 };
 function resolveBrowser39Bin(configured) {
   const trimmed = configured.trim();
@@ -54,10 +56,14 @@ var DiscoveryConfigError = class extends Error {
 };
 var FIELDS = [
   { key: "searxngEndpoint", kind: "string" },
-  { key: "browser39Bin", kind: "string" }
+  { key: "browser39Bin", kind: "string" },
+  { key: "receiptCharBudget", kind: "number" }
 ];
 function configPath(cwd) {
   return join(cwd, ".dsh", CONFIG_DIR, CONFIG_FILENAME);
+}
+function clampReceiptBudget(n) {
+  return Math.min(1e5, Math.max(500, Math.round(n)));
 }
 function readDiscoveryConfig(cwd, env = process.env) {
   let file = {};
@@ -82,21 +88,32 @@ function readDiscoveryConfig(cwd, env = process.env) {
   }
   const config = { ...DEFAULT_CONFIG };
   for (const spec of FIELDS) {
-    if (spec.key in file) {
-      const value = file[spec.key];
+    if (!(spec.key in file)) continue;
+    const value = file[spec.key];
+    if (spec.kind === "string") {
       if (typeof value !== "string") {
-        throw new DiscoveryConfigError(
-          "config_corrupt",
-          `${path}: ${spec.key} must be a string`
-        );
+        throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a string`);
       }
       config[spec.key] = value;
+    } else {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a finite number`);
+      }
+      config[spec.key] = clampReceiptBudget(value);
     }
   }
   const endpoint = env.SEARXNG_ENDPOINT;
   if (endpoint !== void 0) config.searxngEndpoint = endpoint;
   const bin = env.BROWSER39_BIN;
   if (bin !== void 0) config.browser39Bin = bin;
+  const budgetEnv = env.RECEIPT_CHAR_BUDGET;
+  if (budgetEnv !== void 0 && budgetEnv.trim() !== "") {
+    const n = Number(budgetEnv);
+    if (!Number.isFinite(n)) {
+      throw new DiscoveryConfigError("config_corrupt", `RECEIPT_CHAR_BUDGET must be a finite number (got ${JSON.stringify(budgetEnv)})`);
+    }
+    config.receiptCharBudget = clampReceiptBudget(n);
+  }
   return config;
 }
 function enginesForConfig(config) {
@@ -104,6 +121,111 @@ function enginesForConfig(config) {
     searxng: config.searxngEndpoint.trim() !== "",
     browser39: config.browser39Bin.trim() !== ""
   };
+}
+
+// src/host/categorizer.ts
+var LOGIN_RE = /login|signin|sign-in|auth|sso|paywall|subscribe|cookie/i;
+var DOCS_HOST_RE = /^(docs|developer|dev|api|learn)\.|\.github\.io$/i;
+var DOCS_PATH_RE = /\/docs?\/|\/reference\/|\/api\//i;
+var FORUM_RE = /stackoverflow\.com|stackexchange\.com|reddit\.com|discourse\.|forum\./i;
+var COMMERCIAL_RE = /\/pricing|\/cart|\/shop|amazon\.|ebay\./i;
+var JUNK_RE = /pinterest\.|facebook\.com\/|twitter\.com\/|x\.com\//i;
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function queryTokens(query) {
+  return query.toLowerCase().split(/[^a-z0-9]+/i).filter((t) => t.length >= 3);
+}
+function labelFor(host, url, flags) {
+  if (flags.includes("denylisted")) return "junk";
+  if (JUNK_RE.test(host) || JUNK_RE.test(url)) return "junk";
+  if (FORUM_RE.test(host)) return "forum";
+  if (COMMERCIAL_RE.test(url) || COMMERCIAL_RE.test(host)) return "commercial";
+  if (flags.includes("docs_cue") || host.endsWith(".org") || host === "github.com") return "primary";
+  if (host.endsWith(".edu") || host.endsWith(".gov")) return "reference";
+  return "reference";
+}
+var LABEL_RANK = {
+  primary: 0,
+  reference: 1,
+  forum: 2,
+  commercial: 3,
+  junk: 4
+};
+function createHeuristicCategorizer() {
+  return {
+    categorize(query, hits, opts = {}) {
+      const denylist = (opts.denylist ?? []).map((s) => s.toLowerCase());
+      const priors = (opts.priors ?? []).map((s) => s.toLowerCase());
+      const tokens = queryTokens(query);
+      const seenHosts = /* @__PURE__ */ new Set();
+      let dropped = 0;
+      const kept = [];
+      for (const hit of hits) {
+        const host = hostOf(hit.url);
+        const flags = [];
+        if (denylist.some((d) => host.includes(d) || hit.url.toLowerCase().includes(d))) {
+          dropped++;
+          continue;
+        }
+        if (seenHosts.has(host)) flags.push("dup_host");
+        else seenHosts.add(host);
+        if (LOGIN_RE.test(hit.url) || LOGIN_RE.test(hit.title ?? "")) flags.push("login_cue");
+        if (DOCS_HOST_RE.test(host) || DOCS_PATH_RE.test(hit.url)) flags.push("docs_cue");
+        const blob = `${hit.title ?? ""} ${hit.snippet ?? ""}`.toLowerCase();
+        if (tokens.length > 0 && tokens.every((t) => !blob.includes(t) && !hit.url.toLowerCase().includes(t))) {
+          flags.push("token_miss");
+        }
+        const label = labelFor(host, hit.url, flags);
+        kept.push({
+          i: 0,
+          url: hit.url,
+          host,
+          ...hit.title ? { title: hit.title } : {},
+          ...hit.snippet ? { snippet: hit.snippet } : {},
+          flags,
+          label
+        });
+      }
+      kept.sort((a, b) => {
+        const fa = a.flags.length;
+        const fb = b.flags.length;
+        const pa = priors.some((p) => a.host.includes(p)) ? 0 : 1;
+        const pb = priors.some((p) => b.host.includes(p)) ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        if (LABEL_RANK[a.label] !== LABEL_RANK[b.label]) return LABEL_RANK[a.label] - LABEL_RANK[b.label];
+        if (fa !== fb) return fa - fb;
+        return 0;
+      });
+      return {
+        rows: kept.map((r, i) => ({ ...r, i: i + 1 })),
+        dropped,
+        categorizer: "heuristic"
+      };
+    }
+  };
+}
+var RECEIPT_CHAR_BUDGET = DEFAULT_RECEIPT_CHAR_BUDGET;
+function fitReceiptChars(rows, budget = RECEIPT_CHAR_BUDGET) {
+  const out = [];
+  let used = 0;
+  for (const row of rows) {
+    const title = row.title?.slice(0, 120);
+    const snippet = row.snippet?.slice(0, 180);
+    const cost = (row.url?.length ?? 0) + (title?.length ?? 0) + (snippet?.length ?? 0) + 32;
+    if (used + cost > budget && out.length > 0) break;
+    out.push({
+      ...row,
+      ...title !== void 0 ? { title } : {},
+      ...snippet !== void 0 ? { snippet } : {}
+    });
+    used += cost;
+  }
+  return out;
 }
 
 // src/host/engines/browser39.ts
@@ -472,7 +594,7 @@ function buildEngines(cwd) {
       });
     }
   }
-  return engines;
+  return { engines, receiptCharBudget: config.receiptCharBudget };
 }
 function renderJson(_args, value) {
   return [{ type: "text", text: JSON.stringify(value) }];
@@ -506,20 +628,27 @@ function registerDiscoveryTools(ctx) {
         type: "object",
         additionalProperties: true,
         properties: {
+          v: { type: "number" },
           ok: { type: "boolean" },
           error: { type: "string" },
           query: { type: "string" },
           engine: { type: "string" },
           count: { type: "number" },
+          dropped: { type: "number" },
+          categorizer: { type: "string" },
           urls: {
             type: "array",
             items: {
               type: "object",
               additionalProperties: true,
               properties: {
+                i: { type: "number" },
                 url: { type: "string" },
+                host: { type: "string" },
                 title: { type: "string" },
-                snippet: { type: "string" }
+                snippet: { type: "string" },
+                flags: { type: "array", items: { type: "string" } },
+                label: { type: "string" }
               }
             }
           },
@@ -533,45 +662,81 @@ function registerDiscoveryTools(ctx) {
       try {
         cwd = resolveCwd(args, exec);
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        return { v: 1, ok: false, error: error instanceof Error ? error.message : String(error) };
       }
       const limit = clampLimit(args.limit);
       let result;
+      let receiptCharBudget;
       try {
-        const engines = buildEngines(cwd);
-        result = await runDiscoverySearch({ engines }, args.query ?? "", {
+        const built = buildEngines(cwd);
+        receiptCharBudget = built.receiptCharBudget;
+        result = await runDiscoverySearch({ engines: built.engines }, args.query ?? "", {
           engine: args.engine,
           limit
         });
       } catch (error) {
-        return { ok: false, error: `internal_error: ${error instanceof Error ? error.message : String(error)}` };
+        return {
+          v: 1,
+          ok: false,
+          error: `internal_error: ${error instanceof Error ? error.message : String(error)}`
+        };
       }
-      if (!result.ok) return result;
+      if (!result.ok) {
+        return { v: 1, ok: false, error: result.error };
+      }
+      const categorized = createHeuristicCategorizer().categorize(result.query, result.urls);
+      const fitted = fitReceiptChars(categorized.rows, receiptCharBudget);
+      const urls = fitted.map(({ i, url, host, title, snippet, flags, label }) => ({
+        i,
+        url,
+        host,
+        ...title ? { title } : {},
+        ...snippet ? { snippet } : {},
+        flags,
+        label
+      }));
+      const bridgeHits = urls.map(({ url, title, snippet }) => ({
+        url,
+        ...title ? { title } : {},
+        ...snippet ? { snippet } : {}
+      }));
       if (!args.mission_id || !args.mission_id.trim()) {
-        return { ok: true, query: result.query, engine: result.engine, count: result.count, urls: result.urls };
+        return {
+          v: 1,
+          ok: true,
+          query: result.query,
+          engine: result.engine,
+          count: urls.length,
+          dropped: categorized.dropped,
+          categorizer: categorized.categorizer,
+          urls
+        };
       }
       const missionDir = join3(cwd, MISSION_STORE_DIR, args.mission_id.trim());
       if (!existsSync2(missionDir)) {
-        return { ok: false, error: `unknown_mission: no such mission: ${args.mission_id.trim()}` };
+        return { v: 1, ok: false, error: `unknown_mission: no such mission: ${args.mission_id.trim()}` };
       }
       try {
-        recordDiscovery(missionDir, result.urls, {
+        recordDiscovery(missionDir, bridgeHits, {
           query: result.query,
           engine: result.engine,
           at: (/* @__PURE__ */ new Date()).toISOString()
         });
       } catch (error) {
         if (error instanceof DiscoveryStoreError) {
-          return { ok: false, error: `${error.code}: ${error.message}` };
+          return { v: 1, ok: false, error: `${error.code}: ${error.message}` };
         }
-        return { ok: false, error: `record_failed: ${error instanceof Error ? error.message : String(error)}` };
+        return { v: 1, ok: false, error: `record_failed: ${error instanceof Error ? error.message : String(error)}` };
       }
       return {
+        v: 1,
         ok: true,
         query: result.query,
         engine: result.engine,
-        count: result.count,
-        urls: result.urls,
+        count: urls.length,
+        dropped: categorized.dropped,
+        categorizer: categorized.categorizer,
+        urls,
         recorded: join3(args.mission_id.trim(), "discovery.json")
       };
     }

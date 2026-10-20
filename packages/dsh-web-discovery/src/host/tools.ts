@@ -23,6 +23,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHeuristicCategorizer, fitReceiptChars } from './categorizer.ts'
 import { enginesForConfig, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
 import { createBrowser39Engine } from './engines/browser39.ts'
 import { createSearxngEngine } from './engines/searxng.ts'
@@ -60,7 +61,10 @@ const CWD_PARAM = {
   description: 'Working directory holding the .dsh store (defaults to the agent session cwd).',
 }
 
-function buildEngines(cwd: string): Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> {
+function buildEngines(cwd: string): {
+  engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>>
+  receiptCharBudget: number
+} {
   const config = readDiscoveryConfig(cwd)
   const presence = enginesForConfig(config)
   const engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> = {}
@@ -74,7 +78,7 @@ function buildEngines(cwd: string): Partial<Record<DiscoveryEngineKind, Discover
       })
     }
   }
-  return engines
+  return { engines, receiptCharBudget: config.receiptCharBudget }
 }
 
 type ToolErrorResult = { ok: false; error: string }
@@ -123,20 +127,27 @@ export function registerDiscoveryTools(ctx: Context): () => void {
         type: 'object',
         additionalProperties: true,
         properties: {
+          v: { type: 'number' },
           ok: { type: 'boolean' },
           error: { type: 'string' },
           query: { type: 'string' },
           engine: { type: 'string' },
           count: { type: 'number' },
+          dropped: { type: 'number' },
+          categorizer: { type: 'string' },
           urls: {
             type: 'array',
             items: {
               type: 'object',
               additionalProperties: true,
               properties: {
+                i: { type: 'number' },
                 url: { type: 'string' },
+                host: { type: 'string' },
                 title: { type: 'string' },
                 snippet: { type: 'string' },
+                flags: { type: 'array', items: { type: 'string' } },
+                label: { type: 'string' },
               },
             },
           },
@@ -153,47 +164,85 @@ export function registerDiscoveryTools(ctx: Context): () => void {
       try {
         cwd = resolveCwd(args, exec)
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { v: 1, ok: false, error: error instanceof Error ? error.message : String(error) }
       }
       const limit = clampLimit(args.limit)
       let result
+      let receiptCharBudget: number
       try {
-        const engines = buildEngines(cwd)
-        result = await runDiscoverySearch({ engines }, args.query ?? '', {
+        const built = buildEngines(cwd)
+        receiptCharBudget = built.receiptCharBudget
+        result = await runDiscoverySearch({ engines: built.engines }, args.query ?? '', {
           engine: args.engine,
           limit,
         })
       } catch (error) {
-        return { ok: false, error: `internal_error: ${error instanceof Error ? error.message : String(error)}` }
+        return {
+          v: 1,
+          ok: false,
+          error: `internal_error: ${error instanceof Error ? error.message : String(error)}`,
+        }
       }
-      if (!result.ok) return result
+      if (!result.ok) {
+        return { v: 1, ok: false, error: result.error }
+      }
+
+      const categorized = createHeuristicCategorizer().categorize(result.query, result.urls)
+      const fitted = fitReceiptChars(categorized.rows, receiptCharBudget)
+      const urls = fitted.map(({ i, url, host, title, snippet, flags, label }) => ({
+        i,
+        url,
+        host,
+        ...(title ? { title } : {}),
+        ...(snippet ? { snippet } : {}),
+        flags,
+        label,
+      }))
+
+      // discovery.json stays the lean bridge shape (url/title/snippet) for missions.
+      const bridgeHits = urls.map(({ url, title, snippet }) => ({
+        url,
+        ...(title ? { title } : {}),
+        ...(snippet ? { snippet } : {}),
+      }))
 
       if (!args.mission_id || !args.mission_id.trim()) {
-        // Omit `recorded` when not writing (avoid null vs string schema scars).
-        return { ok: true, query: result.query, engine: result.engine, count: result.count, urls: result.urls }
+        return {
+          v: 1,
+          ok: true,
+          query: result.query,
+          engine: result.engine,
+          count: urls.length,
+          dropped: categorized.dropped,
+          categorizer: categorized.categorizer,
+          urls,
+        }
       }
       const missionDir = join(cwd, MISSION_STORE_DIR, args.mission_id.trim())
       if (!existsSync(missionDir)) {
-        return { ok: false, error: `unknown_mission: no such mission: ${args.mission_id.trim()}` }
+        return { v: 1, ok: false, error: `unknown_mission: no such mission: ${args.mission_id.trim()}` }
       }
       try {
-        recordDiscovery(missionDir, result.urls, {
+        recordDiscovery(missionDir, bridgeHits, {
           query: result.query,
           engine: result.engine,
           at: new Date().toISOString(),
         })
       } catch (error) {
         if (error instanceof DiscoveryStoreError) {
-          return { ok: false, error: `${error.code}: ${error.message}` }
+          return { v: 1, ok: false, error: `${error.code}: ${error.message}` }
         }
-        return { ok: false, error: `record_failed: ${error instanceof Error ? error.message : String(error)}` }
+        return { v: 1, ok: false, error: `record_failed: ${error instanceof Error ? error.message : String(error)}` }
       }
       return {
+        v: 1,
         ok: true,
         query: result.query,
         engine: result.engine,
-        count: result.count,
-        urls: result.urls,
+        count: urls.length,
+        dropped: categorized.dropped,
+        categorizer: categorized.categorizer,
+        urls,
         recorded: join(args.mission_id.trim(), 'discovery.json'),
       }
     },

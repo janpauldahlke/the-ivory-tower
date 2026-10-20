@@ -83,6 +83,228 @@ function createSearxngEngine(opts) {
   };
 }
 
+// src/host/config.ts
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+var CONFIG_DIR = "web-discovery";
+var CONFIG_FILENAME = "config.json";
+var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
+var DEFAULT_BROWSER39_BIN = "browser39";
+var DEFAULT_RECEIPT_CHAR_BUDGET = 6e3;
+var DEFAULT_CONFIG = {
+  searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
+  browser39Bin: DEFAULT_BROWSER39_BIN,
+  receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET
+};
+function resolveBrowser39Bin(configured) {
+  const trimmed = configured.trim();
+  if (trimmed === "") return null;
+  if (trimmed !== DEFAULT_BROWSER39_BIN) {
+    return { cmd: trimmed, prefixArgs: [] };
+  }
+  try {
+    const require2 = createRequire(import.meta.url);
+    const pkgJson = require2.resolve("@aquintanar/browser39/package.json");
+    const binJs = join(dirname(pkgJson), "bin.js");
+    if (existsSync(binJs)) {
+      return { cmd: process.execPath, prefixArgs: [binJs] };
+    }
+  } catch {
+  }
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir === "") continue;
+    const candidate = join(dir, "browser39");
+    try {
+      if (statSync(candidate).mode & 73) {
+        return { cmd: candidate, prefixArgs: [] };
+      }
+    } catch {
+    }
+  }
+  return { cmd: "browser39", prefixArgs: [] };
+}
+var DiscoveryConfigError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "DiscoveryConfigError";
+  }
+};
+var FIELDS = [
+  { key: "searxngEndpoint", kind: "string" },
+  { key: "browser39Bin", kind: "string" },
+  { key: "receiptCharBudget", kind: "number" }
+];
+function configPath(cwd) {
+  return join(cwd, ".dsh", CONFIG_DIR, CONFIG_FILENAME);
+}
+function clampReceiptBudget(n) {
+  return Math.min(1e5, Math.max(500, Math.round(n)));
+}
+function readDiscoveryConfig(cwd, env = process.env) {
+  let file = {};
+  const path = configPath(cwd);
+  try {
+    const raw = readFileSync(path, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new DiscoveryConfigError("config_corrupt", `${path} must be a JSON object`);
+    }
+    file = parsed;
+  } catch (error) {
+    if (error.code === "ENOENT") {
+    } else if (error instanceof DiscoveryConfigError) {
+      throw error;
+    } else {
+      throw new DiscoveryConfigError(
+        "config_corrupt",
+        `${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+  const config = { ...DEFAULT_CONFIG };
+  for (const spec of FIELDS) {
+    if (!(spec.key in file)) continue;
+    const value = file[spec.key];
+    if (spec.kind === "string") {
+      if (typeof value !== "string") {
+        throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a string`);
+      }
+      config[spec.key] = value;
+    } else {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a finite number`);
+      }
+      config[spec.key] = clampReceiptBudget(value);
+    }
+  }
+  const endpoint = env.SEARXNG_ENDPOINT;
+  if (endpoint !== void 0) config.searxngEndpoint = endpoint;
+  const bin = env.BROWSER39_BIN;
+  if (bin !== void 0) config.browser39Bin = bin;
+  const budgetEnv = env.RECEIPT_CHAR_BUDGET;
+  if (budgetEnv !== void 0 && budgetEnv.trim() !== "") {
+    const n = Number(budgetEnv);
+    if (!Number.isFinite(n)) {
+      throw new DiscoveryConfigError("config_corrupt", `RECEIPT_CHAR_BUDGET must be a finite number (got ${JSON.stringify(budgetEnv)})`);
+    }
+    config.receiptCharBudget = clampReceiptBudget(n);
+  }
+  return config;
+}
+function enginesForConfig(config) {
+  return {
+    searxng: config.searxngEndpoint.trim() !== "",
+    browser39: config.browser39Bin.trim() !== ""
+  };
+}
+
+// src/host/categorizer.ts
+var LOGIN_RE = /login|signin|sign-in|auth|sso|paywall|subscribe|cookie/i;
+var DOCS_HOST_RE = /^(docs|developer|dev|api|learn)\.|\.github\.io$/i;
+var DOCS_PATH_RE = /\/docs?\/|\/reference\/|\/api\//i;
+var FORUM_RE = /stackoverflow\.com|stackexchange\.com|reddit\.com|discourse\.|forum\./i;
+var COMMERCIAL_RE = /\/pricing|\/cart|\/shop|amazon\.|ebay\./i;
+var JUNK_RE = /pinterest\.|facebook\.com\/|twitter\.com\/|x\.com\//i;
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function queryTokens(query) {
+  return query.toLowerCase().split(/[^a-z0-9]+/i).filter((t) => t.length >= 3);
+}
+function labelFor(host, url, flags) {
+  if (flags.includes("denylisted")) return "junk";
+  if (JUNK_RE.test(host) || JUNK_RE.test(url)) return "junk";
+  if (FORUM_RE.test(host)) return "forum";
+  if (COMMERCIAL_RE.test(url) || COMMERCIAL_RE.test(host)) return "commercial";
+  if (flags.includes("docs_cue") || host.endsWith(".org") || host === "github.com") return "primary";
+  if (host.endsWith(".edu") || host.endsWith(".gov")) return "reference";
+  return "reference";
+}
+var LABEL_RANK = {
+  primary: 0,
+  reference: 1,
+  forum: 2,
+  commercial: 3,
+  junk: 4
+};
+function createHeuristicCategorizer() {
+  return {
+    categorize(query, hits, opts = {}) {
+      const denylist = (opts.denylist ?? []).map((s) => s.toLowerCase());
+      const priors = (opts.priors ?? []).map((s) => s.toLowerCase());
+      const tokens = queryTokens(query);
+      const seenHosts = /* @__PURE__ */ new Set();
+      let dropped = 0;
+      const kept = [];
+      for (const hit of hits) {
+        const host = hostOf(hit.url);
+        const flags = [];
+        if (denylist.some((d) => host.includes(d) || hit.url.toLowerCase().includes(d))) {
+          dropped++;
+          continue;
+        }
+        if (seenHosts.has(host)) flags.push("dup_host");
+        else seenHosts.add(host);
+        if (LOGIN_RE.test(hit.url) || LOGIN_RE.test(hit.title ?? "")) flags.push("login_cue");
+        if (DOCS_HOST_RE.test(host) || DOCS_PATH_RE.test(hit.url)) flags.push("docs_cue");
+        const blob = `${hit.title ?? ""} ${hit.snippet ?? ""}`.toLowerCase();
+        if (tokens.length > 0 && tokens.every((t) => !blob.includes(t) && !hit.url.toLowerCase().includes(t))) {
+          flags.push("token_miss");
+        }
+        const label = labelFor(host, hit.url, flags);
+        kept.push({
+          i: 0,
+          url: hit.url,
+          host,
+          ...hit.title ? { title: hit.title } : {},
+          ...hit.snippet ? { snippet: hit.snippet } : {},
+          flags,
+          label
+        });
+      }
+      kept.sort((a, b) => {
+        const fa = a.flags.length;
+        const fb = b.flags.length;
+        const pa = priors.some((p) => a.host.includes(p)) ? 0 : 1;
+        const pb = priors.some((p) => b.host.includes(p)) ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        if (LABEL_RANK[a.label] !== LABEL_RANK[b.label]) return LABEL_RANK[a.label] - LABEL_RANK[b.label];
+        if (fa !== fb) return fa - fb;
+        return 0;
+      });
+      return {
+        rows: kept.map((r, i) => ({ ...r, i: i + 1 })),
+        dropped,
+        categorizer: "heuristic"
+      };
+    }
+  };
+}
+var RECEIPT_CHAR_BUDGET = DEFAULT_RECEIPT_CHAR_BUDGET;
+function fitReceiptChars(rows, budget = RECEIPT_CHAR_BUDGET) {
+  const out = [];
+  let used = 0;
+  for (const row of rows) {
+    const title = row.title?.slice(0, 120);
+    const snippet = row.snippet?.slice(0, 180);
+    const cost = (row.url?.length ?? 0) + (title?.length ?? 0) + (snippet?.length ?? 0) + 32;
+    if (used + cost > budget && out.length > 0) break;
+    out.push({
+      ...row,
+      ...title !== void 0 ? { title } : {},
+      ...snippet !== void 0 ? { snippet } : {}
+    });
+    used += cost;
+  }
+  return out;
+}
+
 // src/host/engines/browser39.ts
 import { execFile } from "node:child_process";
 function defaultRunner(timeoutMs) {
@@ -277,8 +499,8 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
 }
 
 // src/host/discovery-store.ts
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync as readFileSync2, renameSync, writeFileSync } from "node:fs";
+import { dirname as dirname2, join as join2 } from "node:path";
 var DISCOVERY_FILENAME = "discovery.json";
 var DiscoveryStoreError = class extends Error {
   constructor(code, message) {
@@ -288,13 +510,13 @@ var DiscoveryStoreError = class extends Error {
   }
 };
 function discoveryPath(missionDir) {
-  return join(missionDir, DISCOVERY_FILENAME);
+  return join2(missionDir, DISCOVERY_FILENAME);
 }
 function readDiscoveryFile(missionDir) {
   const path = discoveryPath(missionDir);
   let raw;
   try {
-    raw = readFileSync(path, "utf8");
+    raw = readFileSync2(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw new DiscoveryStoreError("discovery_unwritable", `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
@@ -325,7 +547,7 @@ function recordDiscovery(missionDir, hits, via) {
   file.updated_at = at;
   const path = discoveryPath(missionDir);
   const tmp = `${path}.tmp-${process.pid}`;
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname2(path), { recursive: true });
   try {
     writeFileSync(tmp, JSON.stringify(file, null, 2) + "\n");
     renameSync(tmp, path);
@@ -334,112 +556,13 @@ function recordDiscovery(missionDir, hits, via) {
   }
   return file;
 }
-
-// src/host/config.ts
-import { existsSync, readFileSync as readFileSync2, statSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname as dirname2, join as join2 } from "node:path";
-var CONFIG_DIR = "web-discovery";
-var CONFIG_FILENAME = "config.json";
-var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
-var DEFAULT_BROWSER39_BIN = "browser39";
-var DEFAULT_CONFIG = {
-  searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
-  browser39Bin: DEFAULT_BROWSER39_BIN
-};
-function resolveBrowser39Bin(configured) {
-  const trimmed = configured.trim();
-  if (trimmed === "") return null;
-  if (trimmed !== DEFAULT_BROWSER39_BIN) {
-    return { cmd: trimmed, prefixArgs: [] };
-  }
-  try {
-    const require2 = createRequire(import.meta.url);
-    const pkgJson = require2.resolve("@aquintanar/browser39/package.json");
-    const binJs = join2(dirname2(pkgJson), "bin.js");
-    if (existsSync(binJs)) {
-      return { cmd: process.execPath, prefixArgs: [binJs] };
-    }
-  } catch {
-  }
-  for (const dir of (process.env.PATH ?? "").split(":")) {
-    if (dir === "") continue;
-    const candidate = join2(dir, "browser39");
-    try {
-      if (statSync(candidate).mode & 73) {
-        return { cmd: candidate, prefixArgs: [] };
-      }
-    } catch {
-    }
-  }
-  return { cmd: "browser39", prefixArgs: [] };
-}
-var DiscoveryConfigError = class extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-    this.name = "DiscoveryConfigError";
-  }
-};
-var FIELDS = [
-  { key: "searxngEndpoint", kind: "string" },
-  { key: "browser39Bin", kind: "string" }
-];
-function configPath(cwd) {
-  return join2(cwd, ".dsh", CONFIG_DIR, CONFIG_FILENAME);
-}
-function readDiscoveryConfig(cwd, env = process.env) {
-  let file = {};
-  const path = configPath(cwd);
-  try {
-    const raw = readFileSync2(path, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new DiscoveryConfigError("config_corrupt", `${path} must be a JSON object`);
-    }
-    file = parsed;
-  } catch (error) {
-    if (error.code === "ENOENT") {
-    } else if (error instanceof DiscoveryConfigError) {
-      throw error;
-    } else {
-      throw new DiscoveryConfigError(
-        "config_corrupt",
-        `${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-  const config = { ...DEFAULT_CONFIG };
-  for (const spec of FIELDS) {
-    if (spec.key in file) {
-      const value = file[spec.key];
-      if (typeof value !== "string") {
-        throw new DiscoveryConfigError(
-          "config_corrupt",
-          `${path}: ${spec.key} must be a string`
-        );
-      }
-      config[spec.key] = value;
-    }
-  }
-  const endpoint = env.SEARXNG_ENDPOINT;
-  if (endpoint !== void 0) config.searxngEndpoint = endpoint;
-  const bin = env.BROWSER39_BIN;
-  if (bin !== void 0) config.browser39Bin = bin;
-  return config;
-}
-function enginesForConfig(config) {
-  return {
-    searxng: config.searxngEndpoint.trim() !== "",
-    browser39: config.browser39Bin.trim() !== ""
-  };
-}
 export {
   CONFIG_DIR,
   CONFIG_FILENAME,
   DEFAULT_BROWSER39_BIN,
   DEFAULT_CONFIG,
   DEFAULT_LIMIT,
+  DEFAULT_RECEIPT_CHAR_BUDGET,
   DEFAULT_SEARXNG_ENDPOINT,
   DISCOVERY_ENGINES,
   DISCOVERY_FILENAME,
@@ -449,13 +572,16 @@ export {
   MAX_BROWSER39_MS,
   MAX_DISCOVERY_MS,
   MAX_LIMIT,
+  RECEIPT_CHAR_BUDGET,
   clampLimit,
   configPath,
   createBrowser39Engine,
+  createHeuristicCategorizer,
   createSearxngEngine,
   defaultRunner,
   discoveryPath,
   enginesForConfig,
+  fitReceiptChars,
   mapSearxngRow,
   mapSerpPage,
   readDiscoveryConfig,

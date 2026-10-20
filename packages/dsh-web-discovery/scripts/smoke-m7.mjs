@@ -22,7 +22,8 @@ const {
   createBrowser39Engine, unwrapSerpHref, mapSerpPage,
   runDiscoverySearch, clampLimit, DEFAULT_LIMIT, MAX_LIMIT,
   readDiscoveryConfig, enginesForConfig, DiscoveryConfigError, DEFAULT_CONFIG,
-  resolveBrowser39Bin, DEFAULT_BROWSER39_BIN,
+  resolveBrowser39Bin, DEFAULT_BROWSER39_BIN, DEFAULT_RECEIPT_CHAR_BUDGET,
+  createHeuristicCategorizer, fitReceiptChars, RECEIPT_CHAR_BUDGET,
   readDiscoveryFile, recordDiscovery, discoveryPath, DiscoveryStoreError,
   DiscoveryEngineError,
 } = core
@@ -287,11 +288,41 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
   check('limit: search without limit caps at DEFAULT_LIMIT', r.ok === true && r.urls.length <= DEFAULT_LIMIT, J(r.ok ? r.urls.length : r.error))
 }
 
+// --- heuristic categorizer (P_03) ----------------------------------------------
+{
+  const cat = createHeuristicCategorizer()
+  const r = cat.categorize('abortsignal timeout docs', [
+    { url: 'https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal', title: 'AbortSignal - MDN' },
+    { url: 'https://stackoverflow.com/questions/1', title: 'fetch timeout?' },
+    { url: 'https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static', title: 'timeout()' },
+    { url: 'https://spam.example/login', title: 'Sign in' },
+  ], { denylist: ['spam.example'] })
+  check('categorizer: drops denylist', r.dropped === 1, J(r))
+  check('categorizer: every kept row has label', r.rows.every((row) => typeof row.label === 'string'), J(r.rows))
+  check('categorizer: mdn primary before forum', r.rows[0].host.includes('mozilla') && r.rows[0].label === 'primary', J(r.rows.map((x) => x.label + ':' + x.host)))
+  check('categorizer: dup_host flagged on second mozilla', r.rows.some((row) => row.flags.includes('dup_host')), J(r.rows))
+  const fat = Array.from({ length: 20 }, (_, i) => ({
+    i: i + 1, url: 'https://example.com/' + i, host: 'example.com',
+    title: 'T'.repeat(200), snippet: 'S'.repeat(400), flags: [], label: 'reference',
+  }))
+  const fitted = fitReceiptChars(fat, 800)
+  check('receipt size guard truncates rows', fitted.length < fat.length && fitted.length >= 1, J({ n: fitted.length, budget: RECEIPT_CHAR_BUDGET }))
+}
+
 // --- config --------------------------------------------------------------------
 const tmp = mkdtempSync(join(tmpdir(), 'web-discovery-smoke-'))
 {
   const cfg = readDiscoveryConfig(tmp, {})
-  check('config: absent file → defaults', cfg.searxngEndpoint === DEFAULT_CONFIG.searxngEndpoint && cfg.browser39Bin === 'browser39' && cfg.searxngEndpoint === 'http://127.0.0.1:8888/searxng', J(cfg))
+  check('config: absent file → defaults', cfg.searxngEndpoint === DEFAULT_CONFIG.searxngEndpoint && cfg.browser39Bin === 'browser39' && cfg.searxngEndpoint === 'http://127.0.0.1:8888/searxng' && cfg.receiptCharBudget === DEFAULT_RECEIPT_CHAR_BUDGET, J(cfg))
+}
+{
+  const dir = join(tmp, 'budget-cfg')
+  mkdirSync(join(dir, '.dsh', 'web-discovery'), { recursive: true })
+  writeFileSync(join(dir, '.dsh', 'web-discovery', 'config.json'), JSON.stringify({ receiptCharBudget: 1200 }))
+  const cfg = readDiscoveryConfig(dir, {})
+  check('config: receiptCharBudget from file', cfg.receiptCharBudget === 1200, J(cfg))
+  const cfgEnv = readDiscoveryConfig(dir, { RECEIPT_CHAR_BUDGET: '900' })
+  check('config: RECEIPT_CHAR_BUDGET env beats file', cfgEnv.receiptCharBudget === 900, J(cfgEnv))
 }
 {
   mkdirSync(join(tmp, '.dsh', 'web-discovery'), { recursive: true })

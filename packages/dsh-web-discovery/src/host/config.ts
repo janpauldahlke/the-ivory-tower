@@ -7,8 +7,7 @@
  *   2. `<cwd>/.dsh/web-discovery/config.json` — OPTIONAL file; every field
  *      optional, merges over defaults; corrupt → fail loud (same discipline
  *      as the core's config); unknown keys ignored;
- *   3. env overrides: SEARXNG_ENDPOINT, BROWSER39_BIN (same names the core
- *      honors — one mechanism across the pair).
+ *   3. env overrides: SEARXNG_ENDPOINT, BROWSER39_BIN, RECEIPT_CHAR_BUDGET.
  *
  * A knob set to the EMPTY STRING disables that engine (the tool layer then
  * reports it as absent → no_engine).
@@ -28,6 +27,12 @@ export interface DiscoveryConfig {
   searxngEndpoint: string
   /** browser39 binary (path or PATH name). Empty = engine disabled. */
   browser39Bin: string
+  /**
+   * Soft char budget for the v1 receipt table (~tokens ≈ chars/4).
+   * Default 6000 (~1.5k tokens, DECISIONS §2). Override via config.json or
+   * `RECEIPT_CHAR_BUDGET`.
+   */
+  receiptCharBudget: number
 }
 
 export const CONFIG_DIR = 'web-discovery'
@@ -40,10 +45,13 @@ export const DEFAULT_SEARXNG_ENDPOINT = 'http://127.0.0.1:8888/searxng'
  * Override with an absolute path / custom name via config or `BROWSER39_BIN`.
  */
 export const DEFAULT_BROWSER39_BIN = 'browser39'
+/** Default receipt size guard (~1.5k tokens). Also exported as RECEIPT_CHAR_BUDGET. */
+export const DEFAULT_RECEIPT_CHAR_BUDGET = 6000
 
 export const DEFAULT_CONFIG: DiscoveryConfig = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
+  receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET,
 }
 
 /** Spawn shape for the search CLI (mirrors missions `resolveBrowser39Bin`). */
@@ -108,14 +116,20 @@ export class DiscoveryConfigError extends Error {
 type FieldSpec =
   | { key: 'searxngEndpoint'; kind: 'string' }
   | { key: 'browser39Bin'; kind: 'string' }
+  | { key: 'receiptCharBudget'; kind: 'number' }
 
 const FIELDS: readonly FieldSpec[] = [
   { key: 'searxngEndpoint', kind: 'string' },
   { key: 'browser39Bin', kind: 'string' },
+  { key: 'receiptCharBudget', kind: 'number' },
 ]
 
 export function configPath(cwd: string): string {
   return join(cwd, '.dsh', CONFIG_DIR, CONFIG_FILENAME)
+}
+
+function clampReceiptBudget(n: number): number {
+  return Math.min(100_000, Math.max(500, Math.round(n)))
 }
 
 export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): DiscoveryConfig {
@@ -143,15 +157,18 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
 
   const config: DiscoveryConfig = { ...DEFAULT_CONFIG }
   for (const spec of FIELDS) {
-    if (spec.key in file) {
-      const value = file[spec.key]
+    if (!(spec.key in file)) continue
+    const value = file[spec.key]
+    if (spec.kind === 'string') {
       if (typeof value !== 'string') {
-        throw new DiscoveryConfigError(
-          'config_corrupt',
-          `${path}: ${spec.key} must be a string`,
-        )
+        throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a string`)
       }
       config[spec.key] = value
+    } else {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a finite number`)
+      }
+      config[spec.key] = clampReceiptBudget(value)
     }
   }
   // env overrides win over the file (operator can redirect without touching disk).
@@ -159,6 +176,14 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
   if (endpoint !== undefined) config.searxngEndpoint = endpoint
   const bin = env.BROWSER39_BIN
   if (bin !== undefined) config.browser39Bin = bin
+  const budgetEnv = env.RECEIPT_CHAR_BUDGET
+  if (budgetEnv !== undefined && budgetEnv.trim() !== '') {
+    const n = Number(budgetEnv)
+    if (!Number.isFinite(n)) {
+      throw new DiscoveryConfigError('config_corrupt', `RECEIPT_CHAR_BUDGET must be a finite number (got ${JSON.stringify(budgetEnv)})`)
+    }
+    config.receiptCharBudget = clampReceiptBudget(n)
+  }
   return config
 }
 

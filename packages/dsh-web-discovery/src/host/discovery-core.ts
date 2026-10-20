@@ -24,6 +24,13 @@ export { createSearxngEngine, mapSearxngRow } from './engines/searxng.ts'
 export type { SearxngEngineOptions } from './engines/searxng.ts'
 
 export {
+  createHeuristicCategorizer,
+  fitReceiptChars,
+  RECEIPT_CHAR_BUDGET,
+} from './categorizer.ts'
+export type { CategorizeResult, CategorizedRow, Categorizer, DiscoveryFlag, DiscoveryLabel } from './categorizer.ts'
+
+export {
   createBrowser39Engine,
   defaultRunner,
   mapSerpPage,
@@ -48,6 +55,7 @@ export {
   CONFIG_FILENAME,
   DEFAULT_BROWSER39_BIN,
   DEFAULT_CONFIG,
+  DEFAULT_RECEIPT_CHAR_BUDGET,
   DEFAULT_SEARXNG_ENDPOINT,
   DiscoveryConfigError,
   configPath,
