@@ -12,8 +12,8 @@ Two engines, both local, both optional (D-M7.2):
 
 | Engine | Transport | Config |
 | --- | --- | --- |
-| **SearXNG** | HTTP JSON — `GET {endpoint}/search?q=…&format=json` → `results[{url,title,content}]` | `searxng_endpoint` (default `http://127.0.0.1:8888/searxng` — not :8080, that port is llama) |
-| **`browser39 search`** | CLI — `browser39 search <q> --output json --no-persist` (fetch-shaped SERP page; DDG `uddg` redirect unwrap) | `browser39_bin` (default `browser39`; `BROWSER39_BIN` override) |
+| **`browser39 search`** | CLI — npm `@aquintanar/browser39@2.0.0` `bin.js` (not PATH cargo) | `browser39Bin` / `BROWSER39_BIN` (default auto) |
+| **SearXNG** | HTTP JSON — `GET {endpoint}/search?q=…&format=json` → `results[{url,title,content}]` | `searxngEndpoint` / `SEARXNG_ENDPOINT` (default `http://127.0.0.1:8888/searxng` — not :8080, that port is llama) |
 
 **Missing discovery is a supported state** (D-M7.3): no SearXNG running + no
 browser39 binary → the tool returns `no_engine` and the mission core degrades
@@ -24,30 +24,91 @@ scar, D4).
 
 ```
 discovery_search { query, engine?, limit?, mission_id?, cwd? }
-  → { ok: true, query, engine, count, urls: [{ url, title?, snippet? }],
-      recorded: "<mission_id>/discovery.json" | null }
-  | { ok: false, error: "no_engine: …" | "search_failed: …" | "unknown_mission: …" }
+  → { v:1, ok:true, query, engine, count, dropped, categorizer,
+      urls: [{ i, url, host, title?, snippet?, flags, label }],
+      recorded?: "<mission_id>/discovery.json" }
+  | { v:1, ok:false, error: "no_engine: …" | "search_failed: …" | "budget_exhausted: …" | … }
 ```
 
-- `engine` pins `searxng` or `browser39`; omitted = auto (searxng first, then
-  browser39 — first engine that answers wins).
-- With `mission_id`, hits are recorded into
+- `engine` pins `browser39` or `searxng`; omitted = auto (**browser39 first**, then
+  searxng — first engine that answers wins). Wall-clock budget 45s (`budget_exhausted`).
+- `limit` default **5** (clamped 1..50).
+- With `mission_id`, lean hits are recorded into
   `<cwd>/.dsh/web-missions/<mission_id>/discovery.json` (one-way bridge:
   companion writes, the core surfaces it on `mission_status`). Discovered
   URLs are **not ledger rows** (D-M7.4) — they become rows only when the
   core fetches them, through the allowlist gate.
 
+### Programmatic port (P_05)
+
+```js
+import { createDiscoveryPort } from 'dsh-web-discovery/discovery'
+const port = createDiscoveryPort(cwd)
+const hits = await port.search('query', { engine: 'auto' /* or pin */, limit: 5 })
+```
+
+Missions depends on this package and may call the port directly; `discovery.json`
+stays the **record**, not the transport. The agent still invokes `discovery_search`
+as the first tool (no auto-search on `mission_start`).
+
 ## Config (per cwd, at tool-call time)
 
-`<cwd>/.dsh/web-discovery/config.json` (optional; corrupt = fail loud),
-env overrides win: `SEARXNG_ENDPOINT`, `BROWSER39_BIN`. A knob set to the
-empty string disables that engine.
+`<cwd>/.dsh/web-discovery/config.json` (optional; corrupt = fail loud).
+
+| Knob | Default | Env |
+| --- | --- | --- |
+| `searxngEndpoint` | `http://127.0.0.1:8888/searxng` | `SEARXNG_ENDPOINT` |
+| `browser39Bin` | `browser39` (npm resolve) | `BROWSER39_BIN` |
+| `receiptCharBudget` | `6000` | `RECEIPT_CHAR_BUDGET` |
+| `categorizerEndpoint` | `""` (off) | `CATEGORIZER_ENDPOINT` |
+| `categorizerModel` | `local-categorizer` | `CATEGORIZER_MODEL` |
+| `categorizerApiKeyEnv` | `""` | `CATEGORIZER_API_KEY_ENV` |
+| `categorizerTimeoutMs` | `5000` | `CATEGORIZER_TIMEOUT_MS` |
+| `aliasWebSearch` | `false` | `ALIAS_WEB_SEARCH` |
+
+Empty string on an engine knob disables that engine.
+
+## LLM categorizer (opt-in, P_04)
+
+Off unless `categorizerEndpoint` is set. OpenAI-compatible chat completions;
+labels override heuristics; flags stay heuristic. Failures never fail the
+search (`categorizer: "heuristic (llm unavailable)"`).
+
+- Localhost endpoint → `llm-local`; anything else → `llm-remote`.
+- **Remote endpoints break local-first / ISO** — only use if you accept query
+  titles/snippets leaving the box to that host.
+- Local recipe: a 1–2B Q4 model on **llama.cpp CPU** on its **own port** (not
+  `:8080` — that is the 27B coding model). Measure p90 while the big model runs;
+  kill if >5s average or &lt;15% gain (DECISIONS §9).
+
+## Optional `web_search` alias (P_07)
+
+Set `ALIAS_WEB_SEARCH=1` **and** disable the stock DSH web-search plugin so
+names do not collide. Shape: `{ queries: string[] }` →
+`{ content?, sources:[{url,title?,snippet?}], truncated }`. Thin wrapper over
+the same core; v0 uses `queries[0]` only. Rollback = unset the env / re-enable
+stock plugin.
+
+## SearXNG (optional Docker)
+
+```bash
+# Operator-owned — no install script in this repo (DECISIONS §8 #7).
+# Critical: enable JSON format or /search?format=json returns 403.
+docker run -d --name searxng -p 8888:8080 \
+  -e SEARXNG_SECRET="$(openssl rand -hex 16)" \
+  -v "$PWD/searxng:/etc/searxng" \
+  searxng/searxng:latest
+# In settings.yml: search.formats: [html, json]
+```
+
+Queries still leave the box through upstream engines (DDG/Google/Bing via
+SearXNG or browser39). The no-cloud-LLM claim is about the agent loop, not
+SERP egress.
 
 ## Egress note (S6)
 
-SearXNG still egresses to upstream engines (Google/Bing/DDG). The no-cloud-LLM
-claim is untouched (no LLM in the loop); the allowlist covers **fetch** only —
-discovery results are candidates, gated when fetched.
+SearXNG / browser39 still egress to upstream engines. The allowlist covers
+**fetch** only — discovery results are candidates, gated when fetched.
 
 ## Build / test
 

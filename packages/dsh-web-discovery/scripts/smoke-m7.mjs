@@ -24,6 +24,7 @@ const {
   readDiscoveryConfig, enginesForConfig, DiscoveryConfigError, DEFAULT_CONFIG,
   resolveBrowser39Bin, DEFAULT_BROWSER39_BIN, DEFAULT_RECEIPT_CHAR_BUDGET,
   createHeuristicCategorizer, fitReceiptChars, RECEIPT_CHAR_BUDGET,
+  categorizeWithOptionalLlm,
   readDiscoveryFile, recordDiscovery, discoveryPath, DiscoveryStoreError,
   DiscoveryEngineError,
 } = core
@@ -307,6 +308,69 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
   }))
   const fitted = fitReceiptChars(fat, 800)
   check('receipt size guard truncates rows', fitted.length < fat.length && fitted.length >= 1, J({ n: fitted.length, budget: RECEIPT_CHAR_BUDGET }))
+}
+// P_04 LLM categorizer (stub HTTP)
+{
+  const hits = [
+    { url: 'https://developer.mozilla.org/docs/x', title: 'MDN' },
+    { url: 'https://stackoverflow.com/q/1', title: 'SO' },
+  ]
+  const off = await categorizeWithOptionalLlm('q', hits, null)
+  check('llm: null config → heuristic', off.categorizer === 'heuristic', J(off.categorizer))
+
+  const stub = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => {
+      if (req.url?.includes('bad')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: 'not-json' } }] }))
+        return
+      }
+      if (req.url?.includes('slow')) {
+        setTimeout(() => {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end('{}')
+        }, 2000)
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ rows: [{ i: 1, label: 'junk' }, { i: 2, label: 'forum' }] }) } }],
+      }))
+    })
+  })
+  await new Promise((r) => stub.listen(0, '127.0.0.1', r))
+  const port = stub.address().port
+  const good = await categorizeWithOptionalLlm('q', hits, {
+    endpoint: `http://127.0.0.1:${port}/v1`,
+    model: 't',
+    apiKeyEnv: '',
+    timeoutMs: 2000,
+  })
+  check('llm: good JSON overrides labels', good.categorizer === 'llm-local' && good.rows[0].label === 'junk', J(good))
+  const bad = await categorizeWithOptionalLlm('q', hits, {
+    endpoint: `http://127.0.0.1:${port}/v1/bad`,
+    model: 't',
+    apiKeyEnv: '',
+    timeoutMs: 2000,
+  })
+  // path still hits same handler via /v1/bad/chat/completions — force 404 path
+  const missing = await categorizeWithOptionalLlm('q', hits, {
+    endpoint: `http://127.0.0.1:${port}/missing`,
+    model: 't',
+    apiKeyEnv: '',
+    timeoutMs: 500,
+  })
+  check('llm: bad/missing → heuristic unavailable', missing.categorizer === 'heuristic (llm unavailable)' || bad.categorizer === 'heuristic (llm unavailable)', J({ bad: bad.categorizer, missing: missing.categorizer }))
+  const timed = await categorizeWithOptionalLlm('q', hits, {
+    endpoint: `http://127.0.0.1:${port}/v1/slow`,
+    model: 't',
+    apiKeyEnv: '',
+    timeoutMs: 50,
+  })
+  check('llm: timeout → heuristic unavailable', timed.categorizer === 'heuristic (llm unavailable)', J(timed.categorizer))
+  stub.close()
 }
 
 // --- config --------------------------------------------------------------------

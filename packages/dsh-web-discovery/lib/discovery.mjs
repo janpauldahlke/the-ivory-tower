@@ -92,10 +92,19 @@ var CONFIG_FILENAME = "config.json";
 var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
 var DEFAULT_BROWSER39_BIN = "browser39";
 var DEFAULT_RECEIPT_CHAR_BUDGET = 6e3;
+var DEFAULT_CATEGORIZER_ENDPOINT = "";
+var DEFAULT_CATEGORIZER_MODEL = "local-categorizer";
+var DEFAULT_CATEGORIZER_API_KEY_ENV = "";
+var DEFAULT_CATEGORIZER_TIMEOUT_MS = 5e3;
 var DEFAULT_CONFIG = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
-  receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET
+  receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET,
+  categorizerEndpoint: DEFAULT_CATEGORIZER_ENDPOINT,
+  categorizerModel: DEFAULT_CATEGORIZER_MODEL,
+  categorizerApiKeyEnv: DEFAULT_CATEGORIZER_API_KEY_ENV,
+  categorizerTimeoutMs: DEFAULT_CATEGORIZER_TIMEOUT_MS,
+  aliasWebSearch: false
 };
 function resolveBrowser39Bin(configured) {
   const trimmed = configured.trim();
@@ -134,13 +143,21 @@ var DiscoveryConfigError = class extends Error {
 var FIELDS = [
   { key: "searxngEndpoint", kind: "string" },
   { key: "browser39Bin", kind: "string" },
-  { key: "receiptCharBudget", kind: "number" }
+  { key: "categorizerEndpoint", kind: "string" },
+  { key: "categorizerModel", kind: "string" },
+  { key: "categorizerApiKeyEnv", kind: "string" },
+  { key: "receiptCharBudget", kind: "number" },
+  { key: "categorizerTimeoutMs", kind: "number" },
+  { key: "aliasWebSearch", kind: "boolean" }
 ];
 function configPath(cwd) {
   return join(cwd, ".dsh", CONFIG_DIR, CONFIG_FILENAME);
 }
 function clampReceiptBudget(n) {
   return Math.min(1e5, Math.max(500, Math.round(n)));
+}
+function clampTimeoutMs(n) {
+  return Math.min(6e4, Math.max(500, Math.round(n)));
 }
 function readDiscoveryConfig(cwd, env = process.env) {
   let file = {};
@@ -171,12 +188,19 @@ function readDiscoveryConfig(cwd, env = process.env) {
       if (typeof value !== "string") {
         throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a string`);
       }
+      ;
       config[spec.key] = value;
+    } else if (spec.kind === "boolean") {
+      if (typeof value !== "boolean") {
+        throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a boolean`);
+      }
+      config.aliasWebSearch = value;
     } else {
       if (typeof value !== "number" || !Number.isFinite(value)) {
         throw new DiscoveryConfigError("config_corrupt", `${path}: ${spec.key} must be a finite number`);
       }
-      config[spec.key] = clampReceiptBudget(value);
+      if (spec.key === "categorizerTimeoutMs") config.categorizerTimeoutMs = clampTimeoutMs(value);
+      else config.receiptCharBudget = clampReceiptBudget(value);
     }
   }
   const endpoint = env.SEARXNG_ENDPOINT;
@@ -191,7 +215,30 @@ function readDiscoveryConfig(cwd, env = process.env) {
     }
     config.receiptCharBudget = clampReceiptBudget(n);
   }
+  if (env.CATEGORIZER_ENDPOINT !== void 0) config.categorizerEndpoint = env.CATEGORIZER_ENDPOINT;
+  if (env.CATEGORIZER_MODEL !== void 0) config.categorizerModel = env.CATEGORIZER_MODEL;
+  if (env.CATEGORIZER_API_KEY_ENV !== void 0) config.categorizerApiKeyEnv = env.CATEGORIZER_API_KEY_ENV;
+  if (env.CATEGORIZER_TIMEOUT_MS !== void 0 && env.CATEGORIZER_TIMEOUT_MS.trim() !== "") {
+    const n = Number(env.CATEGORIZER_TIMEOUT_MS);
+    if (!Number.isFinite(n)) {
+      throw new DiscoveryConfigError("config_corrupt", `CATEGORIZER_TIMEOUT_MS must be a finite number`);
+    }
+    config.categorizerTimeoutMs = clampTimeoutMs(n);
+  }
+  if (env.ALIAS_WEB_SEARCH !== void 0) {
+    const v = env.ALIAS_WEB_SEARCH.trim().toLowerCase();
+    config.aliasWebSearch = v === "1" || v === "true" || v === "yes" || v === "on";
+  }
   return config;
+}
+function llmConfigFrom(config) {
+  if (!config.categorizerEndpoint.trim()) return null;
+  return {
+    endpoint: config.categorizerEndpoint.trim(),
+    model: config.categorizerModel.trim() || DEFAULT_CATEGORIZER_MODEL,
+    apiKeyEnv: config.categorizerApiKeyEnv.trim(),
+    timeoutMs: config.categorizerTimeoutMs
+  };
 }
 function enginesForConfig(config) {
   return {
@@ -303,6 +350,96 @@ function fitReceiptChars(rows, budget = RECEIPT_CHAR_BUDGET) {
     used += cost;
   }
   return out;
+}
+
+// src/host/llm-categorizer.ts
+var LABELS = /* @__PURE__ */ new Set(["primary", "reference", "forum", "commercial", "junk"]);
+function isLocalEndpoint(endpoint) {
+  try {
+    const u = new URL(endpoint);
+    return u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "::1";
+  } catch {
+    return false;
+  }
+}
+function modeForEndpoint(endpoint) {
+  return isLocalEndpoint(endpoint) ? "llm-local" : "llm-remote";
+}
+async function categorizeWithOptionalLlm(query, hits, llm, fetchImpl = fetch) {
+  const base = createHeuristicCategorizer().categorize(query, hits);
+  if (!llm || !llm.endpoint.trim()) {
+    return { ...base, categorizer: "heuristic" };
+  }
+  const apiKey = llm.apiKeyEnv ? process.env[llm.apiKeyEnv] ?? "" : "";
+  const url = llm.endpoint.replace(/\/$/, "") + "/chat/completions";
+  const payload = {
+    model: llm.model,
+    temperature: 0,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: 'Classify search hits. Reply JSON only: {"rows":[{"i":number,"label":"primary"|"reference"|"forum"|"commercial"|"junk"}]}. Use 1-based i matching input. Never invent URLs. Never fetch.'
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          query,
+          rows: base.rows.slice(0, 8).map((r) => ({
+            i: r.i,
+            url: r.url,
+            host: r.host,
+            title: r.title ?? "",
+            snippet: r.snippet ?? ""
+          }))
+        })
+      }
+    ]
+  };
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(500, llm.timeoutMs));
+    const headers = { "content-type": "application/json" };
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { ...base, categorizer: "heuristic (llm unavailable)" };
+    }
+    const body = await res.json();
+    const text = body.choices?.[0]?.message?.content ?? "";
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed.rows)) {
+      return { ...base, categorizer: "heuristic (llm unavailable)" };
+    }
+    const byI = /* @__PURE__ */ new Map();
+    for (const row of parsed.rows) {
+      const i = typeof row.i === "number" ? row.i : Number(row.i);
+      const label = typeof row.label === "string" ? row.label : "";
+      if (Number.isFinite(i) && LABELS.has(label)) {
+        byI.set(i, label);
+      }
+    }
+    if (byI.size === 0) {
+      return { ...base, categorizer: "heuristic (llm unavailable)" };
+    }
+    const rows = base.rows.map((r) => ({
+      ...r,
+      label: byI.get(r.i) ?? r.label
+    }));
+    return {
+      rows,
+      dropped: base.dropped,
+      categorizer: modeForEndpoint(llm.endpoint)
+    };
+  } catch {
+    return { ...base, categorizer: "heuristic (llm unavailable)" };
+  }
 }
 
 // src/host/engines/browser39.ts
@@ -497,6 +634,26 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
   const reason = candidates.length === 1 && opts.engine ? `${opts.engine}: ${failures[0] ?? "unavailable"}` : failures.join("; ");
   return { ok: false, error: `no_engine: ${reason} \u2014 missing discovery is a supported state; supply URLs directly (fixtures or manual)` };
 }
+function createDiscoveryPort(cwd) {
+  const config = readDiscoveryConfig(cwd);
+  const presence = enginesForConfig(config);
+  const engines = {};
+  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint });
+  if (presence.browser39) {
+    const inv = resolveBrowser39Bin(config.browser39Bin);
+    if (inv) engines.browser39 = createBrowser39Engine({ bin: inv.cmd, binPrefixArgs: inv.prefixArgs });
+  }
+  return {
+    async search(query, opts) {
+      const result = await runDiscoverySearch({ engines }, query, opts);
+      if (!result.ok) {
+        const code = result.error.startsWith("no_engine:") ? "no_engine" : result.error.startsWith("budget_exhausted:") ? "budget_exhausted" : "browser39_failed";
+        throw new DiscoveryEngineError(code, result.error);
+      }
+      return result.urls;
+    }
+  };
+}
 
 // src/host/discovery-store.ts
 import { mkdirSync, readFileSync as readFileSync2, renameSync, writeFileSync } from "node:fs";
@@ -560,6 +717,9 @@ export {
   CONFIG_DIR,
   CONFIG_FILENAME,
   DEFAULT_BROWSER39_BIN,
+  DEFAULT_CATEGORIZER_ENDPOINT,
+  DEFAULT_CATEGORIZER_MODEL,
+  DEFAULT_CATEGORIZER_TIMEOUT_MS,
   DEFAULT_CONFIG,
   DEFAULT_LIMIT,
   DEFAULT_RECEIPT_CHAR_BUDGET,
@@ -573,17 +733,21 @@ export {
   MAX_DISCOVERY_MS,
   MAX_LIMIT,
   RECEIPT_CHAR_BUDGET,
+  categorizeWithOptionalLlm,
   clampLimit,
   configPath,
   createBrowser39Engine,
+  createDiscoveryPort,
   createHeuristicCategorizer,
   createSearxngEngine,
   defaultRunner,
   discoveryPath,
   enginesForConfig,
   fitReceiptChars,
+  llmConfigFrom,
   mapSearxngRow,
   mapSerpPage,
+  modeForEndpoint,
   readDiscoveryConfig,
   readDiscoveryFile,
   recordDiscovery,

@@ -30,6 +30,9 @@ export {
 } from './categorizer.ts'
 export type { CategorizeResult, CategorizedRow, Categorizer, DiscoveryFlag, DiscoveryLabel } from './categorizer.ts'
 
+export { categorizeWithOptionalLlm, modeForEndpoint } from './llm-categorizer.ts'
+export type { CategorizerMode, LlmCategorizerConfig } from './llm-categorizer.ts'
+
 export {
   createBrowser39Engine,
   defaultRunner,
@@ -38,7 +41,7 @@ export {
 } from './engines/browser39.ts'
 export type { Browser39CliResult, Browser39EngineOptions, Browser39Runner } from './engines/browser39.ts'
 
-export { clampLimit, runDiscoverySearch } from './discovery-tool.ts'
+export { clampLimit, createDiscoveryPort, runDiscoverySearch } from './discovery-tool.ts'
 export type { DiscoveryToolDeps, DiscoveryToolResult } from './discovery-tool.ts'
 
 export {
@@ -55,11 +58,15 @@ export {
   CONFIG_FILENAME,
   DEFAULT_BROWSER39_BIN,
   DEFAULT_CONFIG,
+  DEFAULT_CATEGORIZER_ENDPOINT,
+  DEFAULT_CATEGORIZER_MODEL,
+  DEFAULT_CATEGORIZER_TIMEOUT_MS,
   DEFAULT_RECEIPT_CHAR_BUDGET,
   DEFAULT_SEARXNG_ENDPOINT,
   DiscoveryConfigError,
   configPath,
   enginesForConfig,
+  llmConfigFrom,
   readDiscoveryConfig,
   resolveBrowser39Bin,
 } from './config.ts'

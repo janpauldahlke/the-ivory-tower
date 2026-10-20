@@ -20,6 +20,13 @@
  * absent engine.
  */
 import {
+  enginesForConfig,
+  readDiscoveryConfig,
+  resolveBrowser39Bin,
+} from './config.ts'
+import { createBrowser39Engine } from './engines/browser39.ts'
+import { createSearxngEngine } from './engines/searxng.ts'
+import {
   DEFAULT_LIMIT,
   DISCOVERY_ENGINES,
   DiscoveryEngineError,
@@ -29,6 +36,7 @@ import {
   type DiscoveryEngine,
   type DiscoveryEngineKind,
   type DiscoveryHit,
+  type DiscoveryPort,
   type SearchOptions,
 } from './discovery-port.ts'
 
@@ -148,4 +156,34 @@ export async function runDiscoverySearch(
       ? `${opts.engine}: ${failures[0] ?? 'unavailable'}`
       : failures.join('; ')
   return { ok: false, error: `no_engine: ${reason} — missing discovery is a supported state; supply URLs directly (fixtures or manual)` }
+}
+
+/**
+ * Build a DiscoveryPort for a project cwd (P_05 — missions calls this
+ * directly; discovery.json remains the record, not the transport).
+ */
+export function createDiscoveryPort(cwd: string): DiscoveryPort {
+  const config = readDiscoveryConfig(cwd)
+  const presence = enginesForConfig(config)
+  const engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> = {}
+  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint })
+  if (presence.browser39) {
+    const inv = resolveBrowser39Bin(config.browser39Bin)
+    if (inv) engines.browser39 = createBrowser39Engine({ bin: inv.cmd, binPrefixArgs: inv.prefixArgs })
+  }
+  return {
+    async search(query: string, opts?: SearchOptions): Promise<DiscoveryHit[]> {
+      const result = await runDiscoverySearch({ engines }, query, opts)
+      if (!result.ok) {
+        const code =
+          result.error.startsWith('no_engine:')
+            ? 'no_engine'
+            : result.error.startsWith('budget_exhausted:')
+              ? 'budget_exhausted'
+              : 'browser39_failed'
+        throw new DiscoveryEngineError(code, result.error)
+      }
+      return result.urls
+    },
+  }
 }

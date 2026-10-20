@@ -33,6 +33,17 @@ export interface DiscoveryConfig {
    * `RECEIPT_CHAR_BUDGET`.
    */
   receiptCharBudget: number
+  /** OpenAI-compatible base URL; empty = LLM categorizer off (P_04). */
+  categorizerEndpoint: string
+  categorizerModel: string
+  /** Name of env var holding the API key (never store the key in config). */
+  categorizerApiKeyEnv: string
+  categorizerTimeoutMs: number
+  /**
+   * When true, also register the DSH-shaped `web_search` alias (P_07).
+   * Default false — avoid colliding with stock dsh web-search until opted in.
+   */
+  aliasWebSearch: boolean
 }
 
 export const CONFIG_DIR = 'web-discovery'
@@ -47,11 +58,20 @@ export const DEFAULT_SEARXNG_ENDPOINT = 'http://127.0.0.1:8888/searxng'
 export const DEFAULT_BROWSER39_BIN = 'browser39'
 /** Default receipt size guard (~1.5k tokens). Also exported as RECEIPT_CHAR_BUDGET. */
 export const DEFAULT_RECEIPT_CHAR_BUDGET = 6000
+export const DEFAULT_CATEGORIZER_ENDPOINT = ''
+export const DEFAULT_CATEGORIZER_MODEL = 'local-categorizer'
+export const DEFAULT_CATEGORIZER_API_KEY_ENV = ''
+export const DEFAULT_CATEGORIZER_TIMEOUT_MS = 5000
 
 export const DEFAULT_CONFIG: DiscoveryConfig = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
   receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET,
+  categorizerEndpoint: DEFAULT_CATEGORIZER_ENDPOINT,
+  categorizerModel: DEFAULT_CATEGORIZER_MODEL,
+  categorizerApiKeyEnv: DEFAULT_CATEGORIZER_API_KEY_ENV,
+  categorizerTimeoutMs: DEFAULT_CATEGORIZER_TIMEOUT_MS,
+  aliasWebSearch: false,
 }
 
 /** Spawn shape for the search CLI (mirrors missions `resolveBrowser39Bin`). */
@@ -116,12 +136,22 @@ export class DiscoveryConfigError extends Error {
 type FieldSpec =
   | { key: 'searxngEndpoint'; kind: 'string' }
   | { key: 'browser39Bin'; kind: 'string' }
+  | { key: 'categorizerEndpoint'; kind: 'string' }
+  | { key: 'categorizerModel'; kind: 'string' }
+  | { key: 'categorizerApiKeyEnv'; kind: 'string' }
   | { key: 'receiptCharBudget'; kind: 'number' }
+  | { key: 'categorizerTimeoutMs'; kind: 'number' }
+  | { key: 'aliasWebSearch'; kind: 'boolean' }
 
 const FIELDS: readonly FieldSpec[] = [
   { key: 'searxngEndpoint', kind: 'string' },
   { key: 'browser39Bin', kind: 'string' },
+  { key: 'categorizerEndpoint', kind: 'string' },
+  { key: 'categorizerModel', kind: 'string' },
+  { key: 'categorizerApiKeyEnv', kind: 'string' },
   { key: 'receiptCharBudget', kind: 'number' },
+  { key: 'categorizerTimeoutMs', kind: 'number' },
+  { key: 'aliasWebSearch', kind: 'boolean' },
 ]
 
 export function configPath(cwd: string): string {
@@ -130,6 +160,10 @@ export function configPath(cwd: string): string {
 
 function clampReceiptBudget(n: number): number {
   return Math.min(100_000, Math.max(500, Math.round(n)))
+}
+
+function clampTimeoutMs(n: number): number {
+  return Math.min(60_000, Math.max(500, Math.round(n)))
 }
 
 export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): DiscoveryConfig {
@@ -163,12 +197,18 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
       if (typeof value !== 'string') {
         throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a string`)
       }
-      config[spec.key] = value
+      ;(config as Record<string, string | number | boolean>)[spec.key] = value
+    } else if (spec.kind === 'boolean') {
+      if (typeof value !== 'boolean') {
+        throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a boolean`)
+      }
+      config.aliasWebSearch = value
     } else {
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw new DiscoveryConfigError('config_corrupt', `${path}: ${spec.key} must be a finite number`)
       }
-      config[spec.key] = clampReceiptBudget(value)
+      if (spec.key === 'categorizerTimeoutMs') config.categorizerTimeoutMs = clampTimeoutMs(value)
+      else config.receiptCharBudget = clampReceiptBudget(value)
     }
   }
   // env overrides win over the file (operator can redirect without touching disk).
@@ -184,7 +224,36 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
     }
     config.receiptCharBudget = clampReceiptBudget(n)
   }
+  if (env.CATEGORIZER_ENDPOINT !== undefined) config.categorizerEndpoint = env.CATEGORIZER_ENDPOINT
+  if (env.CATEGORIZER_MODEL !== undefined) config.categorizerModel = env.CATEGORIZER_MODEL
+  if (env.CATEGORIZER_API_KEY_ENV !== undefined) config.categorizerApiKeyEnv = env.CATEGORIZER_API_KEY_ENV
+  if (env.CATEGORIZER_TIMEOUT_MS !== undefined && env.CATEGORIZER_TIMEOUT_MS.trim() !== '') {
+    const n = Number(env.CATEGORIZER_TIMEOUT_MS)
+    if (!Number.isFinite(n)) {
+      throw new DiscoveryConfigError('config_corrupt', `CATEGORIZER_TIMEOUT_MS must be a finite number`)
+    }
+    config.categorizerTimeoutMs = clampTimeoutMs(n)
+  }
+  if (env.ALIAS_WEB_SEARCH !== undefined) {
+    const v = env.ALIAS_WEB_SEARCH.trim().toLowerCase()
+    config.aliasWebSearch = v === '1' || v === 'true' || v === 'yes' || v === 'on'
+  }
   return config
+}
+
+export function llmConfigFrom(config: DiscoveryConfig): {
+  endpoint: string
+  model: string
+  apiKeyEnv: string
+  timeoutMs: number
+} | null {
+  if (!config.categorizerEndpoint.trim()) return null
+  return {
+    endpoint: config.categorizerEndpoint.trim(),
+    model: config.categorizerModel.trim() || DEFAULT_CATEGORIZER_MODEL,
+    apiKeyEnv: config.categorizerApiKeyEnv.trim(),
+    timeoutMs: config.categorizerTimeoutMs,
+  }
 }
 
 export interface EnginePresence {

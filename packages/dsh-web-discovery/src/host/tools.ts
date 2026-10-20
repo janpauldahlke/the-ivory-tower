@@ -23,8 +23,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHeuristicCategorizer, fitReceiptChars } from './categorizer.ts'
-import { enginesForConfig, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
+import { fitReceiptChars } from './categorizer.ts'
+import { enginesForConfig, llmConfigFrom, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
+import { categorizeWithOptionalLlm } from './llm-categorizer.ts'
+import type { DiscoveryConfig } from './config.ts'
 import { createBrowser39Engine } from './engines/browser39.ts'
 import { createSearxngEngine } from './engines/searxng.ts'
 import { DiscoveryStoreError, recordDiscovery } from './discovery-store.ts'
@@ -63,7 +65,7 @@ const CWD_PARAM = {
 
 function buildEngines(cwd: string): {
   engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>>
-  receiptCharBudget: number
+  config: DiscoveryConfig
 } {
   const config = readDiscoveryConfig(cwd)
   const presence = enginesForConfig(config)
@@ -78,7 +80,7 @@ function buildEngines(cwd: string): {
       })
     }
   }
-  return { engines, receiptCharBudget: config.receiptCharBudget }
+  return { engines, config }
 }
 
 type ToolErrorResult = { ok: false; error: string }
@@ -168,10 +170,10 @@ export function registerDiscoveryTools(ctx: Context): () => void {
       }
       const limit = clampLimit(args.limit)
       let result
-      let receiptCharBudget: number
+      let config: DiscoveryConfig
       try {
         const built = buildEngines(cwd)
-        receiptCharBudget = built.receiptCharBudget
+        config = built.config
         result = await runDiscoverySearch({ engines: built.engines }, args.query ?? '', {
           engine: args.engine,
           limit,
@@ -187,8 +189,12 @@ export function registerDiscoveryTools(ctx: Context): () => void {
         return { v: 1, ok: false, error: result.error }
       }
 
-      const categorized = createHeuristicCategorizer().categorize(result.query, result.urls)
-      const fitted = fitReceiptChars(categorized.rows, receiptCharBudget)
+      const categorized = await categorizeWithOptionalLlm(
+        result.query,
+        result.urls,
+        llmConfigFrom(config),
+      )
+      const fitted = fitReceiptChars(categorized.rows, config.receiptCharBudget)
       const urls = fitted.map(({ i, url, host, title, snippet, flags, label }) => ({
         i,
         url,

@@ -21,7 +21,7 @@ export interface CategorizedRow {
 export interface CategorizeResult {
   rows: CategorizedRow[]
   dropped: number
-  categorizer: 'heuristic'
+  categorizer: 'heuristic' | 'llm-local' | 'llm-remote' | 'heuristic (llm unavailable)'
 }
 
 export interface CategorizerOptions {
