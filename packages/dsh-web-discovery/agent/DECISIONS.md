@@ -197,6 +197,8 @@ runs Docker themselves and discovery only HTTP-talks to an already-up engine.
 | 6 | Engine order | browser39 first (lock), fast fall-through on blocked (§6) |
 | 7 | SearXNG Docker install script? | **No.** README snippet only — no consent→pull (2026-10-20) |
 | 8 | Who owns a process the agent started? | **The agent**, via `dsh-agent-processes`. Clean start + teardown required; tracked-only kill (2026-10-20) |
+| 9 | Move missions fetch/fence into discovery (or search into missions)? | **No.** Cut stands: discovery = URL supply; missions = fetch/store/fence. Reviewed 2026-10-20 |
+| 10 | `@aquintanar/browser39` in which package.json? | **Both**, same pin (`2.0.0`). Two npm installs under dual `link:` is accepted — no shared-resolve hacks. Optional later: a thin profile bundle that wraps both repos. (2026-10-20) |
 
 ---
 

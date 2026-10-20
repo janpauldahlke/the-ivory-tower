@@ -31,7 +31,8 @@ The product win: **the model stops recalling URLs → fewer 404s** (DECISIONS §
 | Packaging | **Done.** `dsh-build-tools@^0.2.0`, strict prepare, name `dsh-web-discovery`, GitHub `janpauldahlke/dsh-web-discovery` (`main` clean), npm `1.0.0` latest (+ stale `0.0.0-stage` in the version list) |
 | Hermetic tests | **Green** — `npm test` 48 checks (stub SearXNG + fake browser39), re-run 2026-10-16 |
 | Live dogfood | **No.** `:3090` is down, so `discovery: off` until booted. **The profile link is fine, not stale** — see the B4 correction below |
-| Engines on this box | `browser39` 2.0.0 on PATH (`~/.cargo/bin/browser39`, DDG backend, `uddg` wrappers, **no snippets** — probed 2026-10-13); **no SearXNG installed** (`:8888` free, docker available). Machine pins: `ENV.md` (gitignored) |
+| Engines on this box | Discovery depends on **`@aquintanar/browser39@2.0.0`** (same pin as missions — dual install OK, DECISIONS §8 #10); PATH cargo 1.7.1 is **not** the law. **no SearXNG** until P_02 (`:8888`). Pins: `ENV.md` (gitignored) |
+| Acceptance boot | **`./agent/scripts/boot-3090.sh`** (this repo) — agent owns `:3090`; sacred `:3080`/`:8080` untouched |
 | Current tool surface | **One verb:** `discovery_search { query, engine?, limit?, mission_id?, cwd? }`; auto order is still `searxng → browser39` (flip is P_02); `limit` default still **10** (P_01 step 7 changes it to 5) |
 | Decisions | **All settled** — `DECISIONS.md` is the Fable-5 verdict with amendments folded in. Preview/scan cut, YaCy dropped, categorizer = optional in-tool stage, same-loop law locked. **Do not re-litigate.** |
 

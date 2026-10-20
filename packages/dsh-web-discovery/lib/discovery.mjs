@@ -151,13 +151,14 @@ function mapSerpPage(page, limit) {
 function createBrowser39Engine(opts) {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
   const runner = opts.runner ?? defaultRunner(timeoutMs);
+  const prefix = opts.binPrefixArgs ?? [];
   return {
     kind: "browser39",
     async search(query, searchOpts = {}) {
       const limit = searchOpts.limit ?? DEFAULT_LIMIT;
       let result;
       try {
-        result = await runner(opts.bin, ["search", query, "--output", "json", "--no-persist"]);
+        result = await runner(opts.bin, [...prefix, "search", query, "--output", "json", "--no-persist"]);
       } catch (error) {
         throw new DiscoveryEngineError(
           "browser39_missing",
@@ -316,8 +317,9 @@ function recordDiscovery(missionDir, hits, via) {
 }
 
 // src/host/config.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { existsSync, readFileSync as readFileSync2, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname as dirname2, join as join2 } from "node:path";
 var CONFIG_DIR = "web-discovery";
 var CONFIG_FILENAME = "config.json";
 var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
@@ -326,6 +328,33 @@ var DEFAULT_CONFIG = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN
 };
+function resolveBrowser39Bin(configured) {
+  const trimmed = configured.trim();
+  if (trimmed === "") return null;
+  if (trimmed !== DEFAULT_BROWSER39_BIN) {
+    return { cmd: trimmed, prefixArgs: [] };
+  }
+  try {
+    const require2 = createRequire(import.meta.url);
+    const pkgJson = require2.resolve("@aquintanar/browser39/package.json");
+    const binJs = join2(dirname2(pkgJson), "bin.js");
+    if (existsSync(binJs)) {
+      return { cmd: process.execPath, prefixArgs: [binJs] };
+    }
+  } catch {
+  }
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir === "") continue;
+    const candidate = join2(dir, "browser39");
+    try {
+      if (statSync(candidate).mode & 73) {
+        return { cmd: candidate, prefixArgs: [] };
+      }
+    } catch {
+    }
+  }
+  return { cmd: "browser39", prefixArgs: [] };
+}
 var DiscoveryConfigError = class extends Error {
   constructor(code, message) {
     super(message);
@@ -411,6 +440,7 @@ export {
   readDiscoveryConfig,
   readDiscoveryFile,
   recordDiscovery,
+  resolveBrowser39Bin,
   runDiscoverySearch,
   unwrapSerpHref
 };

@@ -51,6 +51,9 @@
       "inject": []
     }
   },
+  "dependencies": {
+    "@aquintanar/browser39": "2.0.0"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "dsh-build-tools": "^0.2.0",

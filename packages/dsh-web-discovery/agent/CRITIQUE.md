@@ -62,10 +62,12 @@ The proposal might never be merged.
 
 ## Blockers (cannot proceed without)
 
+*Refreshed 2026-10-20 — DECISIONS §8 #9–#10 (cut + dual browser39 npm).*
+
 | # | Blocker | Blocks | Who |
 | --- | --- | --- | --- |
-| B1 | Missions repo not visible to this IDE agent (skill, `readDiscoverySurface`, `mission_fetch` provenance) | P_01 step 4–6, P_05 | Operator: open as tabs / add module |
-| B2 | browser39 CLI capabilities unverified (terminal unavailable in this plugin session) | P_02 step 1 | Operator runs `--help` and pastes the output |
-| B3 | DSH built-in web-search tool name + result shape unknown | P_03 freeze, P_07 | Operator / DSH source |
-| B4 | Profile still has the stale `dsh-local-*` link; `:3090` often down | P_01 | Operator |
-| B5 | No SearXNG installed → fallback untestable live | P_02 live fall-through | Operator (docker, optional) |
+| B1 | P_01 provenance (used/exists/useful) is **missions-repo code** — still required. P_05 “always install discovery” does not move that work into this repo; it only makes the companion non-optional at install time | P_01 steps 5–6, P_05 | Agent edits `~/dev/dsh-web-missions` (tree on disk) |
+| B2 | CLI capability audit for P_02 (npm 2.0.0 binary) | P_02 step 1 | Agent — dep + resolve **done** in discovery; audit still open |
+| B3 | DSH built-in web-search name/shape | P_03 / P_07 | Later. With `DiscoveryPort` + contract v1, takeover is mostly a **thin alias** onto the receipt — still need the upstream name/args once |
+| B4 | **`:3090` acceptance** — agent-owned | P_01 live | `./agent/scripts/boot-3090.sh` (this repo); capture UI token; reuse if up; never touch `:8080` |
+| B5 | SearXNG on `:8888` | P_02 live fall-through | When the plan needs it — agent or operator `docker run` (no install script) |

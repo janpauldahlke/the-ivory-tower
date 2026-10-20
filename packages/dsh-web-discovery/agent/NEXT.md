@@ -36,4 +36,9 @@ green, blockers unchanged from `CRITIQUE.md`.
 Alejandro proposal without numbers, any push/publish. SearXNG
 **install/pull** scripts are refused; if/when the agent *starts* the engine,
 lifecycle goes through `dsh-agent-processes` (DECISIONS §7 / §8 #7–#8) — not
-before P_05/P_06 need it.
+before P_05/P_06 need it. browser39 npm dep = **both** packages (DECISIONS
+§8 #10); dual-install OK; no resolve hacks; bundle-wrapper = later.
+
+~~**Add browser39 npm dep**~~ **DONE 2026-10-20** — `@aquintanar/browser39@2.0.0`
++ `resolveBrowser39Bin` (npm `bin.js` via node, then PATH). Boot:
+`./agent/scripts/boot-3090.sh` (this repo; copy `.env.local` from example).

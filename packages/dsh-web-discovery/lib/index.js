@@ -3,12 +3,13 @@ var PLUGIN = "dsh-web-discovery";
 var VERSION = "1.0.0";
 
 // src/host/tools.ts
-import { existsSync } from "node:fs";
+import { existsSync as existsSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 
 // src/host/config.ts
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 var CONFIG_DIR = "web-discovery";
 var CONFIG_FILENAME = "config.json";
 var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
@@ -17,6 +18,33 @@ var DEFAULT_CONFIG = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN
 };
+function resolveBrowser39Bin(configured) {
+  const trimmed = configured.trim();
+  if (trimmed === "") return null;
+  if (trimmed !== DEFAULT_BROWSER39_BIN) {
+    return { cmd: trimmed, prefixArgs: [] };
+  }
+  try {
+    const require2 = createRequire(import.meta.url);
+    const pkgJson = require2.resolve("@aquintanar/browser39/package.json");
+    const binJs = join(dirname(pkgJson), "bin.js");
+    if (existsSync(binJs)) {
+      return { cmd: process.execPath, prefixArgs: [binJs] };
+    }
+  } catch {
+  }
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir === "") continue;
+    const candidate = join(dir, "browser39");
+    try {
+      if (statSync(candidate).mode & 73) {
+        return { cmd: candidate, prefixArgs: [] };
+      }
+    } catch {
+    }
+  }
+  return { cmd: "browser39", prefixArgs: [] };
+}
 var DiscoveryConfigError = class extends Error {
   constructor(code, message) {
     super(message);
@@ -162,13 +190,14 @@ function mapSerpPage(page, limit) {
 function createBrowser39Engine(opts) {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runner = opts.runner ?? defaultRunner(timeoutMs);
+  const prefix = opts.binPrefixArgs ?? [];
   return {
     kind: "browser39",
     async search(query, searchOpts = {}) {
       const limit = searchOpts.limit ?? DEFAULT_LIMIT;
       let result;
       try {
-        result = await runner(opts.bin, ["search", query, "--output", "json", "--no-persist"]);
+        result = await runner(opts.bin, [...prefix, "search", query, "--output", "json", "--no-persist"]);
       } catch (error) {
         throw new DiscoveryEngineError(
           "browser39_missing",
@@ -280,7 +309,7 @@ function createSearxngEngine(opts) {
 
 // src/host/discovery-store.ts
 import { mkdirSync, readFileSync as readFileSync2, renameSync, writeFileSync } from "node:fs";
-import { dirname, join as join2 } from "node:path";
+import { dirname as dirname2, join as join2 } from "node:path";
 var DISCOVERY_FILENAME = "discovery.json";
 var DiscoveryStoreError = class extends Error {
   constructor(code, message) {
@@ -327,7 +356,7 @@ function recordDiscovery(missionDir, hits, via) {
   file.updated_at = at;
   const path = discoveryPath(missionDir);
   const tmp = `${path}.tmp-${process.pid}`;
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname2(path), { recursive: true });
   try {
     writeFileSync(tmp, JSON.stringify(file, null, 2) + "\n");
     renameSync(tmp, path);
@@ -415,7 +444,15 @@ function buildEngines(cwd) {
   const presence = enginesForConfig(config);
   const engines = {};
   if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint });
-  if (presence.browser39) engines.browser39 = createBrowser39Engine({ bin: config.browser39Bin });
+  if (presence.browser39) {
+    const inv = resolveBrowser39Bin(config.browser39Bin);
+    if (inv) {
+      engines.browser39 = createBrowser39Engine({
+        bin: inv.cmd,
+        binPrefixArgs: inv.prefixArgs
+      });
+    }
+  }
   return engines;
 }
 function registerDiscoveryTools(ctx) {
@@ -491,7 +528,7 @@ function registerDiscoveryTools(ctx) {
         return { ok: true, query: result.query, engine: result.engine, count: result.count, urls: result.urls };
       }
       const missionDir = join3(cwd, MISSION_STORE_DIR, args.mission_id.trim());
-      if (!existsSync(missionDir)) {
+      if (!existsSync2(missionDir)) {
         return { ok: false, error: `unknown_mission: no such mission: ${args.mission_id.trim()}` };
       }
       try {

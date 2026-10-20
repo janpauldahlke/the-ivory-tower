@@ -51,5 +51,6 @@ export {
   configPath,
   enginesForConfig,
   readDiscoveryConfig,
+  resolveBrowser39Bin,
 } from './config.ts'
-export type { DiscoveryConfig, EnginePresence } from './config.ts'
+export type { Browser39Invocation, DiscoveryConfig, EnginePresence } from './config.ts'

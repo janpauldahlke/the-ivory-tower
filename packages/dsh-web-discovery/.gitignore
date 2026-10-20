@@ -1,6 +1,9 @@
 # Local-only (not published)
 
 ENV.md
+.env
+.env.*
+!.env.local.example
 
 # Build / deps
 node_modules/

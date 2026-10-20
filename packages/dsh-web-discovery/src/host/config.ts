@@ -12,9 +12,15 @@
  *
  * A knob set to the EMPTY STRING disables that engine (the tool layer then
  * reports it as absent → no_engine).
+ *
+ * browser39 binary (DECISIONS §8 #10): this package depends on
+ * `@aquintanar/browser39@2.0.0` itself (same pin as missions — dual install
+ * OK). Default `"browser39"` means auto: npm package bin.js → PATH name.
+ * Explicit `BROWSER39_BIN` / config path wins. Empty string disables.
  */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import type { DiscoveryEngineKind } from './discovery-port.ts'
 
 export interface DiscoveryConfig {
@@ -29,12 +35,64 @@ export const CONFIG_FILENAME = 'config.json'
 
 /** Plan default: self-hosted instance on this box (operator hand-sets in ENV.md). */
 export const DEFAULT_SEARXNG_ENDPOINT = 'http://127.0.0.1:8888/searxng'
-/** Plan default: `browser39` on PATH (the core's BROWSER39_BIN override wins). */
+/**
+ * Sentinel for auto-resolve (npm `@aquintanar/browser39` then PATH).
+ * Override with an absolute path / custom name via config or `BROWSER39_BIN`.
+ */
 export const DEFAULT_BROWSER39_BIN = 'browser39'
 
 export const DEFAULT_CONFIG: DiscoveryConfig = {
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
+}
+
+/** Spawn shape for the search CLI (mirrors missions `resolveBrowser39Bin`). */
+export interface Browser39Invocation {
+  cmd: string
+  /** Args inserted before `search …` (e.g. path to npm `bin.js` under node). */
+  prefixArgs: string[]
+}
+
+/**
+ * Resolve how to spawn browser39 search.
+ *   1. empty configured → disabled (`null`)
+ *   2. non-default configured / env path → use as cmd
+ *   3. default sentinel → this package's `@aquintanar/browser39` bin.js via node
+ *   4. else PATH `browser39` (legacy cargo installs — prefer npm)
+ */
+export function resolveBrowser39Bin(configured: string): Browser39Invocation | null {
+  const trimmed = configured.trim()
+  if (trimmed === '') return null
+
+  if (trimmed !== DEFAULT_BROWSER39_BIN) {
+    return { cmd: trimmed, prefixArgs: [] }
+  }
+
+  try {
+    const require = createRequire(import.meta.url)
+    const pkgJson = require.resolve('@aquintanar/browser39/package.json')
+    const binJs = join(dirname(pkgJson), 'bin.js')
+    if (existsSync(binJs)) {
+      return { cmd: process.execPath, prefixArgs: [binJs] }
+    }
+  } catch {
+    // not resolvable from this package — fall through to PATH
+  }
+
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    if (dir === '') continue
+    const candidate = join(dir, 'browser39')
+    try {
+      if (statSync(candidate).mode & 0o111) {
+        return { cmd: candidate, prefixArgs: [] }
+      }
+    } catch {
+      // missing — keep looking
+    }
+  }
+
+  // Last resort: let execFile search PATH (may hit cargo 1.7.1).
+  return { cmd: 'browser39', prefixArgs: [] }
 }
 
 export class DiscoveryConfigError extends Error {

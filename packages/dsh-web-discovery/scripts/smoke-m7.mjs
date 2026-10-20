@@ -22,6 +22,7 @@ const {
   createBrowser39Engine, unwrapSerpHref, mapSerpPage,
   runDiscoverySearch, clampLimit, DEFAULT_LIMIT, MAX_LIMIT,
   readDiscoveryConfig, enginesForConfig, DiscoveryConfigError, DEFAULT_CONFIG,
+  resolveBrowser39Bin, DEFAULT_BROWSER39_BIN,
   readDiscoveryFile, recordDiscovery, discoveryPath, DiscoveryStoreError,
   DiscoveryEngineError,
 } = core
@@ -312,6 +313,17 @@ const tmp = mkdtempSync(join(tmpdir(), 'web-discovery-smoke-'))
   let code = null
   try { readDiscoveryConfig(dir, {}) } catch (e) { code = e instanceof DiscoveryConfigError ? e.code : 'other' }
   check('config: corrupt file → config_corrupt (fail loud)', code === 'config_corrupt', code)
+}
+{
+  check('resolve: empty → null (disabled)', resolveBrowser39Bin('') === null)
+  const explicit = resolveBrowser39Bin('/opt/custom/browser39')
+  check('resolve: explicit path → cmd only', explicit?.cmd === '/opt/custom/browser39' && explicit?.prefixArgs?.length === 0, J(explicit))
+  const auto = resolveBrowser39Bin(DEFAULT_BROWSER39_BIN)
+  check(
+    'resolve: default → npm bin.js via node (not PATH cargo)',
+    auto !== null && auto.cmd === process.execPath && auto.prefixArgs.length === 1 && String(auto.prefixArgs[0]).endsWith('bin.js'),
+    J(auto),
+  )
 }
 
 // --- discovery store (discovery.json) -------------------------------------------

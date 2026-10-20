@@ -23,7 +23,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { enginesForConfig, readDiscoveryConfig } from './config.ts'
+import { enginesForConfig, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
 import { createBrowser39Engine } from './engines/browser39.ts'
 import { createSearxngEngine } from './engines/searxng.ts'
 import { DiscoveryStoreError, recordDiscovery } from './discovery-store.ts'
@@ -65,7 +65,15 @@ function buildEngines(cwd: string): Partial<Record<DiscoveryEngineKind, Discover
   const presence = enginesForConfig(config)
   const engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> = {}
   if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint })
-  if (presence.browser39) engines.browser39 = createBrowser39Engine({ bin: config.browser39Bin })
+  if (presence.browser39) {
+    const inv = resolveBrowser39Bin(config.browser39Bin)
+    if (inv) {
+      engines.browser39 = createBrowser39Engine({
+        bin: inv.cmd,
+        binPrefixArgs: inv.prefixArgs,
+      })
+    }
+  }
   return engines
 }
 

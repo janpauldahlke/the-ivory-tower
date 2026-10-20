@@ -82,9 +82,10 @@ const DEFAULT_TIMEOUT_MS = 30_000
 const SERP_CHROME_HOST = 'duckduckgo.com'
 
 export interface Browser39EngineOptions {
-  /** Binary path (default 'browser39' — resolved on PATH by execFile; the
-   *  core's BROWSER39_BIN convention is honored at the config layer). */
+  /** Binary / node path (see `resolveBrowser39Bin` in config.ts). */
   bin: string
+  /** Prefixed before `search …` — used when `bin` is `node` and this is `bin.js`. */
+  binPrefixArgs?: string[]
   runner?: Browser39Runner
   timeoutMs?: number
 }
@@ -155,6 +156,7 @@ export function mapSerpPage(page: SerpPage, limit: number): DiscoveryHit[] {
 export function createBrowser39Engine(opts: Browser39EngineOptions): DiscoveryEngine {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const runner = opts.runner ?? defaultRunner(timeoutMs)
+  const prefix = opts.binPrefixArgs ?? []
 
   return {
     kind: 'browser39',
@@ -162,7 +164,7 @@ export function createBrowser39Engine(opts: Browser39EngineOptions): DiscoveryEn
       const limit = searchOpts.limit ?? DEFAULT_LIMIT
       let result: Browser39CliResult
       try {
-        result = await runner(opts.bin, ['search', query, '--output', 'json', '--no-persist'])
+        result = await runner(opts.bin, [...prefix, 'search', query, '--output', 'json', '--no-persist'])
       } catch (error) {
         throw new DiscoveryEngineError(
           'browser39_missing',
