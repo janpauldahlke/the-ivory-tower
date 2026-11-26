@@ -81,8 +81,11 @@ export function apply(ctx: Context, config?: GalleyTemplatesConfig): void {
       }
     }
 
+    // Cordis `ctx.effect(setup)`: `setup()` executes synchronously on mount and
+    // its RETURN VALUE is the teardown disposer (returning void + calling dispose()
+    // inside the outer body would immediately unmount every template on boot!).
     ctx.effect(
-      () => {
+      () => () => {
         for (const dispose of disposers) {
           dispose()
         }

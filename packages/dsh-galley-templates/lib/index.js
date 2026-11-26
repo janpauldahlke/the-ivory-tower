@@ -209,7 +209,7 @@ function apply(ctx, config) {
       }
     }
     ctx.effect(
-      () => {
+      () => () => {
         for (const dispose of disposers) {
           dispose();
         }

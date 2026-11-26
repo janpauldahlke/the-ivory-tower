@@ -16,9 +16,21 @@
     "README.md",
     "LICENSE"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/janpauldahlke/dsh-galley-templates.git"
+  },
+  "homepage": "https://github.com/janpauldahlke/dsh-galley-templates#readme",
+  "bugs": {
+    "url": "https://github.com/janpauldahlke/dsh-galley-templates/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node build.mjs && tsc --noEmit",
     "prepare": "node build.mjs",
+    "prepublishOnly": "npm run build && npm test",
     "test": "node build.mjs && node --test \"test/**/*.test.mjs\""
   },
   "keywords": [
@@ -51,7 +63,7 @@
   },
   "author": {
     "name": "Jan (HagbardCeline)",
-    "email": "jandareal@gmail.com"
+    "email": "janpauldahlke@gmail.com"
   },
   "license": "MIT",
   "engines": {

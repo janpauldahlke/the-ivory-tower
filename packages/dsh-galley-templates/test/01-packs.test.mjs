@@ -84,7 +84,12 @@ function mountWorld(config) {
       services.set(n, v)
       return () => services.delete(n)
     },
-    effect: (fn, label) => effects.push({ fn, label }),
+    // Real Cordis semantics: `effect(setup)` runs `setup()` immediately on mount
+    // and retains its return value as the teardown disposer!
+    effect: (setup, label) => {
+      const dispose = setup()
+      effects.push({ dispose, label })
+    },
   }
   apply(ctx, config)
   const deps = {
@@ -118,10 +123,12 @@ test('§1: apply() mounts all six pack templates onto a fresh GalleyServiceRegis
     for (const id of PACK_IDS) {
       assert.equal(w.registry.getTemplate(id).source, 'plugin', `${id} must be plugin-source`)
     }
-    // One effect disposer, labeled; calling it unmounts the six pack templates.
+    // One effect disposer, labeled; templates remain mounted after setup() ran,
+    // and calling the returned disposer unmounts the six pack templates.
     assert.equal(w.effects.length, 1)
     assert.equal(w.effects[0].label, 'galley-templates: packs')
-    w.effects[0].fn()
+    assert.equal(typeof w.effects[0].dispose, 'function')
+    w.effects[0].dispose()
     const after = w.registry.listTemplates().map((t) => t.id)
     assert.deepEqual(after.sort(), [...BUILTIN_IDS].sort(), 'effect disposer must unmount exactly the pack templates')
   } finally {
@@ -259,6 +266,12 @@ test(
           '%PDF-',
           `${id}: invalid PDF magic bytes`,
         )
+        if (id === 'quellensammlung' || id === 'seminar-handout') {
+          const typExp = await galleyExport(w.deps, { packetId: open.packetId, format: 'typ' })
+          assert.equal(typExp.ok, true)
+          assert.match(typExp.text, /#strong\[/, `${id}: mini-markup **bold** in callout starter block must compile to #strong`)
+          assert.equal(typExp.text.includes('**'), false, `${id}: raw ** must not leak into .typ`)
+        }
       }
     } finally {
       cleanup(w)
@@ -302,7 +315,10 @@ test('§8: invalid config (packs: "nonsense") never throws; all six + builtins m
   const ctx = {
     galley: registry,
     provide: () => () => {},
-    effect: (fn, label) => effects.push({ fn, label }),
+    effect: (setup, label) => {
+      const dispose = setup()
+      effects.push({ dispose, label })
+    },
   }
   try {
     assert.doesNotThrow(() => apply(ctx, { packs: 'nonsense' }))

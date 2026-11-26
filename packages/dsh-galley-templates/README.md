@@ -33,13 +33,25 @@ workbench UI stays English (the dsh-galley M3.2 decision).
 
 ## Install & configuration
 
+Add `dsh-galley-templates` after `dsh-galley` in your DSH profile `package.json`:
+
 ```json
 {
-  "dsh": { "plugins": [
-    { "id": "dsh-galley", "config": {} },
-    { "id": "dsh-galley-templates", "config": { "packs": ["teaching-de", "academic"] } }
-  ]}
+  "dsh": {
+    "profile": {
+      "bundles": ["dsh-galley", "dsh-galley-templates"]
+    }
+  }
 }
+```
+
+Optionally filter active profile packs in your profile `cordis.patch.yml` (omitting `config.packs` mounts all packs):
+
+```yaml
+- id: dsh-galley-templates
+  config:
+    packs:
+      - teaching-de   # or 'academic'
 ```
 
 - `config.packs` selects the active profile packs. Omit / empty → **all** packs mount.
