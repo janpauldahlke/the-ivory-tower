@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/shared/types.ts", "../src/core/index.ts"],
+  "sourcesContent": ["/**\n * dsh-ivory-shell \u2014 shared constants & public type authority.\n */\nexport const PLUGIN = 'dsh-ivory-shell'\nexport const VERSION = '0.0.1'\n\nexport interface HealthProbe {\n  ok: true\n  plugin: typeof PLUGIN\n  version: string\n}\n", "/**\n * dsh-ivory-shell \u2014 hermetic core module (zero @deepseek-ai/* imports; testable via node --test).\n */\nimport { PLUGIN, VERSION, type HealthProbe } from '../shared/types.ts'\n\nexport { PLUGIN, VERSION }\nexport type { HealthProbe }\n\nexport function probeHealth(): HealthProbe {\n  return { ok: true, plugin: PLUGIN, version: VERSION }\n}\n"],
+  "mappings": ";AAGO,IAAM,SAAS;AACf,IAAM,UAAU;;;ACIhB,SAAS,cAA2B;AACzC,SAAO,EAAE,IAAI,MAAM,QAAQ,QAAQ,SAAS,QAAQ;AACtD;",
+  "names": []
+}
