@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/client/index.ts", "../src/shared/types.ts"],
+  "sourcesContent": ["/**\n * dsh-fundus \u2014 browser client face (ModuleLoader CJS entry).\n */\nimport { PLUGIN } from '../shared/types.ts'\n\nexport const name = PLUGIN\nexport const inject: string[] = []\n\nexport function apply(): void {\n  // Populated by client-facing milestones; no-op for host-only bricks.\n}\n", "/**\n * dsh-fundus \u2014 shared constants & public type authority.\n */\nexport const PLUGIN = 'dsh-fundus'\nexport const VERSION = '0.0.1'\n\nexport interface HealthProbe {\n  ok: true\n  plugin: typeof PLUGIN\n  version: string\n}\n"],
+  "mappings": ";;;;;;;;;;;;;;;;;;;;;;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;;;ACGO,IAAM,SAAS;;;ADEf,IAAM,OAAO;AACb,IAAM,SAAmB,CAAC;AAE1B,SAAS,QAAc;AAE9B;",
+  "names": []
+}
