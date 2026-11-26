@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/client/index.ts"],
+  "sourcesContent": ["/**\n * dsh-galley-templates \u2014 client half (no-op stub).\n *\n * This is a host-only companion: all template/preflight mounting happens on\n * the host face. The client face exists ONLY for C9 shape parity (the\n * platform baseline expects a `lib/client.js` bundle for every plugin that\n * ships a client block); it registers no slots and no tabs.\n */\n\nexport const name = 'dsh-galley-templates'\n\n/** No client slots to inject. */\nexport const inject: string[] = []\n\nexport function apply(): void {\n  // Intentionally empty \u2014 host-only companion.\n}\n"],
+  "mappings": ";;;;;;;;;;;;;;;;;;;;;;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AASO,IAAM,OAAO;AAGb,IAAM,SAAmB,CAAC;AAE1B,SAAS,QAAc;AAE9B;",
+  "names": []
+}
