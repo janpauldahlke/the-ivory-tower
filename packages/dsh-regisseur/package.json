@@ -1,0 +1,74 @@
+{
+  "name": "dsh-regisseur",
+  "version": "0.0.1",
+  "description": "Cache-safe single-agent Studio orchestrator for DeepSeek Harness: Functional Gears, tail compass, exit gates, strict tool schemas, and BM25 Tail Tool Gateway.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.mjs",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/janpauldahlke/dsh-regisseur.git"
+  },
+  "homepage": "https://github.com/janpauldahlke/dsh-regisseur#readme",
+  "bugs": {
+    "url": "https://github.com/janpauldahlke/dsh-regisseur/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node build.mjs && tsc --noEmit",
+    "prepare": "node build.mjs",
+    "prepublishOnly": "npm run build && npm test",
+    "test": "node build.mjs && node --test \"test/**/*.test.mjs\""
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek-harness-plugin",
+    "dsh",
+    "cordis",
+    "cordis-plugin",
+    "ivory-tower",
+    "orchestrator",
+    "bm25",
+    "tool-routing",
+    "kv-cache",
+    "guardrails",
+    "gbnf"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dsh-build-tools": "^0.2.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "author": {
+    "name": "Jan (HagbardCeline)",
+    "email": "janpauldahlke@gmail.com"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}
