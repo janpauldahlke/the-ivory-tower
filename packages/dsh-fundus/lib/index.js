@@ -2,21 +2,1990 @@
 var PLUGIN = "dsh-fundus";
 var VERSION = "0.1.0";
 
+// src/core/config.ts
+import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+var KNOWN_KEYS = /* @__PURE__ */ new Set(["enabled", "vaultDir", "maxPassageChars"]);
+function resolveFundusConfig(rawConfig, env = process.env) {
+  const raw = rawConfig ?? {};
+  for (const key of Object.keys(raw)) {
+    if (!KNOWN_KEYS.has(key)) {
+      throw new Error(`FundusConfig: unknown key "${key}"`);
+    }
+  }
+  const enabled = raw.enabled === void 0 ? true : Boolean(raw.enabled);
+  let vaultDirRaw = typeof raw.vaultDir === "string" && raw.vaultDir.trim() ? raw.vaultDir.trim() : env.IVORY_FUNDUS_DIR?.trim() || "~/.ivory-tower/fundus";
+  if (vaultDirRaw.startsWith("~/")) {
+    vaultDirRaw = resolve(homedir(), vaultDirRaw.slice(2));
+  } else if (vaultDirRaw === "~") {
+    vaultDirRaw = homedir();
+  } else if (!isAbsolute(vaultDirRaw)) {
+    vaultDirRaw = resolve(vaultDirRaw);
+  }
+  if (!vaultDirRaw || !isAbsolute(vaultDirRaw)) {
+    throw new Error("FundusConfig: vaultDir must resolve to a non-empty absolute path");
+  }
+  let maxPassageChars = 900;
+  if (raw.maxPassageChars !== void 0) {
+    const n = Number(raw.maxPassageChars);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 200 || n > 4e3) {
+      throw new Error("FundusConfig: maxPassageChars must be an integer in 200..4000");
+    }
+    maxPassageChars = n;
+  }
+  return { enabled, vaultDir: vaultDirRaw, maxPassageChars };
+}
+
 // src/core/vault.ts
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync3, readdirSync as readdirSync3, statSync, existsSync as existsSync3 } from "node:fs";
+import { basename, extname, join as join3, resolve as resolve3 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+// src/core/blobs.ts
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { join, resolve as resolve2, sep } from "node:path";
+function sha256Hex(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+function normalizeExt(extHint) {
+  const raw = (extHint ?? "bin").replace(/^\./, "").toLowerCase();
+  if (/^[a-z0-9]{1,8}$/.test(raw)) return raw;
+  return "bin";
+}
+var BlobStore = class {
+  constructor(vaultDir) {
+    this.vaultDir = vaultDir;
+    this.blobsRoot = join(vaultDir, "blobs");
+    mkdirSync(join(this.blobsRoot, "sha256"), { recursive: true });
+  }
+  blobsRoot;
+  putBlob(bytes, extHint) {
+    const sha256 = sha256Hex(bytes);
+    const ext = normalizeExt(extHint);
+    const prefix = sha256.slice(0, 2);
+    const dir = join(this.blobsRoot, "sha256", prefix);
+    mkdirSync(dir, { recursive: true });
+    const existing = this.findExisting(dir, sha256);
+    if (existing) {
+      return {
+        sha256,
+        relPath: existing,
+        sizeBytes: bytes.length,
+        deduplicated: true
+      };
+    }
+    const fileName = `${sha256}.${ext}`;
+    const abs = join(dir, fileName);
+    const tmp = `${abs}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+    writeFileSync(tmp, bytes);
+    renameSync(tmp, abs);
+    const relPath = join("blobs", "sha256", prefix, fileName).split(sep).join("/");
+    return { sha256, relPath, sizeBytes: bytes.length, deduplicated: false };
+  }
+  readBlob(relPath) {
+    const abs = this.resolveSafe(relPath);
+    if (!abs || !existsSync(abs)) return null;
+    return readFileSync(abs);
+  }
+  absolutePath(relPath) {
+    return this.resolveSafe(relPath);
+  }
+  deleteBlob(relPath) {
+    const abs = this.resolveSafe(relPath);
+    if (!abs || !existsSync(abs)) return;
+    try {
+      unlinkSync(abs);
+    } catch {
+    }
+  }
+  findExisting(dir, sha256) {
+    if (!existsSync(dir)) return null;
+    for (const name2 of readdirSync(dir)) {
+      if (name2.startsWith(`${sha256}.`) && !name2.includes(".tmp-")) {
+        const prefix = sha256.slice(0, 2);
+        return join("blobs", "sha256", prefix, name2).split(sep).join("/");
+      }
+    }
+    return null;
+  }
+  resolveSafe(relPath) {
+    const normalized = relPath.replace(/\\/g, "/");
+    if (normalized.includes("..") || normalized.startsWith("/")) return null;
+    const abs = resolve2(this.vaultDir, normalized);
+    const root = resolve2(this.blobsRoot);
+    if (abs !== root && !abs.startsWith(root + sep)) return null;
+    return abs;
+  }
+};
+
+// src/core/chunker.ts
+var HEADING_RE = /^(#{1,4})\s+(.+)$/;
+function stripFrontmatter(text) {
+  if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) return text;
+  const end = text.indexOf("\n---", 4);
+  if (end < 0) return text;
+  const after = text.slice(end + 4);
+  return after.replace(/^\r?\n/, "");
+}
+function splitParagraphs(sectionText) {
+  const lines = sectionText.split("\n");
+  const paras = [];
+  let buf = [];
+  let inFence = false;
+  const flush = () => {
+    const t = buf.join("\n").trim();
+    if (t) paras.push(t);
+    buf = [];
+  };
+  for (const line of lines) {
+    if (/^```/.test(line)) {
+      inFence = !inFence;
+      buf.push(line);
+      continue;
+    }
+    if (!inFence && line.trim() === "") {
+      flush();
+      continue;
+    }
+    buf.push(line);
+  }
+  flush();
+  return paras;
+}
+function splitOversized(para, maxChars) {
+  const hard = Math.floor(maxChars * 1.5);
+  const softMax = maxChars;
+  const fallback = Math.floor(maxChars * 1.75);
+  if (para.length <= hard) return [para];
+  const parts = [];
+  let rest = para;
+  while (rest.length > softMax) {
+    const window = rest.slice(0, softMax);
+    const sentenceSplit = window.match(/^[\s\S]*?[.!?](?=\s+[A-ZÄÖÜ"„0-9])/);
+    let cut = 0;
+    if (sentenceSplit && sentenceSplit[0].length >= Math.floor(maxChars * 0.4)) {
+      cut = sentenceSplit[0].length;
+    } else {
+      const ws = rest.slice(0, fallback).lastIndexOf(" ");
+      cut = ws > 0 ? ws : Math.min(fallback, rest.length);
+      if (cut <= 0) cut = Math.min(fallback, rest.length);
+    }
+    const piece = rest.slice(0, cut).trim();
+    if (piece) parts.push(piece);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts.length ? parts : [para];
+}
+function chunkTextIntoPassages(rawText, opts = {}) {
+  const maxPassageChars = opts.maxPassageChars ?? 900;
+  const locatorPrefix = opts.locatorPrefix;
+  let text = rawText.normalize("NFC").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  text = stripFrontmatter(text);
+  const sections = [];
+  let currentHeading = "";
+  let sectionSeq = 1;
+  let buf = [];
+  const flushSection = () => {
+    const body = buf.join("\n").trim();
+    if (body || currentHeading) {
+      sections.push({ heading: currentHeading, seq: sectionSeq, body });
+    }
+    buf = [];
+  };
+  const lines = text.split("\n");
+  let sawContent = false;
+  for (const line of lines) {
+    const m = HEADING_RE.exec(line);
+    if (m) {
+      if (sawContent || buf.some((l) => l.trim()) || currentHeading) {
+        flushSection();
+        sectionSeq += 1;
+      } else if (!sawContent && !currentHeading) {
+      }
+      currentHeading = m[2].trim();
+      sawContent = true;
+      continue;
+    }
+    buf.push(line);
+    if (line.trim()) sawContent = true;
+  }
+  flushSection();
+  if (sections.length === 0) {
+    sections.push({ heading: "", seq: 1, body: text.trim() });
+  }
+  const chunks = [];
+  let ordinal = 0;
+  for (const section of sections) {
+    const paras = splitParagraphs(section.body);
+    let packed = [];
+    let paraSeq = 0;
+    const emitPacked = () => {
+      if (!packed.length) return;
+      paraSeq += 1;
+      const body = packed.join("\n\n");
+      const locator = locatorPrefix ? `${locatorPrefix} \xB6${ordinal + 1}` : `\xA7${section.seq} \xB6${paraSeq}`;
+      chunks.push({
+        ordinal,
+        sectionHeading: section.heading,
+        locator,
+        body
+      });
+      ordinal += 1;
+      packed = [];
+    };
+    for (const para of paras) {
+      const pieces = splitOversized(para, maxPassageChars);
+      for (const piece of pieces) {
+        if (!packed.length) {
+          packed.push(piece);
+          continue;
+        }
+        const combined = `${packed.join("\n\n")}
+
+${piece}`;
+        if (combined.length <= maxPassageChars) {
+          packed.push(piece);
+        } else {
+          emitPacked();
+          packed.push(piece);
+        }
+      }
+    }
+    emitPacked();
+  }
+  return chunks;
+}
+
+// src/core/media.ts
+function sniffPng(buf) {
+  if (buf.length < 24) return null;
+  if (buf[0] !== 137 || buf[1] !== 80 || buf[2] !== 78 || buf[3] !== 71) return null;
+  if (buf[4] !== 13 || buf[5] !== 10 || buf[6] !== 26 || buf[7] !== 10) return null;
+  return {
+    ok: true,
+    mimeType: "image/png",
+    widthPx: buf.readUInt32BE(16),
+    heightPx: buf.readUInt32BE(20),
+    ext: "png"
+  };
+}
+function sniffGif(buf) {
+  if (buf.length < 10) return null;
+  const sig = buf.subarray(0, 6).toString("ascii");
+  if (sig !== "GIF87a" && sig !== "GIF89a") return null;
+  return {
+    ok: true,
+    mimeType: "image/gif",
+    widthPx: buf.readUInt16LE(6),
+    heightPx: buf.readUInt16LE(8),
+    ext: "gif"
+  };
+}
+function sniffJpeg(buf) {
+  if (buf.length < 4 || buf[0] !== 255 || buf[1] !== 216) return null;
+  let off = 2;
+  while (off + 9 < buf.length) {
+    if (buf[off] !== 255) {
+      off += 1;
+      continue;
+    }
+    const marker = buf[off + 1];
+    if (marker === 217 || marker === 218) break;
+    const len = buf.readUInt16BE(off + 2);
+    const isSof = marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
+    if (isSof && off + 9 < buf.length) {
+      return {
+        ok: true,
+        mimeType: "image/jpeg",
+        heightPx: buf.readUInt16BE(off + 5),
+        widthPx: buf.readUInt16BE(off + 7),
+        ext: "jpg"
+      };
+    }
+    off += 2 + len;
+  }
+  return { ok: true, mimeType: "image/jpeg", widthPx: null, heightPx: null, ext: "jpg" };
+}
+function sniffWebp(buf) {
+  if (buf.length < 16) return null;
+  if (buf.toString("ascii", 0, 4) !== "RIFF") return null;
+  if (buf.toString("ascii", 8, 12) !== "WEBP") return null;
+  const chunk = buf.toString("ascii", 12, 16);
+  let widthPx = null;
+  let heightPx = null;
+  if (chunk === "VP8X" && buf.length >= 30) {
+    widthPx = 1 + (buf[24] | buf[25] << 8 | buf[26] << 16);
+    heightPx = 1 + (buf[27] | buf[28] << 8 | buf[29] << 16);
+  } else if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 47) {
+    const bits = buf.readUInt32LE(21);
+    widthPx = (bits & 16383) + 1;
+    heightPx = (bits >> 14 & 16383) + 1;
+  } else if (chunk === "VP8 " && buf.length >= 30) {
+    if (buf[23] === 157 && buf[24] === 1 && buf[25] === 42) {
+      widthPx = buf.readUInt16LE(26) & 16383;
+      heightPx = buf.readUInt16LE(28) & 16383;
+    }
+  }
+  return { ok: true, mimeType: "image/webp", widthPx, heightPx, ext: "webp" };
+}
+function sniffSvg(buf) {
+  const head = buf.subarray(0, Math.min(buf.length, 4096)).toString("utf8");
+  const trimmed = head.trimStart();
+  if (!trimmed.startsWith("<svg") && !(trimmed.startsWith("<?xml") && /<svg[\s>]/i.test(head))) {
+    return null;
+  }
+  let widthPx = null;
+  let heightPx = null;
+  const wAttr = /\bwidth\s*=\s*["']?\s*([0-9.]+)/i.exec(head);
+  const hAttr = /\bheight\s*=\s*["']?\s*([0-9.]+)/i.exec(head);
+  if (wAttr) widthPx = Math.round(Number(wAttr[1]));
+  if (hAttr) heightPx = Math.round(Number(hAttr[1]));
+  if (widthPx === null || heightPx === null) {
+    const vb = /viewBox\s*=\s*["']\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/i.exec(head);
+    if (vb) {
+      if (widthPx === null) widthPx = Math.round(Number(vb[3]));
+      if (heightPx === null) heightPx = Math.round(Number(vb[4]));
+    }
+  }
+  return { ok: true, mimeType: "image/svg+xml", widthPx, heightPx, ext: "svg" };
+}
+function sniffMedia(buf) {
+  return sniffPng(buf) ?? sniffGif(buf) ?? sniffJpeg(buf) ?? sniffWebp(buf) ?? sniffSvg(buf) ?? {
+    ok: false,
+    code: "UNSUPPORTED_MEDIA_TYPE",
+    message: "Unsupported media type; expected PNG, JPEG, GIF, WebP, or SVG"
+  };
+}
+
+// src/core/missions.ts
+import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync as readdirSync2 } from "node:fs";
+import { join as join2 } from "node:path";
+function resolveMissionsRoot(cwd, missionsDir) {
+  if (missionsDir && missionsDir.trim()) return missionsDir.trim();
+  return join2(cwd || process.cwd(), ".dsh", "web-missions");
+}
+function listMissionIds(missionsRoot, missionId, importAll = false) {
+  if (missionId) return [missionId];
+  if (!existsSync2(missionsRoot)) return [];
+  if (!importAll && !missionId) {
+  }
+  const ids = [];
+  for (const name2 of readdirSync2(missionsRoot, { withFileTypes: true })) {
+    if (name2.isDirectory() && /^m-[0-9a-f]{8}$/i.test(name2.name)) {
+      ids.push(name2.name.toLowerCase());
+    }
+  }
+  const indexPath = join2(missionsRoot, "index.json");
+  if (existsSync2(indexPath)) {
+    try {
+      const idx = JSON.parse(readFileSync2(indexPath, "utf8"));
+      if (Array.isArray(idx)) {
+        for (const e of idx) {
+          if (e?.mission_id && !ids.includes(e.mission_id)) ids.push(e.mission_id);
+        }
+      }
+    } catch {
+    }
+  }
+  return ids;
+}
+function loadMissionPages(missionsRoot, missionId) {
+  const missionDir = join2(missionsRoot, missionId);
+  const pagesDir = join2(missionDir, "pages");
+  if (!existsSync2(pagesDir)) return [];
+  const out = [];
+  for (const ent of readdirSync2(pagesDir, { withFileTypes: true })) {
+    if (!ent.isDirectory() || !/^p-[0-9a-f]{8}$/i.test(ent.name)) continue;
+    const pageDir = join2(pagesDir, ent.name);
+    const pageJsonPath = join2(pageDir, "page.json");
+    if (!existsSync2(pageJsonPath)) continue;
+    try {
+      const page = JSON.parse(readFileSync2(pageJsonPath, "utf8"));
+      if (!page?.artifact_id) continue;
+      out.push({ missionId, page, pageDir });
+    } catch {
+    }
+  }
+  return out;
+}
+function shouldIngestPage(page, includeThin) {
+  const content = (page.content ?? "").trim();
+  if (!content) return { ingest: false, skipReason: "empty" };
+  if (page.quality === "full") return { ingest: true };
+  if (includeThin && (page.quality === "thin" || page.quality === "blocked")) {
+    return { ingest: true };
+  }
+  return { ingest: false, skipReason: page.quality };
+}
+
+// src/core/quotes.ts
+var FUNDUS_ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/;
+function canonicalizeQuote(raw) {
+  let s = raw.normalize("NFKC");
+  s = s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  s = s.replace(/^[ \t]*>[ \t]?/gm, "");
+  s = s.replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/g, '"');
+  s = s.replace(/[\u2018\u2019\u201A\u201B]/g, "'");
+  s = s.replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/g, "-");
+  s = s.replace(/\[\u2026\]/g, "[...]");
+  s = s.replace(/\u2026/g, "...");
+  s = s.replace(/[\s\u00A0]+/g, " ").trim();
+  return s;
+}
+function computeQuoteSha256(raw) {
+  return sha256Hex(Buffer.from(canonicalizeQuote(raw), "utf8"));
+}
+function galleyInlinesToText(nodes) {
+  if (!nodes?.length) return "";
+  let out = "";
+  for (const node of nodes) {
+    switch (node.t) {
+      case "text":
+      case "code":
+      case "math":
+        out += node.v;
+        break;
+      case "strong":
+      case "emph":
+        out += galleyInlinesToText(node.c);
+        break;
+      case "cloze":
+        out += "[...]";
+        break;
+      case "newline":
+        out += "\n";
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+function verifyQuote(input, lookup) {
+  const sourceId = String(input.provenance.sourceId ?? "").trim();
+  const canon = canonicalizeQuote(input.text);
+  const actualHash = computeQuoteSha256(canon);
+  if (!FUNDUS_ID_RE.test(sourceId)) {
+    return { ok: true, code: "NON_FUNDUS_ID", sourceId, canonicalSha256: actualHash };
+  }
+  let expectedBody;
+  let expectedSha;
+  if (sourceId.startsWith("pas-")) {
+    const row = lookup.lookupPassage(sourceId);
+    if (!row) {
+      return {
+        ok: false,
+        code: "FUNDUS_UNKNOWN_SOURCE",
+        sourceId,
+        canonicalSha256: actualHash,
+        message: `Unknown fundus passage ${sourceId}`
+      };
+    }
+    expectedBody = row.canonical_body;
+    expectedSha = row.quote_sha256;
+  } else {
+    const joined = lookup.lookupSourceBodies(sourceId);
+    if (joined === null) {
+      return {
+        ok: false,
+        code: "FUNDUS_UNKNOWN_SOURCE",
+        sourceId,
+        canonicalSha256: actualHash,
+        message: `Unknown fundus source ${sourceId}`
+      };
+    }
+    expectedBody = joined;
+  }
+  const provHash = input.provenance.quoteSha256;
+  if (sourceId.startsWith("pas-") && actualHash === expectedSha) {
+    if (provHash === void 0 || provHash === expectedSha || provHash === actualHash) {
+      return {
+        ok: true,
+        code: "VERIFIED_EXACT",
+        sourceId,
+        canonicalSha256: actualHash,
+        expectedSha256: expectedSha
+      };
+    }
+    return {
+      ok: false,
+      code: "FUNDUS_HASH_MISMATCH",
+      sourceId,
+      canonicalSha256: actualHash,
+      expectedSha256: expectedSha,
+      message: `quoteSha256 mismatch for ${sourceId}`
+    };
+  }
+  const parts = canon.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0);
+  if (parts.length === 0 || parts.some((p) => p.length < 12)) {
+    return {
+      ok: false,
+      code: "FUNDUS_QUOTE_DRIFT",
+      sourceId,
+      canonicalSha256: actualHash,
+      expectedSha256: expectedSha,
+      message: `Quoted text diverges from verbatim archive source (segment too short or empty)`
+    };
+  }
+  let searchFrom = 0;
+  for (const part of parts) {
+    const idx = expectedBody.indexOf(part, searchFrom);
+    if (idx < 0) {
+      const preview = part.length > 48 ? `${part.slice(0, 48)}\u2026` : part;
+      return {
+        ok: false,
+        code: "FUNDUS_QUOTE_DRIFT",
+        sourceId,
+        canonicalSha256: actualHash,
+        expectedSha256: expectedSha,
+        message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`
+      };
+    }
+    searchFrom = idx + part.length;
+  }
+  if (provHash === void 0 || provHash === actualHash || expectedSha !== void 0 && provHash === expectedSha) {
+    return {
+      ok: true,
+      code: "VERIFIED_EXCERPT",
+      sourceId,
+      canonicalSha256: actualHash,
+      expectedSha256: expectedSha
+    };
+  }
+  return {
+    ok: false,
+    code: "FUNDUS_HASH_MISMATCH",
+    sourceId,
+    canonicalSha256: actualHash,
+    expectedSha256: expectedSha,
+    message: `quoteSha256 mismatch for ${sourceId}`
+  };
+}
+
+// src/core/search.ts
+function sanitizeFts5Query(raw) {
+  const tokens = [];
+  const re = /[\p{L}\p{N}]{2,}|[0-9]/gu;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const tok = m[0];
+    if (tok.length === 1 && !/[0-9]/.test(tok)) continue;
+    tokens.push(tok);
+    if (tokens.length >= 12) break;
+  }
+  const quoted = tokens.map((t) => `"${t.replace(/"/g, '""')}"*`);
+  return {
+    tokens,
+    andExpr: quoted.join(" AND "),
+    orExpr: quoted.join(" OR ")
+  };
+}
+function isBrowseQuery(query) {
+  const q = query.trim();
+  return q === "" || q === "*";
+}
+
+// src/core/vault.ts
+var ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/;
+function nowIso() {
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function normalizeTags(tags) {
+  if (!Array.isArray(tags)) return [];
+  const set = /* @__PURE__ */ new Set();
+  for (const t of tags) {
+    const s = String(t ?? "").trim().toLowerCase();
+    if (s) set.add(s);
+  }
+  return [...set].sort();
+}
+function mergeTags(a, b) {
+  return normalizeTags([...a, ...b]);
+}
+function sourceIdFor(kind, blobSha256, normalizedUrl) {
+  const key = kind === "web-mission" && normalizedUrl ? `web-mission:${normalizedUrl}:${blobSha256}` : `${kind}:${blobSha256}`;
+  return `src-${sha256Hex(key).slice(0, 12)}`;
+}
+function passageIdFor(sourceId, ordinal, quoteSha256) {
+  return `pas-${sha256Hex(`${sourceId}:${ordinal}:${quoteSha256}`).slice(0, 12)}`;
+}
+function extOf(filePath) {
+  return extname(filePath).replace(/^\./, "").toLowerCase();
+}
+function kindFromExt(ext) {
+  if (ext === "md") return "markdown";
+  if (ext === "txt") return "text";
+  if (ext === "json") return "json-pack";
+  if (["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(ext)) return "media-file";
+  return null;
+}
+var FundusVault = class {
+  db;
+  blobs;
+  vaultDir;
+  maxPassageChars;
+  visionAdapters = /* @__PURE__ */ new Map();
+  constructor(config) {
+    this.vaultDir = config.vaultDir;
+    this.maxPassageChars = config.maxPassageChars;
+    mkdirSync2(this.vaultDir, { recursive: true });
+    this.blobs = new BlobStore(this.vaultDir);
+    this.db = new DatabaseSync(join3(this.vaultDir, "fundus.sqlite"));
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec("PRAGMA synchronous = NORMAL;");
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    this.db.exec("PRAGMA busy_timeout = 3000;");
+    this.migrate();
+  }
+  close() {
+    this.db.close();
+  }
+  migrate() {
+    this.db.exec(`
+CREATE TABLE IF NOT EXISTS sources (
+  source_id        TEXT PRIMARY KEY,
+  source_kind      TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  citation         TEXT NOT NULL DEFAULT '',
+  author           TEXT NOT NULL DEFAULT '',
+  published_date   TEXT NOT NULL DEFAULT '',
+  language         TEXT NOT NULL DEFAULT 'en',
+  license          TEXT NOT NULL DEFAULT '',
+  origin_url       TEXT NOT NULL DEFAULT '',
+  origin_path      TEXT NOT NULL DEFAULT '',
+  mission_id       TEXT NOT NULL DEFAULT '',
+  artifact_id      TEXT NOT NULL DEFAULT '',
+  tags_json        TEXT NOT NULL DEFAULT '[]',
+  blob_sha256      TEXT NOT NULL,
+  blob_rel_path    TEXT NOT NULL,
+  byte_length      INTEGER NOT NULL,
+  passage_count    INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS passages (
+  passage_id       TEXT PRIMARY KEY,
+  source_id        TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
+  ordinal          INTEGER NOT NULL,
+  section_heading  TEXT NOT NULL DEFAULT '',
+  locator          TEXT NOT NULL,
+  body             TEXT NOT NULL,
+  canonical_body   TEXT NOT NULL,
+  quote_sha256     TEXT NOT NULL,
+  char_count       INTEGER NOT NULL,
+  UNIQUE(source_id, ordinal)
+);
+
+CREATE INDEX IF NOT EXISTS idx_passages_source ON passages(source_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_passages_quote_hash ON passages(quote_sha256);
+
+CREATE TABLE IF NOT EXISTS media_meta (
+  source_id          TEXT PRIMARY KEY REFERENCES sources(source_id) ON DELETE CASCADE,
+  mime_type          TEXT NOT NULL,
+  width_px           INTEGER,
+  height_px          INTEGER,
+  caption            TEXT NOT NULL DEFAULT '',
+  attribution        TEXT NOT NULL DEFAULT '',
+  vision_status      TEXT NOT NULL DEFAULT 'none',
+  vision_description TEXT NOT NULL DEFAULT '',
+  ocr_text           TEXT NOT NULL DEFAULT '',
+  vision_model       TEXT NOT NULL DEFAULT ''
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
+  entry_id UNINDEXED,
+  entry_kind UNINDEXED,
+  source_id UNINDEXED,
+  title,
+  tags_text,
+  caption_or_heading,
+  body,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+`);
+  }
+  getStats() {
+    const sources = this.db.prepare("SELECT COUNT(*) AS c FROM sources").get().c;
+    const passages = this.db.prepare("SELECT COUNT(*) AS c FROM passages").get().c;
+    const media = this.db.prepare("SELECT COUNT(*) AS c FROM media_meta").get().c;
+    const blobs = this.db.prepare("SELECT COUNT(DISTINCT blob_sha256) AS c FROM sources").get().c;
+    return { sources, passages, media, blobs };
+  }
+  registerVisionAdapter(adapter) {
+    this.visionAdapters.set(adapter.id, adapter);
+    return () => {
+      this.visionAdapters.delete(adapter.id);
+    };
+  }
+  lookupPassage(passageId) {
+    const row = this.db.prepare("SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?").get(passageId);
+    return row ?? null;
+  }
+  lookupSourceBodies(sourceId) {
+    const src = this.db.prepare("SELECT source_id FROM sources WHERE source_id = ?").get(sourceId);
+    if (!src) return null;
+    const rows = this.db.prepare(
+      "SELECT canonical_body FROM passages WHERE source_id = ? ORDER BY ordinal ASC"
+    ).all(sourceId);
+    return rows.map((r) => r.canonical_body).join(" ");
+  }
+  verifyQuote(input) {
+    return verifyQuote(input, {
+      lookupPassage: (id) => this.lookupPassage(id),
+      lookupSourceBodies: (id) => this.lookupSourceBodies(id)
+    });
+  }
+  checkQuotes(packet, _cwd) {
+    const warnings = [];
+    for (const sheetId of packet.sheetOrder) {
+      const sheet = packet.sheets[sheetId];
+      if (!sheet) continue;
+      for (const block of sheet.blocks) {
+        if (!block.provenance) continue;
+        const text = galleyInlinesToText(block.body);
+        const res = this.verifyQuote({ text, provenance: block.provenance });
+        if (!res.ok) {
+          warnings.push({
+            code: res.code,
+            severity: "error",
+            sheetId,
+            blockId: block.id,
+            message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`
+          });
+        }
+      }
+    }
+    return warnings;
+  }
+  upsertSourcePassages(opts) {
+    const ts = nowIso();
+    const existing = this.db.prepare("SELECT * FROM sources WHERE source_id = ?").get(opts.sourceId);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const prevTags = existing ? normalizeTags(JSON.parse(String(existing.tags_json || "[]"))) : [];
+      const tags = mergeTags(prevTags, opts.tags);
+      const title = opts.title || (existing ? String(existing.title) : "") || "Untitled";
+      const citation = (opts.meta.citation?.trim() || (existing ? String(existing.citation) : "")) ?? "";
+      const author = (opts.meta.author?.trim() || (existing ? String(existing.author) : "")) ?? "";
+      const publishedDate = (opts.meta.publishedDate?.trim() || (existing ? String(existing.published_date) : "")) ?? "";
+      const language = opts.meta.language?.trim() || (existing ? String(existing.language) : "en") || "en";
+      const license = (opts.meta.license?.trim() || (existing ? String(existing.license) : "")) ?? "";
+      const originUrl = (opts.meta.originUrl?.trim() || (existing ? String(existing.origin_url) : "")) ?? "";
+      const originPath = (opts.meta.originPath?.trim() || (existing ? String(existing.origin_path) : "")) ?? "";
+      const missionId = (opts.meta.missionId?.trim() || (existing ? String(existing.mission_id) : "")) ?? "";
+      const artifactId = (opts.meta.artifactId?.trim() || (existing ? String(existing.artifact_id) : "")) ?? "";
+      this.db.prepare("DELETE FROM fundus_fts WHERE source_id = ?").run(opts.sourceId);
+      this.db.prepare("DELETE FROM passages WHERE source_id = ?").run(opts.sourceId);
+      this.db.prepare("DELETE FROM media_meta WHERE source_id = ?").run(opts.sourceId);
+      if (existing) {
+        this.db.prepare(
+          `UPDATE sources SET source_kind=?, title=?, citation=?, author=?, published_date=?,
+             language=?, license=?, origin_url=?, origin_path=?, mission_id=?, artifact_id=?,
+             tags_json=?, blob_sha256=?, blob_rel_path=?, byte_length=?, passage_count=?, updated_at=?
+             WHERE source_id=?`
+        ).run(
+          opts.kind,
+          title,
+          citation,
+          author,
+          publishedDate,
+          language,
+          license,
+          originUrl,
+          originPath,
+          missionId,
+          artifactId,
+          JSON.stringify(tags),
+          opts.blob.sha256,
+          opts.blob.relPath,
+          opts.blob.sizeBytes,
+          opts.passages.length,
+          ts,
+          opts.sourceId
+        );
+      } else {
+        this.db.prepare(
+          `INSERT INTO sources (
+              source_id, source_kind, title, citation, author, published_date, language, license,
+              origin_url, origin_path, mission_id, artifact_id, tags_json, blob_sha256, blob_rel_path,
+              byte_length, passage_count, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        ).run(
+          opts.sourceId,
+          opts.kind,
+          title,
+          citation,
+          author,
+          publishedDate,
+          language,
+          license,
+          originUrl,
+          originPath,
+          missionId,
+          artifactId,
+          JSON.stringify(tags),
+          opts.blob.sha256,
+          opts.blob.relPath,
+          opts.blob.sizeBytes,
+          opts.passages.length,
+          ts,
+          ts
+        );
+      }
+      const tagsText = [...tags, license, author, publishedDate].filter(Boolean).join(" ");
+      const insertPas = this.db.prepare(
+        `INSERT INTO passages (
+          passage_id, source_id, ordinal, section_heading, locator, body, canonical_body, quote_sha256, char_count
+        ) VALUES (?,?,?,?,?,?,?,?,?)`
+      );
+      const insertFts = this.db.prepare(
+        `INSERT INTO fundus_fts (
+          entry_id, entry_kind, source_id, title, tags_text, caption_or_heading, body
+        ) VALUES (?,?,?,?,?,?,?)`
+      );
+      opts.passages.forEach((p, ordinal) => {
+        const canonical = canonicalizeQuote(p.body);
+        const qsha = computeQuoteSha256(p.body);
+        const pid = passageIdFor(opts.sourceId, ordinal, qsha);
+        insertPas.run(
+          pid,
+          opts.sourceId,
+          ordinal,
+          p.sectionHeading,
+          p.locator,
+          p.body,
+          canonical,
+          qsha,
+          p.body.length
+        );
+        insertFts.run(pid, "passage", opts.sourceId, title, tagsText, p.sectionHeading, p.body);
+      });
+      if (opts.media) {
+        this.db.prepare(
+          `INSERT INTO media_meta (
+              source_id, mime_type, width_px, height_px, caption, attribution,
+              vision_status, vision_description, ocr_text, vision_model
+            ) VALUES (?,?,?,?,?,?, 'none', '', '', '')`
+        ).run(
+          opts.sourceId,
+          opts.media.mimeType,
+          opts.media.widthPx,
+          opts.media.heightPx,
+          opts.media.caption,
+          opts.media.attribution
+        );
+        insertFts.run(
+          opts.sourceId,
+          "media",
+          opts.sourceId,
+          title,
+          tagsText,
+          `${opts.media.caption} ${opts.media.attribution}`.trim(),
+          ""
+        );
+      } else if (opts.passages.length === 0) {
+        insertFts.run(opts.sourceId, "passage", opts.sourceId, title, tagsText, "", "");
+      }
+      this.db.exec("COMMIT");
+      return { created: !existing, passageCount: opts.passages.length };
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+  }
+  ingestText(content, meta, kind = "text") {
+    const bytes = Buffer.from(content, "utf8");
+    const ext = kind === "markdown" ? "md" : kind === "json-pack" ? "json" : "txt";
+    const blob = this.blobs.putBlob(bytes, ext);
+    const sourceId = sourceIdFor(kind, blob.sha256, meta.originUrl);
+    const chunks = chunkTextIntoPassages(content, {
+      maxPassageChars: this.maxPassageChars,
+      locatorPrefix: meta.artifactId || void 0
+    });
+    const result = this.upsertSourcePassages({
+      sourceId,
+      kind,
+      title: meta.title,
+      meta,
+      blob,
+      tags: normalizeTags(meta.tags),
+      passages: chunks.map((c) => ({
+        sectionHeading: c.sectionHeading,
+        locator: c.locator,
+        body: c.body
+      }))
+    });
+    return {
+      ok: true,
+      sourceId,
+      passageCount: result.passageCount,
+      deduplicated: blob.deduplicated,
+      sha256: blob.sha256
+    };
+  }
+  ingestJsonPack(raw, meta = {}) {
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, code: "INVALID_JSON", message: "Source pack is not valid JSON" };
+    }
+    let items = [];
+    if (Array.isArray(parsed)) items = parsed;
+    else if (parsed && typeof parsed === "object" && Array.isArray(parsed.sources)) {
+      items = parsed.sources;
+    } else {
+      return {
+        ok: false,
+        code: "INVALID_SOURCE_PACK",
+        message: "Expected { sources: [...] } or a top-level array"
+      };
+    }
+    const sourceIds = [];
+    let totalPassages = 0;
+    let deduplicatedBlobs = 0;
+    for (const item of items) {
+      const content = String(item.content ?? "");
+      if (!content.trim()) continue;
+      const title = String(item.title ?? meta.title ?? "Untitled");
+      const res = this.ingestText(
+        content,
+        {
+          title,
+          citation: String(item.citation ?? meta.citation ?? ""),
+          author: String(item.author ?? meta.author ?? ""),
+          publishedDate: String(item.publishedDate ?? meta.publishedDate ?? ""),
+          language: String(item.language ?? meta.language ?? "en"),
+          license: String(item.license ?? meta.license ?? ""),
+          originUrl: String(item.originUrl ?? meta.originUrl ?? ""),
+          tags: normalizeTags([...meta.tags ?? [], ...item.tags ?? []])
+        },
+        "json-pack"
+      );
+      if (res.ok) {
+        sourceIds.push(String(res.sourceId));
+        totalPassages += Number(res.passageCount ?? 0);
+        if (res.deduplicated) deduplicatedBlobs += 1;
+      }
+    }
+    return {
+      ok: true,
+      ingestedSources: sourceIds.length,
+      totalPassages,
+      deduplicatedBlobs,
+      sourceIds
+    };
+  }
+  ingestFile(filePath, meta = {}) {
+    const abs = resolve3(filePath);
+    if (!existsSync3(abs)) {
+      return { ok: false, code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` };
+    }
+    const st = statSync(abs);
+    if (st.isDirectory()) {
+      return this.ingestDirectory(abs, meta);
+    }
+    const ext = extOf(abs);
+    const kind = kindFromExt(ext);
+    if (!kind) {
+      return {
+        ok: false,
+        code: "UNSUPPORTED_FILE",
+        message: `Unsupported extension .${ext}`
+      };
+    }
+    if (kind === "media-file") {
+      return this.tagMedia({
+        filePath: abs,
+        title: meta.title || basename(abs),
+        caption: meta.citation || meta.title || basename(abs),
+        tags: meta.tags,
+        license: meta.license,
+        originUrl: meta.originUrl,
+        language: meta.language
+      });
+    }
+    const raw = readFileSync3(abs, "utf8");
+    if (kind === "json-pack") {
+      return this.ingestJsonPack(raw, { ...meta, originPath: abs });
+    }
+    return this.ingestText(
+      raw,
+      {
+        ...meta,
+        title: meta.title || basename(abs, extname(abs)),
+        originPath: abs
+      },
+      kind
+    );
+  }
+  ingestDirectory(dirPath, meta = {}) {
+    const sourceIds = [];
+    let totalPassages = 0;
+    let deduplicatedBlobs = 0;
+    let ingestedSources = 0;
+    const walk = (dir) => {
+      for (const name2 of readdirSync3(dir)) {
+        const p = join3(dir, name2);
+        const st = statSync(p);
+        if (st.isDirectory()) {
+          walk(p);
+          continue;
+        }
+        const kind = kindFromExt(extOf(p));
+        if (!kind) continue;
+        const res = this.ingestFile(p, meta);
+        if (res.ok) {
+          if (Array.isArray(res.sourceIds)) {
+            sourceIds.push(...res.sourceIds);
+            ingestedSources += Number(res.ingestedSources ?? res.sourceIds.length);
+            totalPassages += Number(res.totalPassages ?? 0);
+            deduplicatedBlobs += Number(res.deduplicatedBlobs ?? 0);
+          } else if (res.sourceId) {
+            sourceIds.push(String(res.sourceId));
+            ingestedSources += 1;
+            totalPassages += Number(res.passageCount ?? 0);
+            if (res.deduplicated) deduplicatedBlobs += 1;
+          }
+        }
+      }
+    };
+    walk(dirPath);
+    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, sourceIds };
+  }
+  importMission(args) {
+    const root = resolveMissionsRoot(args.cwd, args.missionsDir);
+    const ids = listMissionIds(root, args.missionId, args.importAll ?? !args.missionId);
+    const sourceIds = [];
+    let importedSources = 0;
+    let importedPassages = 0;
+    let skippedNonFull = 0;
+    const importedMissions = /* @__PURE__ */ new Set();
+    for (const mid of ids) {
+      const pages = loadMissionPages(root, mid);
+      for (const art of pages) {
+        const gate = shouldIngestPage(art.page, Boolean(args.includeThin));
+        if (!gate.ingest) {
+          skippedNonFull += 1;
+          continue;
+        }
+        const content = art.page.content;
+        const bytes = Buffer.from(content, "utf8");
+        const blob = this.blobs.putBlob(bytes, "md");
+        const normalizedUrl = art.page.normalized_url || art.page.finalUrl || art.page.url;
+        const sourceId = sourceIdFor("web-mission", blob.sha256, normalizedUrl);
+        const chunks = chunkTextIntoPassages(content, {
+          maxPassageChars: this.maxPassageChars,
+          locatorPrefix: art.page.artifact_id
+        });
+        const result = this.upsertSourcePassages({
+          sourceId,
+          kind: "web-mission",
+          title: art.page.title || art.page.artifact_id,
+          meta: {
+            originUrl: art.page.finalUrl || art.page.url,
+            missionId: art.missionId,
+            artifactId: art.page.artifact_id,
+            license: args.license,
+            tags: args.tags,
+            publishedDate: art.page.fetchedAt?.slice(0, 10),
+            citation: art.page.finalUrl || art.page.url
+          },
+          blob,
+          tags: normalizeTags(args.tags),
+          passages: chunks.map((c) => ({
+            sectionHeading: c.sectionHeading,
+            locator: c.locator,
+            body: c.body
+          }))
+        });
+        sourceIds.push(sourceId);
+        importedSources += 1;
+        importedPassages += result.passageCount;
+        importedMissions.add(art.missionId);
+      }
+    }
+    return {
+      ok: true,
+      importedMissions: importedMissions.size,
+      importedSources,
+      importedPassages,
+      skippedNonFull,
+      sourceIds
+    };
+  }
+  tagMedia(args) {
+    if (args.sourceId) {
+      const existing = this.db.prepare("SELECT * FROM sources WHERE source_id = ?").get(args.sourceId);
+      if (!existing) {
+        return { ok: false, code: "NOT_FOUND", message: `Unknown source ${args.sourceId}` };
+      }
+      const media = this.db.prepare("SELECT * FROM media_meta WHERE source_id = ?").get(args.sourceId);
+      if (!media) {
+        return { ok: false, code: "NOT_MEDIA", message: `Source ${args.sourceId} is not media` };
+      }
+      const blobRel = String(existing.blob_rel_path);
+      const bytes2 = this.blobs.readBlob(blobRel);
+      if (!bytes2) {
+        return { ok: false, code: "BLOB_MISSING", message: "Blob missing on disk" };
+      }
+      const sniff2 = sniffMedia(bytes2);
+      if (!sniff2.ok) return sniff2;
+      const result = this.upsertSourcePassages({
+        sourceId: args.sourceId,
+        kind: "media",
+        title: args.title,
+        meta: {
+          license: args.license,
+          originUrl: args.originUrl,
+          language: args.language,
+          tags: args.tags
+        },
+        blob: {
+          sha256: String(existing.blob_sha256),
+          relPath: blobRel,
+          sizeBytes: Number(existing.byte_length)
+        },
+        tags: normalizeTags(args.tags),
+        passages: [],
+        media: {
+          mimeType: sniff2.mimeType,
+          widthPx: sniff2.widthPx,
+          heightPx: sniff2.heightPx,
+          caption: args.caption,
+          attribution: args.attribution ?? ""
+        }
+      });
+      return {
+        ok: true,
+        sourceId: args.sourceId,
+        sha256: String(existing.blob_sha256),
+        mimeType: sniff2.mimeType,
+        widthPx: sniff2.widthPx,
+        heightPx: sniff2.heightPx,
+        deduplicated: true,
+        updated: true,
+        passageCount: result.passageCount
+      };
+    }
+    if (!args.filePath) {
+      return {
+        ok: false,
+        code: "MISSING_FILE",
+        message: "filePath is required unless updating sourceId"
+      };
+    }
+    const abs = resolve3(args.filePath);
+    if (!existsSync3(abs)) {
+      return { ok: false, code: "FILE_NOT_FOUND", message: `File not found: ${args.filePath}` };
+    }
+    const bytes = readFileSync3(abs);
+    const sniff = sniffMedia(bytes);
+    if (!sniff.ok) return sniff;
+    const blob = this.blobs.putBlob(bytes, sniff.ext);
+    const sourceId = sourceIdFor("media", blob.sha256);
+    this.upsertSourcePassages({
+      sourceId,
+      kind: "media",
+      title: args.title,
+      meta: {
+        license: args.license,
+        originUrl: args.originUrl,
+        originPath: abs,
+        language: args.language,
+        tags: args.tags
+      },
+      blob,
+      tags: normalizeTags(args.tags),
+      passages: [],
+      media: {
+        mimeType: sniff.mimeType,
+        widthPx: sniff.widthPx,
+        heightPx: sniff.heightPx,
+        caption: args.caption,
+        attribution: args.attribution ?? ""
+      }
+    });
+    return {
+      ok: true,
+      sourceId,
+      sha256: blob.sha256,
+      mimeType: sniff.mimeType,
+      widthPx: sniff.widthPx,
+      heightPx: sniff.heightPx,
+      deduplicated: blob.deduplicated
+    };
+  }
+  deleteSource(sourceId) {
+    const row = this.db.prepare("SELECT blob_sha256, blob_rel_path FROM sources WHERE source_id = ?").get(sourceId);
+    if (!row) {
+      return { ok: false, code: "NOT_FOUND", message: `Unknown source ${sourceId}` };
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("DELETE FROM fundus_fts WHERE source_id = ?").run(sourceId);
+      this.db.prepare("DELETE FROM sources WHERE source_id = ?").run(sourceId);
+      const remaining = this.db.prepare("SELECT COUNT(*) AS c FROM sources WHERE blob_sha256 = ?").get(row.blob_sha256).c;
+      this.db.exec("COMMIT");
+      if (remaining === 0) {
+        this.blobs.deleteBlob(row.blob_rel_path);
+      }
+      return { ok: true, sourceId, blobDeleted: remaining === 0 };
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+  }
+  search(input) {
+    const limit = Math.min(25, Math.max(1, Number(input.limit ?? 8) || 8));
+    const kind = input.kind ?? "all";
+    const tag = input.tag?.trim().toLowerCase();
+    const language = input.language?.trim();
+    const filters = [];
+    const params = [];
+    if (kind === "passage" || kind === "source") {
+      filters.push(`f.entry_kind = 'passage'`);
+    } else if (kind === "media") {
+      filters.push(`f.entry_kind = 'media'`);
+    }
+    if (tag) {
+      filters.push(`EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) = ?)`);
+      params.push(tag);
+    }
+    if (language) {
+      filters.push(`s.language = ?`);
+      params.push(language);
+    }
+    const filterSql = filters.length ? `AND ${filters.join(" AND ")}` : "";
+    const mapHits = (rows2) => {
+      const hits = [];
+      for (const r of rows2) {
+        const tags = normalizeTags(JSON.parse(r.tags_json || "[]"));
+        if (r.entry_kind === "media") {
+          hits.push({
+            kind: "media",
+            id: r.source_id,
+            sourceId: r.source_id,
+            title: r.title,
+            mimeType: r.mime_type ?? "application/octet-stream",
+            widthPx: r.width_px ?? null,
+            heightPx: r.height_px ?? null,
+            caption: r.caption ?? "",
+            license: r.license,
+            tags
+          });
+        } else {
+          hits.push({
+            kind: "passage",
+            id: r.entry_id,
+            sourceId: r.source_id,
+            title: r.title,
+            citation: r.citation,
+            locator: r.locator ?? "",
+            quoteSha256: r.quote_sha256 ?? "",
+            license: r.license,
+            tags,
+            snippet: (r.snippet ?? "").slice(0, 240)
+          });
+        }
+      }
+      return hits;
+    };
+    if (isBrowseQuery(input.query)) {
+      const sql = `
+        SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
+               p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
+               m.mime_type, m.width_px, m.height_px, m.caption, s.updated_at
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        LEFT JOIN passages p ON p.passage_id = f.entry_id
+        LEFT JOIN media_meta m ON m.source_id = f.source_id
+        WHERE 1=1 ${filterSql}
+        ORDER BY s.updated_at DESC, f.entry_id ASC
+        LIMIT ?
+      `;
+      const rows2 = this.db.prepare(sql).all(...params, limit);
+      return { ok: true, query: input.query, totalMatches: rows2.length, hits: mapHits(rows2) };
+    }
+    const { andExpr, orExpr, tokens } = sanitizeFts5Query(input.query);
+    if (!tokens.length) {
+      return { ok: true, query: input.query, totalMatches: 0, hits: [] };
+    }
+    const runMatch = (expr) => {
+      const sql = `
+        SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
+               p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
+               m.mime_type, m.width_px, m.height_px, m.caption,
+               bm25(fundus_fts, 0, 0, 0, 5.0, 4.0, 3.0, 1.0) AS rank
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        LEFT JOIN passages p ON p.passage_id = f.entry_id
+        LEFT JOIN media_meta m ON m.source_id = f.source_id
+        WHERE fundus_fts MATCH ? ${filterSql}
+        ORDER BY rank ASC, f.entry_id ASC
+        LIMIT ?
+      `;
+      return this.db.prepare(sql).all(expr, ...params, limit);
+    };
+    let rows = runMatch(andExpr);
+    if (rows.length === 0 && tokens.length > 1) {
+      rows = runMatch(orExpr);
+    }
+    return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) };
+  }
+  read(input) {
+    const id = String(input.id ?? "").trim();
+    if (!ID_RE.test(id)) {
+      return { ok: false, code: "INVALID_ID", message: `Invalid id ${id}` };
+    }
+    if (id.startsWith("pas-")) {
+      const row = this.db.prepare(
+        `SELECT p.*, s.title, s.author, s.published_date, s.language, s.license, s.origin_url, s.citation
+           FROM passages p JOIN sources s ON s.source_id = p.source_id
+           WHERE p.passage_id = ?`
+      ).get(id);
+      if (!row) return { ok: false, code: "NOT_FOUND", message: `Passage ${id} not found` };
+      return {
+        ok: true,
+        kind: "passage",
+        id,
+        sourceId: row.source_id,
+        title: row.title,
+        author: row.author,
+        publishedDate: row.published_date,
+        language: row.language,
+        license: row.license,
+        originUrl: row.origin_url,
+        locator: row.locator,
+        text: row.body,
+        quoteSha256: row.quote_sha256,
+        provenance: {
+          sourceId: id,
+          quoteSha256: row.quote_sha256,
+          citation: row.citation,
+          locator: row.locator
+        }
+      };
+    }
+    const src = this.db.prepare("SELECT * FROM sources WHERE source_id = ?").get(id);
+    if (!src) return { ok: false, code: "NOT_FOUND", message: `Source ${id} not found` };
+    const media = this.db.prepare("SELECT * FROM media_meta WHERE source_id = ?").get(id);
+    const blobPath = this.blobs.absolutePath(String(src.blob_rel_path));
+    const base = {
+      ok: true,
+      kind: media ? "media" : "source",
+      id,
+      sourceId: id,
+      sourceKind: src.source_kind,
+      title: src.title,
+      author: src.author,
+      publishedDate: src.published_date,
+      language: src.language,
+      license: src.license,
+      originUrl: src.origin_url,
+      citation: src.citation,
+      tags: normalizeTags(JSON.parse(String(src.tags_json || "[]"))),
+      blobPath,
+      passageCount: src.passage_count,
+      sha256: src.blob_sha256
+    };
+    if (media) {
+      Object.assign(base, {
+        mimeType: media.mime_type,
+        widthPx: media.width_px,
+        heightPx: media.height_px,
+        caption: media.caption,
+        attribution: media.attribution,
+        visionStatus: media.vision_status,
+        visionDescription: media.vision_description,
+        ocrText: media.ocr_text
+      });
+    }
+    if (input.includePassages) {
+      const passages = this.db.prepare(
+        `SELECT passage_id, ordinal, section_heading, locator, body, quote_sha256
+           FROM passages WHERE source_id = ? ORDER BY ordinal ASC LIMIT 50`
+      ).all(id);
+      base.passages = passages.map((p) => ({
+        id: p.passage_id,
+        ordinal: p.ordinal,
+        sectionHeading: p.section_heading,
+        locator: p.locator,
+        text: p.body,
+        quoteSha256: p.quote_sha256
+      }));
+    }
+    return base;
+  }
+  listTailTools() {
+    const self = this;
+    return [
+      {
+        name: "fundus_ingest",
+        owner: PLUGIN,
+        category: "archive-intake",
+        description: "Ingest a local file, directory, JSON source pack, or inline text into Fundus.",
+        searchTerms: ["ingest", "import", "archive", "markdown", "source pack"],
+        parametersSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: [],
+          properties: {
+            filePath: { type: "string", description: "Local .md/.txt/.json/media path or directory" },
+            content: { type: "string", description: "Inline text content" },
+            title: { type: "string", description: "Title for inline content" },
+            citation: { type: "string", description: "Bibliographic citation" },
+            author: { type: "string", description: "Author" },
+            publishedDate: { type: "string", description: "Published date" },
+            language: { type: "string", description: "ISO language code" },
+            license: { type: "string", description: "License label" },
+            originUrl: { type: "string", description: "Origin URL" },
+            tags: {
+              type: "array",
+              description: "Tags",
+              items: { type: "string" }
+            }
+          }
+        },
+        execute(args, exec) {
+          return self.executeTailTool("fundus_ingest", args, exec);
+        }
+      },
+      {
+        name: "fundus_import_mission",
+        owner: PLUGIN,
+        category: "archive-intake",
+        description: "Import quality=full dsh-web-missions page artifacts into Fundus.",
+        searchTerms: ["web-missions", "mission", "research", "import"],
+        parametersSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: [],
+          properties: {
+            missionId: { type: "string", description: "Mission id m-<8hex>" },
+            missionsDir: { type: "string", description: "Custom missions root" },
+            tags: { type: "array", description: "Tags", items: { type: "string" } },
+            license: { type: "string", description: "License" },
+            includeThin: { type: "boolean", description: "Also import thin/blocked pages" },
+            importAll: { type: "boolean", description: "Import all missions when no missionId" }
+          }
+        },
+        execute(args, exec) {
+          return self.executeTailTool("fundus_import_mission", args, exec);
+        }
+      },
+      {
+        name: "fundus_tag_media",
+        owner: PLUGIN,
+        category: "archive-intake",
+        description: "Ingest or retag media (PNG/JPEG/GIF/WebP/SVG) in the Fundus archive.",
+        searchTerms: ["media", "image", "caption", "tag"],
+        parametersSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "caption"],
+          properties: {
+            filePath: { type: "string", description: "Media file path" },
+            sourceId: { type: "string", description: "Existing media source id" },
+            title: { type: "string", description: "Title" },
+            caption: { type: "string", description: "Caption" },
+            tags: { type: "array", description: "Tags", items: { type: "string" } },
+            license: { type: "string", description: "License" },
+            attribution: { type: "string", description: "Attribution" },
+            originUrl: { type: "string", description: "Origin URL" },
+            language: { type: "string", description: "Language" }
+          }
+        },
+        execute(args, exec) {
+          return self.executeTailTool("fundus_tag_media", args, exec);
+        }
+      },
+      {
+        name: "fundus_delete",
+        owner: PLUGIN,
+        category: "archive-admin",
+        description: "Delete a source and GC its blob when unreferenced.",
+        searchTerms: ["delete", "remove", "gc"],
+        parametersSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["sourceId"],
+          properties: {
+            sourceId: { type: "string", description: "src-<12hex>" }
+          }
+        },
+        execute(args, exec) {
+          return self.executeTailTool("fundus_delete", args, exec);
+        }
+      }
+    ];
+  }
+  async executeTailTool(name2, args, exec) {
+    switch (name2) {
+      case "fundus_ingest": {
+        if (typeof args.filePath === "string" && args.filePath) {
+          return this.ingestFile(args.filePath, {
+            title: typeof args.title === "string" ? args.title : void 0,
+            citation: typeof args.citation === "string" ? args.citation : void 0,
+            author: typeof args.author === "string" ? args.author : void 0,
+            publishedDate: typeof args.publishedDate === "string" ? args.publishedDate : void 0,
+            language: typeof args.language === "string" ? args.language : void 0,
+            license: typeof args.license === "string" ? args.license : void 0,
+            originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
+            tags: Array.isArray(args.tags) ? args.tags : void 0
+          });
+        }
+        if (typeof args.content === "string") {
+          const title = typeof args.title === "string" && args.title ? args.title : "Untitled";
+          return this.ingestText(args.content, {
+            title,
+            citation: typeof args.citation === "string" ? args.citation : void 0,
+            author: typeof args.author === "string" ? args.author : void 0,
+            publishedDate: typeof args.publishedDate === "string" ? args.publishedDate : void 0,
+            language: typeof args.language === "string" ? args.language : void 0,
+            license: typeof args.license === "string" ? args.license : void 0,
+            originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
+            tags: Array.isArray(args.tags) ? args.tags : void 0
+          }, "text");
+        }
+        return {
+          ok: false,
+          code: "MISSING_INPUT",
+          message: "Provide filePath or content (+ title)"
+        };
+      }
+      case "fundus_import_mission":
+        return this.importMission({
+          missionId: typeof args.missionId === "string" ? args.missionId : void 0,
+          missionsDir: typeof args.missionsDir === "string" ? args.missionsDir : void 0,
+          tags: Array.isArray(args.tags) ? args.tags : void 0,
+          license: typeof args.license === "string" ? args.license : void 0,
+          includeThin: Boolean(args.includeThin),
+          importAll: args.importAll === void 0 ? void 0 : Boolean(args.importAll),
+          cwd: exec?.cwd
+        });
+      case "fundus_tag_media": {
+        if (typeof args.title !== "string" || typeof args.caption !== "string") {
+          return {
+            ok: false,
+            code: "MISSING_FIELDS",
+            message: "title and caption are required"
+          };
+        }
+        return this.tagMedia({
+          filePath: typeof args.filePath === "string" ? args.filePath : void 0,
+          sourceId: typeof args.sourceId === "string" ? args.sourceId : void 0,
+          title: args.title,
+          caption: args.caption,
+          tags: Array.isArray(args.tags) ? args.tags : void 0,
+          license: typeof args.license === "string" ? args.license : void 0,
+          attribution: typeof args.attribution === "string" ? args.attribution : void 0,
+          originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
+          language: typeof args.language === "string" ? args.language : void 0
+        });
+      }
+      case "fundus_delete": {
+        if (typeof args.sourceId !== "string") {
+          return { ok: false, code: "MISSING_FIELDS", message: "sourceId is required" };
+        }
+        return this.deleteSource(args.sourceId);
+      }
+      default:
+        return { ok: false, code: "UNKNOWN_TOOL", message: `Unknown tail tool ${name2}` };
+    }
+  }
+};
+function openFundusVault(config) {
+  return new FundusVault(config);
+}
 
 // src/core/index.ts
 function probeHealth() {
   return { ok: true, plugin: PLUGIN, version: VERSION };
 }
 
+// src/host/httpDispatch.ts
+var JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store"
+};
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    ...JSON_HEADERS,
+    "content-length": Buffer.byteLength(payload)
+  });
+  res.end(payload);
+}
+function readBody(req, limit = 8 * 1024 * 1024) {
+  return new Promise((resolve4, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("BODY_TOO_LARGE"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve4(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+function parseQuery(url) {
+  const q = url.includes("?") ? url.slice(url.indexOf("?") + 1) : "";
+  return new URLSearchParams(q);
+}
+function createFundusHttpHandler(vault, opts) {
+  return async (req, res) => {
+    try {
+      const method = (req.method || "GET").toUpperCase();
+      const rawUrl = req.url || "/";
+      const path = rawUrl.split("?")[0] || "/";
+      if (method === "GET" && path === "/api/fundus/health") {
+        sendJson(res, 200, {
+          ok: true,
+          plugin: PLUGIN,
+          version: VERSION,
+          vaultDir: vault.vaultDir,
+          stats: vault.getStats()
+        });
+        return;
+      }
+      if (method === "GET" && path === "/api/fundus/search") {
+        const q = parseQuery(rawUrl);
+        const result = vault.search({
+          query: q.get("q") ?? "",
+          kind: q.get("kind") || "all",
+          tag: q.get("tag") || void 0,
+          language: q.get("lang") || void 0,
+          limit: Math.min(50, Math.max(1, Number(q.get("limit") || 8) || 8))
+        });
+        sendJson(res, 200, { ...result, stats: vault.getStats() });
+        return;
+      }
+      if (method === "GET" && path === "/api/fundus/item") {
+        const q = parseQuery(rawUrl);
+        const id = q.get("id") || "";
+        const includePassages = q.get("includePassages") === "1" || q.get("includePassages") === "true";
+        const result = vault.read({ id, includePassages });
+        if (!result.ok && result.code === "NOT_FOUND") {
+          sendJson(res, 404, result);
+          return;
+        }
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+      if (method === "GET" && path === "/api/fundus/blob") {
+        const q = parseQuery(rawUrl);
+        const sourceId = q.get("sourceId") || "";
+        const item = vault.read({ id: sourceId });
+        if (!item.ok || item.kind !== "media") {
+          sendJson(res, 404, { ok: false, code: "NOT_FOUND", message: "Media not found" });
+          return;
+        }
+        const rel = vault.db.prepare("SELECT blob_rel_path FROM sources WHERE source_id = ?").get(sourceId)?.blob_rel_path;
+        if (!rel) {
+          sendJson(res, 404, { ok: false, code: "NOT_FOUND", message: "Blob missing" });
+          return;
+        }
+        const bytes = vault.blobs.readBlob(rel);
+        if (!bytes) {
+          sendJson(res, 404, { ok: false, code: "NOT_FOUND", message: "Blob missing" });
+          return;
+        }
+        const mime = String(item.mimeType || "application/octet-stream");
+        const headers = {
+          "content-type": mime,
+          "content-length": String(bytes.length),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        };
+        if (mime === "image/svg+xml") {
+          headers["content-security-policy"] = "sandbox";
+        }
+        res.writeHead(200, headers);
+        res.end(bytes);
+        return;
+      }
+      if (method === "POST" && path === "/api/fundus/ingest") {
+        let body;
+        try {
+          const raw = await readBody(req);
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch (err) {
+          const msg = err instanceof Error && err.message === "BODY_TOO_LARGE" ? "Body exceeds 8 MiB" : "Invalid JSON";
+          sendJson(res, 400, { ok: false, code: "BAD_REQUEST", message: msg });
+          return;
+        }
+        const op = String(body.op || "ingest");
+        let result;
+        if (op === "ingest") {
+          result = await vault.executeTailTool("fundus_ingest", body);
+        } else if (op === "import_mission") {
+          result = await vault.executeTailTool("fundus_import_mission", body);
+        } else if (op === "tag_media") {
+          result = await vault.executeTailTool("fundus_tag_media", body);
+        } else if (op === "delete") {
+          result = await vault.executeTailTool("fundus_delete", body);
+        } else {
+          result = { ok: false, code: "UNKNOWN_OP", message: `Unknown op ${op}` };
+        }
+        if (result.ok) opts?.onMutate?.();
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+      sendJson(res, 404, { ok: false, code: "NOT_FOUND", message: `No route ${method} ${path}` });
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        code: "INTERNAL",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+}
+function attachFundusRoutes(register, vault, opts) {
+  const handler = createFundusHttpHandler(vault, opts);
+  const paths = [
+    "/api/fundus/health",
+    "/api/fundus/search",
+    "/api/fundus/item",
+    "/api/fundus/blob",
+    "/api/fundus/ingest"
+  ];
+  const disposers = paths.map(
+    (path) => register({
+      kind: "exact",
+      path,
+      handler: (req, res) => {
+        void handler(req, res);
+      }
+    })
+  );
+  return () => {
+    for (const d of disposers) d();
+  };
+}
+
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
+function renderJson(_args, value) {
+  return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }];
+}
+function createFundusService(vault) {
+  return {
+    getVaultDir: () => vault.vaultDir,
+    getStats: () => vault.getStats(),
+    search: (input) => vault.search(input),
+    read: (input) => vault.read(input),
+    verifyQuote: (input) => vault.verifyQuote(input),
+    listTailTools: () => vault.listTailTools(),
+    executeTailTool: (name2, args, exec) => vault.executeTailTool(name2, args, exec),
+    registerVisionAdapter: (adapter) => vault.registerVisionAdapter(adapter)
+  };
+}
+function registerPrimeTools(ctx, vault) {
+  const tools = ctx.tools;
+  if (!tools?.register) return;
+  const disposeSearch = tools.register({
+    name: "fundus_search",
+    description: "Search indexed documents, verbatim source passages, and tagged media in the local Fundus archive (FTS5/BM25, zero vision tokens).",
+    parameters: {
+      query: {
+        type: "string",
+        required: true,
+        description: 'Keywords or phrase; use "*" to list recent entries'
+      },
+      kind: {
+        type: "string",
+        enum: ["all", "passage", "source", "media"],
+        description: "Filter by entry kind (default all)"
+      },
+      tag: { type: "string", description: "Exact tag filter (case-insensitive)" },
+      language: { type: "string", description: "ISO language code filter" },
+      limit: { type: "integer", description: "Max hits 1..25 (default 8)" }
+    },
+    output: { schema: { type: "object" }, render: renderJson },
+    async execute(args) {
+      return vault.search({
+        query: String(args.query ?? ""),
+        kind: args.kind || "all",
+        tag: typeof args.tag === "string" ? args.tag : void 0,
+        language: typeof args.language === "string" ? args.language : void 0,
+        limit: typeof args.limit === "number" ? args.limit : void 0
+      });
+    }
+  });
+  ctx.effect(() => disposeSearch, "fundus: tool fundus_search");
+  const disposeRead = tools.register({
+    name: "fundus_read",
+    description: "Read a verbatim SourcePassage (pas-*) or source/media metadata (src-*) with ready-to-paste provenance.",
+    parameters: {
+      id: {
+        type: "string",
+        required: true,
+        description: "Passage id pas-<12hex> or source/media id src-<12hex>"
+      },
+      includePassages: {
+        type: "boolean",
+        description: "When reading src-*, include up to 50 passages"
+      }
+    },
+    output: { schema: { type: "object" }, render: renderJson },
+    async execute(args) {
+      return vault.read({
+        id: String(args.id ?? ""),
+        includePassages: Boolean(args.includePassages)
+      });
+    }
+  });
+  ctx.effect(() => disposeRead, "fundus: tool fundus_read");
+}
+function attachGalley(ctx, vault) {
+  const run = (innerCtx) => {
+    const galley = innerCtx.galley ?? (typeof innerCtx.get === "function" ? innerCtx.get("galley") : void 0);
+    if (!galley?.registerPreflight) return;
+    const dispose = galley.registerPreflight(
+      "fundus-quotes",
+      (packet, cwd) => vault.checkQuotes(packet, cwd)
+    );
+    innerCtx.effect(() => dispose, "fundus: galley quote preflight");
+  };
+  if (typeof ctx.inject === "function") {
+    ctx.inject(["galley"], run);
+  } else if (ctx.galley) {
+    run(ctx);
+  }
+}
+function attachIvoryShell(ctx, vault) {
+  let disposeShelf;
+  const refreshShelfBadge = () => {
+    const shell = ctx.ivoryShell ?? (typeof ctx.get === "function" ? ctx.get("ivoryShell") : void 0);
+    if (!shell?.registerShelfItem) return;
+    disposeShelf?.();
+    const stats = vault.getStats();
+    const badge = stats.sources + stats.media;
+    disposeShelf = shell.registerShelfItem({
+      id: "fundus-sources",
+      section: "sources",
+      label: { en: "Sources & Media", de: "Quellen & Medien" },
+      rightTabKind: "fundus",
+      ...badge > 0 ? { badge } : {}
+    });
+  };
+  const run = (innerCtx) => {
+    const shell = innerCtx.ivoryShell ?? (typeof innerCtx.get === "function" ? innerCtx.get("ivoryShell") : void 0);
+    if (!shell?.registerShelfItem) return;
+    const localRefresh = () => {
+      disposeShelf?.();
+      const stats = vault.getStats();
+      const badge = stats.sources + stats.media;
+      disposeShelf = shell.registerShelfItem({
+        id: "fundus-sources",
+        section: "sources",
+        label: { en: "Sources & Media", de: "Quellen & Medien" },
+        rightTabKind: "fundus",
+        ...badge > 0 ? { badge } : {}
+      });
+    };
+    localRefresh();
+    innerCtx.effect(
+      () => () => {
+        disposeShelf?.();
+        disposeShelf = void 0;
+      },
+      "fundus: ivoryShell shelf"
+    );
+    innerCtx.__fundusRefreshShelf = localRefresh;
+  };
+  if (typeof ctx.inject === "function") {
+    ctx.inject(["ivoryShell"], run);
+  } else if (ctx.ivoryShell) {
+    run(ctx);
+  }
+  return refreshShelfBadge;
+}
+function attachHttp(ctx, vault, onMutate) {
+  const run = (innerCtx) => {
+    const webServer = innerCtx.webServer;
+    if (!webServer?.register) return;
+    const unregister = attachFundusRoutes(webServer.register.bind(webServer), vault, {
+      onMutate: () => {
+        const refresh = innerCtx.__fundusRefreshShelf || onMutate;
+        refresh();
+      }
+    });
+    innerCtx.effect(() => unregister, "fundus: /api/fundus/*");
+  };
+  if (typeof ctx.inject === "function") {
+    ctx.inject(["webServer"], run);
+  } else if (ctx.webServer) {
+    run(ctx);
+  }
+}
 function apply(ctx) {
   try {
-    ctx.logger?.(PLUGIN)?.debug?.("%s@%s mounted", PLUGIN, VERSION);
-  } catch {
+    const raw = ctx.config && typeof ctx.config === "object" && ctx.config.fundus || {};
+    const config = resolveFundusConfig(
+      raw && typeof raw === "object" ? raw : {}
+    );
+    if (!config.enabled) return;
+    const vault = openFundusVault(config);
+    const service = createFundusService(vault);
+    if (typeof ctx.provide === "function") {
+      const withdraw = ctx.provide("fundus", service);
+      if (typeof withdraw === "function") ctx.effect(() => withdraw, "fundus: service");
+    } else {
+      ;
+      ctx.fundus = service;
+    }
+    if (ctx.tools?.register) {
+      registerPrimeTools(ctx, vault);
+    } else if (typeof ctx.inject === "function") {
+      ctx.inject(["tools"], (inner) => registerPrimeTools(inner, vault));
+    }
+    const refreshShelf = attachIvoryShell(ctx, vault);
+    attachGalley(ctx, vault);
+    attachHttp(ctx, vault, refreshShelf);
+    ctx.effect(
+      () => () => {
+        try {
+          vault.close();
+        } catch {
+        }
+      },
+      "fundus: vault close"
+    );
+    try {
+      ctx.logger?.(PLUGIN)?.debug?.("%s@%s mounted vault=%s", PLUGIN, VERSION, vault.vaultDir);
+    } catch {
+    }
+  } catch (err) {
+    try {
+      ctx.logger?.(PLUGIN)?.error?.("fundus apply failed: %s", err instanceof Error ? err.message : err);
+    } catch {
+    }
   }
 }
 export {

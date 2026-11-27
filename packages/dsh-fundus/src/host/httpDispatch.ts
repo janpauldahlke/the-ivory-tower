@@ -1,0 +1,197 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { FundusVault } from '../core/vault.ts'
+import { VERSION, PLUGIN } from '../shared/types.ts'
+
+const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+} as const
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body)
+  res.writeHead(status, {
+    ...JSON_HEADERS,
+    'content-length': Buffer.byteLength(payload),
+  })
+  res.end(payload)
+}
+
+function readBody(req: IncomingMessage, limit = 8 * 1024 * 1024): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > limit) {
+        reject(new Error('BODY_TOO_LARGE'))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
+function parseQuery(url: string): URLSearchParams {
+  const q = url.includes('?') ? url.slice(url.indexOf('?') + 1) : ''
+  return new URLSearchParams(q)
+}
+
+export type ShelfBadgeRefresh = () => void
+
+export function createFundusHttpHandler(
+  vault: FundusVault,
+  opts?: { onMutate?: ShelfBadgeRefresh },
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase()
+      const rawUrl = req.url || '/'
+      const path = rawUrl.split('?')[0] || '/'
+
+      if (method === 'GET' && path === '/api/fundus/health') {
+        sendJson(res, 200, {
+          ok: true,
+          plugin: PLUGIN,
+          version: VERSION,
+          vaultDir: vault.vaultDir,
+          stats: vault.getStats(),
+        })
+        return
+      }
+
+      if (method === 'GET' && path === '/api/fundus/search') {
+        const q = parseQuery(rawUrl)
+        const result = vault.search({
+          query: q.get('q') ?? '',
+          kind: (q.get('kind') as 'all' | 'passage' | 'source' | 'media') || 'all',
+          tag: q.get('tag') || undefined,
+          language: q.get('lang') || undefined,
+          limit: Math.min(50, Math.max(1, Number(q.get('limit') || 8) || 8)),
+        })
+        sendJson(res, 200, { ...result, stats: vault.getStats() })
+        return
+      }
+
+      if (method === 'GET' && path === '/api/fundus/item') {
+        const q = parseQuery(rawUrl)
+        const id = q.get('id') || ''
+        const includePassages = q.get('includePassages') === '1' || q.get('includePassages') === 'true'
+        const result = vault.read({ id, includePassages })
+        if (!result.ok && result.code === 'NOT_FOUND') {
+          sendJson(res, 404, result)
+          return
+        }
+        sendJson(res, result.ok ? 200 : 400, result)
+        return
+      }
+
+      if (method === 'GET' && path === '/api/fundus/blob') {
+        const q = parseQuery(rawUrl)
+        const sourceId = q.get('sourceId') || ''
+        const item = vault.read({ id: sourceId })
+        if (!item.ok || item.kind !== 'media') {
+          sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Media not found' })
+          return
+        }
+        const rel = (
+          vault.db
+            .prepare('SELECT blob_rel_path FROM sources WHERE source_id = ?')
+            .get(sourceId) as { blob_rel_path: string } | undefined
+        )?.blob_rel_path
+        if (!rel) {
+          sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Blob missing' })
+          return
+        }
+        const bytes = vault.blobs.readBlob(rel)
+        if (!bytes) {
+          sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Blob missing' })
+          return
+        }
+        const mime = String(item.mimeType || 'application/octet-stream')
+        const headers: Record<string, string> = {
+          'content-type': mime,
+          'content-length': String(bytes.length),
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        }
+        if (mime === 'image/svg+xml') {
+          headers['content-security-policy'] = 'sandbox'
+        }
+        res.writeHead(200, headers)
+        res.end(bytes)
+        return
+      }
+
+      if (method === 'POST' && path === '/api/fundus/ingest') {
+        let body: Record<string, unknown>
+        try {
+          const raw = await readBody(req)
+          body = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>
+        } catch (err) {
+          const msg = err instanceof Error && err.message === 'BODY_TOO_LARGE' ? 'Body exceeds 8 MiB' : 'Invalid JSON'
+          sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: msg })
+          return
+        }
+        const op = String(body.op || 'ingest')
+        let result: Record<string, unknown>
+        if (op === 'ingest') {
+          result = await vault.executeTailTool('fundus_ingest', body)
+        } else if (op === 'import_mission') {
+          result = await vault.executeTailTool('fundus_import_mission', body)
+        } else if (op === 'tag_media') {
+          result = await vault.executeTailTool('fundus_tag_media', body)
+        } else if (op === 'delete') {
+          result = await vault.executeTailTool('fundus_delete', body)
+        } else {
+          result = { ok: false, code: 'UNKNOWN_OP', message: `Unknown op ${op}` }
+        }
+        if (result.ok) opts?.onMutate?.()
+        sendJson(res, result.ok ? 200 : 400, result)
+        return
+      }
+
+      sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: `No route ${method} ${path}` })
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        code: 'INTERNAL',
+        message: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+}
+
+/** Multiplex exact /api/fundus/* paths through one Node http handler (tests / standalone). */
+export function attachFundusRoutes(
+  register: (route: {
+    kind: 'exact'
+    path: string
+    handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  }) => () => void,
+  vault: FundusVault,
+  opts?: { onMutate?: ShelfBadgeRefresh },
+): () => void {
+  const handler = createFundusHttpHandler(vault, opts)
+  const paths = [
+    '/api/fundus/health',
+    '/api/fundus/search',
+    '/api/fundus/item',
+    '/api/fundus/blob',
+    '/api/fundus/ingest',
+  ]
+  const disposers = paths.map((path) =>
+    register({
+      kind: 'exact',
+      path,
+      handler: (req, res) => {
+        void handler(req, res)
+      },
+    }),
+  )
+  return () => {
+    for (const d of disposers) d()
+  }
+}
