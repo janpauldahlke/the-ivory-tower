@@ -57,9 +57,12 @@ var EN_MESSAGES = Object.freeze({
   untitledConversation: "New conversation",
   externalWorkspaceBadge: "External folder",
   expandShelfLabel: "Open studio shelf",
-  // Turn-Busy Lock
-  turnBusyPill: "Working\u2026 \xB7 Stop to switch",
-  turnBusyTooltip: "Finish or stop the active turn before switching courses, documents, or conversations.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Working\u2026 \xB7 Chats open to read",
+  turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
+  turnBusyTooltip: "You can browse other conversations freely; starting new turns is paused until the active turn finishes or is stopped.",
+  readOnlyWhileBusyBanner: "Another conversation is running \u2014 read-only until it finishes.",
+  jumpToActiveAction: "Jump to active",
   // Paper Start Desk
   startDeskEyebrow: "Studio Desk",
   startDeskHeading: "Start a new piece",
@@ -101,9 +104,12 @@ var DE_MESSAGES = Object.freeze({
   untitledConversation: "Neues Gespr\xE4ch",
   externalWorkspaceBadge: "Externer Ordner",
   expandShelfLabel: "Studio-Regal \xF6ffnen",
-  // Turn-Busy Lock
-  turnBusyPill: "Arbeitet\u2026 \xB7 Zum Wechseln stoppen",
-  turnBusyTooltip: "Beende oder stoppe den laufenden Schritt, bevor du Kurs, Dokument oder Gespr\xE4ch wechselst.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
+  turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
+  turnBusyTooltip: "Du kannst andere Gespr\xE4che frei lesen; neue Anfragen pausieren, bis die laufende Antwort fertig oder gestoppt ist.",
+  readOnlyWhileBusyBanner: "Ein anderes Gespr\xE4ch arbeitet gerade \u2014 schreibgesch\xFCtzt bis zum Abschluss.",
+  jumpToActiveAction: "Zum aktiven",
   // Paper Start Desk
   startDeskEyebrow: "Studio-Schreibtisch",
   startDeskHeading: "Neues Vorhaben starten",
@@ -341,14 +347,26 @@ function buildIvoryStylesheet() {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 5px 8px;
   border-radius: var(--ivory-radius);
   border: 1px solid var(--ivory-correction);
   background: var(--ivory-correction-soft);
   color: var(--ivory-correction);
+  font-family: var(--ivory-font-sans);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;
+  text-align: left;
+}
+
+.ivory-busy-pill-action {
+  cursor: pointer;
+}
+
+.ivory-busy-pill-action:hover {
+  opacity: 0.88;
 }
 
 .ivory-new-course-form {
@@ -604,6 +622,30 @@ function buildIvoryStylesheet() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.ivory-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+}
+
+/* Lock composer typing on idle conversations while another session streams in the background */
+div:has(> [data-ivory-readonly-lock="true"]) ~ * textarea,
+div:has([data-ivory-readonly-lock="true"]) textarea,
+form:has([data-ivory-readonly-lock="true"]) textarea {
+  pointer-events: none !important;
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
 }
 
 /* \u2500\u2500 Quiet Bottom Status Bar (shell.bottom) \u2500\u2500 */
@@ -944,10 +986,22 @@ function computeSlotRuntimeState(explicitSessionId, workspaces, sessions, status
       }
     }
   }
+  const busySet = /* @__PURE__ */ new Set();
+  for (const id of sessions.ids) {
+    if (statusMap.get(id)?.running === true || sessions.byId[id]?.running === true) {
+      busySet.add(id);
+    }
+  }
+  if (typeof statusMap.forEach === "function") {
+    statusMap.forEach((val, id) => {
+      if (val?.running === true) busySet.add(id);
+    });
+  }
+  const busySessionIds = [...busySet];
   const activeSession = activeSessionId ? sessions.byId[activeSessionId] : void 0;
-  const isTurnBusy = Boolean(
-    activeSessionId && (statusMap.get(activeSessionId)?.running === true || activeSession?.running === true)
-  );
+  const isTurnBusy = Boolean(activeSessionId && busySet.has(activeSessionId));
+  const anySessionBusy = busySessionIds.length > 0;
+  const otherSessionBusy = anySessionBusy && !isTurnBusy;
   let activeWorkspace;
   if (activeSessionId) {
     activeWorkspace = workspaces.items.find((w) => w.sessionIds.includes(activeSessionId));
@@ -970,7 +1024,10 @@ function computeSlotRuntimeState(explicitSessionId, workspaces, sessions, status
     activeSession,
     activeWorkspace,
     activeCwd,
-    isTurnBusy
+    isTurnBusy,
+    busySessionIds,
+    anySessionBusy,
+    otherSessionBusy
   };
 }
 function getUiWorkspace(ctx) {
@@ -1121,10 +1178,10 @@ function createStudioShelf(ctx, deskStore) {
       void deskStore.refreshBootstrap();
     }, []);
     (0, import_react2.useEffect)(() => {
-      if (runtime.isTurnBusy && creatingCourse) {
+      if (runtime.anySessionBusy && creatingCourse) {
         setCreatingCourse(false);
       }
-    }, [runtime.isTurnBusy, creatingCourse]);
+    }, [runtime.anySessionBusy, creatingCourse]);
     const courseOptions = (0, import_react2.useMemo)(() => {
       const options = storeSnap.courses.map((c) => ({
         key: c.path,
@@ -1200,16 +1257,15 @@ function createStudioShelf(ctx, deskStore) {
         {
           type: "button",
           className: "ivory-btn",
-          disabled: runtime.isTurnBusy,
-          title: runtime.isTurnBusy ? translate(locale, "turnBusyTooltip") : translate(locale, "expandShelfLabel"),
+          title: translate(locale, "expandShelfLabel"),
           onClick: () => props.expandSidebar?.(),
           children: "\u2261"
         }
       ) });
     }
     const handleCourseSelectChange = (nextValue) => {
-      if (runtime.isTurnBusy) return;
       if (nextValue === "__new__") {
+        if (runtime.anySessionBusy) return;
         setCreatingCourse(true);
         return;
       }
@@ -1222,7 +1278,7 @@ function createStudioShelf(ctx, deskStore) {
       });
     };
     const handleCreateCourseSubmit = async () => {
-      if (runtime.isTurnBusy || submittingCourse) return;
+      if (runtime.anySessionBusy || submittingCourse) return;
       const trimmed = newCourseTitle.trim();
       if (!trimmed) return;
       setSubmittingCourse(true);
@@ -1242,7 +1298,7 @@ function createStudioShelf(ctx, deskStore) {
       }
     };
     const handleNewSession = () => {
-      if (runtime.isTurnBusy || !runtime.activeCwd) return;
+      if (runtime.anySessionBusy || !runtime.activeCwd) return;
       void startNewCourseSession(ctx, {
         workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
         path: runtime.activeCwd,
@@ -1259,11 +1315,10 @@ function createStudioShelf(ctx, deskStore) {
       openRightTabSafe(ctx, "galley");
     };
     const handleCompanionClick = (item) => {
-      if (runtime.isTurnBusy) return;
       if (item.rightTabKind) {
         openRightTabSafe(ctx, item.rightTabKind);
       }
-      if (item.starterPrompt && runtime.activeCwd && runtime.activeSession?.blank) {
+      if (item.starterPrompt && !runtime.anySessionBusy && runtime.activeCwd && runtime.activeSession?.blank) {
         void startNewCourseSession(ctx, {
           workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
           path: runtime.activeCwd,
@@ -1297,8 +1352,25 @@ function createStudioShelf(ctx, deskStore) {
         className: "ivory-shelf",
         "data-testid": "ivory-studio-shelf",
         "data-turn-busy": runtime.isTurnBusy ? "true" : "false",
+        "data-any-busy": runtime.anySessionBusy ? "true" : "false",
         children: [
-          runtime.isTurnBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+          runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-busy-pill ivory-busy-pill-action",
+              "data-testid": "ivory-turn-busy-pill",
+              title: translate(locale, "turnBusyTooltip"),
+              onClick: () => {
+                const targetId = runtime.busySessionIds[0];
+                if (targetId) void openCourseConversation(ctx, targetId);
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "turnBusyBackgroundPill") })
+              ]
+            }
+          ) : runtime.isTurnBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
             "div",
             {
               className: "ivory-busy-pill",
@@ -1316,12 +1388,11 @@ function createStudioShelf(ctx, deskStore) {
               {
                 className: "ivory-course-select",
                 "aria-label": translate(locale, "coursesLabel"),
-                disabled: runtime.isTurnBusy,
                 value: creatingCourse ? "__new__" : selectedCourseKey,
                 onChange: (e) => handleCourseSelectChange(String(e?.target?.value ?? "")),
                 children: [
                   courseOptions.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: opt.key, children: opt.label }, opt.key)),
-                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "__new__", children: translate(locale, "newCourseButton") })
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "__new__", disabled: runtime.anySessionBusy, children: translate(locale, "newCourseButton") })
                 ]
               }
             ),
@@ -1331,7 +1402,7 @@ function createStudioShelf(ctx, deskStore) {
                 type: "button",
                 className: "ivory-btn",
                 "data-testid": "ivory-new-session-btn",
-                disabled: runtime.isTurnBusy || !runtime.activeCwd,
+                disabled: runtime.anySessionBusy || !runtime.activeCwd,
                 onClick: handleNewSession,
                 children: translate(locale, "newSessionButton")
               }
@@ -1431,23 +1502,34 @@ function createStudioShelf(ctx, deskStore) {
                 ]
               }
             ),
-            conversationsOpen ? courseConversations.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noConversationsYet") }) : courseConversations.map((sess) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-shelf-item",
-                "data-testid": `ivory-conv-${sess.id}`,
-                "data-active": sess.id === runtime.activeSessionId ? "true" : "false",
-                disabled: runtime.isTurnBusy,
-                onClick: () => {
-                  if (!runtime.isTurnBusy) {
+            conversationsOpen ? courseConversations.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noConversationsYet") }) : courseConversations.map((sess) => {
+              const isSessRunning = runtime.busySessionIds.includes(sess.id);
+              return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-shelf-item",
+                  "data-testid": `ivory-conv-${sess.id}`,
+                  "data-active": sess.id === runtime.activeSessionId ? "true" : "false",
+                  onClick: () => {
                     void openCourseConversation(ctx, sess.id);
-                  }
+                  },
+                  children: [
+                    isSessRunning ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                      "span",
+                      {
+                        className: "ivory-dot",
+                        "data-status": "staged",
+                        "data-testid": `ivory-conv-running-${sess.id}`,
+                        children: "\u25D0"
+                      }
+                    ) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: sess.title?.trim() || translate(locale, "untitledConversation") })
+                  ]
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: sess.title?.trim() || translate(locale, "untitledConversation") })
-              },
-              sess.id
-            )) : null
+                sess.id
+              );
+            }) : null
           ] })
         ]
       }
@@ -1485,7 +1567,7 @@ function StartDeskSurface(props) {
     return desk.documents.filter((doc) => doc.title.toLowerCase().includes(normalizedFilter)).slice(0, 5);
   }, [desk.documents, normalizedFilter]);
   const handleCardClick = (card) => {
-    if (runtime.isTurnBusy || !runtime.activeCwd) return;
+    if (runtime.anySessionBusy || !runtime.activeCwd) return;
     const prompt = pickLocalized(card.prompt, locale);
     void startNewCourseSession(ctx, {
       workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
@@ -1530,7 +1612,7 @@ function StartDeskSurface(props) {
         type: "button",
         className: "ivory-starter-card",
         "data-testid": `ivory-starter-${card.id}`,
-        disabled: runtime.isTurnBusy || !runtime.activeCwd,
+        disabled: runtime.anySessionBusy || !runtime.activeCwd,
         onClick: () => handleCardClick(card),
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-starter-card-title", children: pickLocalized(card.title, locale) }),
@@ -1570,6 +1652,7 @@ function createStartDeskFrame(ctx, deskStore) {
 }
 
 // src/client/StagedBanner.tsx
+var import_react4 = require("react");
 var import_jsx_runtime4 = require("react/jsx-runtime");
 function createStagedBanner(ctx, deskStore) {
   return function IvoryStagedBanner(props) {
@@ -1581,28 +1664,89 @@ function createStagedBanner(ctx, deskStore) {
       runtime.activeSessionId,
       runtime.isTurnBusy
     );
-    if (!desk.activePacketId) {
-      return null;
-    }
-    const activeDoc = desk.documents.find((doc) => doc.id === desk.activePacketId);
-    if (!activeDoc || activeDoc.stagedCount <= 0) {
-      return null;
-    }
-    const bannerCopy = activeDoc.stagedCount === 1 ? translate(locale, "stagedBannerSingle") : translate(locale, "stagedBannerPlural", { count: activeDoc.stagedCount });
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner", "data-testid": "ivory-staged-banner", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: bannerCopy })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "ivory-btn ivory-btn-primary",
-          onClick: () => openRightTabSafe(ctx, "galley"),
-          children: translate(locale, "reviewAction")
+    const lockRef = (0, import_react4.useRef)(null);
+    (0, import_react4.useEffect)(() => {
+      if (!runtime.otherSessionBusy || typeof document === "undefined") {
+        return void 0;
+      }
+      const el = lockRef.current;
+      let container = el?.parentElement ?? null;
+      for (let i = 0; i < 4 && container; i++) {
+        if (container.querySelector('textarea, [contenteditable="true"]')) {
+          break;
         }
-      )
+        container = container.parentElement;
+      }
+      if (!container) return void 0;
+      const blockEvent = (ev) => {
+        const target = ev.target;
+        if (el && target && el.contains(target)) {
+          return;
+        }
+        if (target && (target.tagName === "TEXTAREA" || target.getAttribute?.("contenteditable") === "true" || target.closest?.('textarea, [contenteditable="true"]'))) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      };
+      container.addEventListener("keydown", blockEvent, true);
+      container.addEventListener("beforeinput", blockEvent, true);
+      container.addEventListener("paste", blockEvent, true);
+      return () => {
+        container?.removeEventListener("keydown", blockEvent, true);
+        container?.removeEventListener("beforeinput", blockEvent, true);
+        container?.removeEventListener("paste", blockEvent, true);
+      };
+    }, [runtime.otherSessionBusy]);
+    const activeDoc = desk.activePacketId ? desk.documents.find((doc) => doc.id === desk.activePacketId) : void 0;
+    const hasStaged = Boolean(activeDoc && activeDoc.stagedCount > 0);
+    if (!runtime.otherSessionBusy && !hasStaged) {
+      return null;
+    }
+    const bannerCopy = activeDoc && activeDoc.stagedCount === 1 ? translate(locale, "stagedBannerSingle") : translate(locale, "stagedBannerPlural", { count: activeDoc?.stagedCount ?? 0 });
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        "div",
+        {
+          ref: lockRef,
+          className: "ivory-readonly-banner",
+          "data-ivory-readonly-lock": "true",
+          "data-testid": "ivory-readonly-banner",
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: translate(locale, "readOnlyWhileBusyBanner") })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-btn",
+                "data-testid": "ivory-jump-active-btn",
+                onClick: () => {
+                  const targetId = runtime.busySessionIds[0];
+                  if (targetId) void openCourseConversation(ctx, targetId);
+                },
+                children: translate(locale, "jumpToActiveAction")
+              }
+            )
+          ]
+        }
+      ) : null,
+      hasStaged ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner", "data-testid": "ivory-staged-banner", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: bannerCopy })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-btn ivory-btn-primary",
+            onClick: () => openRightTabSafe(ctx, "galley"),
+            children: translate(locale, "reviewAction")
+          }
+        )
+      ] }) : null
     ] });
   };
 }
@@ -1643,8 +1787,8 @@ function createStatusBar(ctx, deskStore) {
     const leftTooltip = leftTooltipParts.join(" \xB7 ");
     return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", title: leftTooltip || void 0, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.isTurnBusy ? "staged" : "clean", children: runtime.isTurnBusy ? "\u25D0" : "\u25CF" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.isTurnBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),

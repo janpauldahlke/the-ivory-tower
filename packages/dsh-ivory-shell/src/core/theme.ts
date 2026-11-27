@@ -184,14 +184,26 @@ export function buildIvoryStylesheet(): string {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 5px 8px;
   border-radius: var(--ivory-radius);
   border: 1px solid var(--ivory-correction);
   background: var(--ivory-correction-soft);
   color: var(--ivory-correction);
+  font-family: var(--ivory-font-sans);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;
+  text-align: left;
+}
+
+.ivory-busy-pill-action {
+  cursor: pointer;
+}
+
+.ivory-busy-pill-action:hover {
+  opacity: 0.88;
 }
 
 .ivory-new-course-form {
@@ -447,6 +459,30 @@ export function buildIvoryStylesheet(): string {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.ivory-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+}
+
+/* Lock composer typing on idle conversations while another session streams in the background */
+div:has(> [data-ivory-readonly-lock="true"]) ~ * textarea,
+div:has([data-ivory-readonly-lock="true"]) textarea,
+form:has([data-ivory-readonly-lock="true"]) textarea {
+  pointer-events: none !important;
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
 }
 
 /* ── Quiet Bottom Status Bar (shell.bottom) ── */

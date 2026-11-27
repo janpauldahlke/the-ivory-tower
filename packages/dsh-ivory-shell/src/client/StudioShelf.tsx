@@ -64,12 +64,12 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
       void deskStore.refreshBootstrap()
     }, [])
 
-    // Collapse course-creation form automatically if a turn starts streaming
+    // Collapse course-creation form automatically if any turn starts streaming
     useEffect(() => {
-      if (runtime.isTurnBusy && creatingCourse) {
+      if (runtime.anySessionBusy && creatingCourse) {
         setCreatingCourse(false)
       }
-    }, [runtime.isTurnBusy, creatingCourse])
+    }, [runtime.anySessionBusy, creatingCourse])
 
     const courseOptions = useMemo(() => {
       const options: Array<{
@@ -167,12 +167,7 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
           <button
             type="button"
             className="ivory-btn"
-            disabled={runtime.isTurnBusy}
-            title={
-              runtime.isTurnBusy
-                ? translate(locale, 'turnBusyTooltip')
-                : translate(locale, 'expandShelfLabel')
-            }
+            title={translate(locale, 'expandShelfLabel')}
             onClick={() => props.expandSidebar?.()}
           >
             ≡
@@ -182,8 +177,8 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     }
 
     const handleCourseSelectChange = (nextValue: string): void => {
-      if (runtime.isTurnBusy) return
       if (nextValue === '__new__') {
+        if (runtime.anySessionBusy) return
         setCreatingCourse(true)
         return
       }
@@ -197,7 +192,7 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     }
 
     const handleCreateCourseSubmit = async (): Promise<void> => {
-      if (runtime.isTurnBusy || submittingCourse) return
+      if (runtime.anySessionBusy || submittingCourse) return
       const trimmed = newCourseTitle.trim()
       if (!trimmed) return
       setSubmittingCourse(true)
@@ -218,7 +213,7 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     }
 
     const handleNewSession = (): void => {
-      if (runtime.isTurnBusy || !runtime.activeCwd) return
+      if (runtime.anySessionBusy || !runtime.activeCwd) return
       void startNewCourseSession(ctx, {
         workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
         path: runtime.activeCwd,
@@ -237,11 +232,10 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     }
 
     const handleCompanionClick = (item: CompanionShelfItem): void => {
-      if (runtime.isTurnBusy) return
       if (item.rightTabKind) {
         openRightTabSafe(ctx, item.rightTabKind)
       }
-      if (item.starterPrompt && runtime.activeCwd && runtime.activeSession?.blank) {
+      if (item.starterPrompt && !runtime.anySessionBusy && runtime.activeCwd && runtime.activeSession?.blank) {
         void startNewCourseSession(ctx, {
           workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
           path: runtime.activeCwd,
@@ -283,8 +277,23 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
         className="ivory-shelf"
         data-testid="ivory-studio-shelf"
         data-turn-busy={runtime.isTurnBusy ? 'true' : 'false'}
+        data-any-busy={runtime.anySessionBusy ? 'true' : 'false'}
       >
-        {runtime.isTurnBusy ? (
+        {runtime.otherSessionBusy ? (
+          <button
+            type="button"
+            className="ivory-busy-pill ivory-busy-pill-action"
+            data-testid="ivory-turn-busy-pill"
+            title={translate(locale, 'turnBusyTooltip')}
+            onClick={() => {
+              const targetId = runtime.busySessionIds[0]
+              if (targetId) void openCourseConversation(ctx, targetId)
+            }}
+          >
+            <span>◐</span>
+            <span>{translate(locale, 'turnBusyBackgroundPill')}</span>
+          </button>
+        ) : runtime.isTurnBusy ? (
           <div
             className="ivory-busy-pill"
             data-testid="ivory-turn-busy-pill"
@@ -299,7 +308,6 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
           <select
             className="ivory-course-select"
             aria-label={translate(locale, 'coursesLabel')}
-            disabled={runtime.isTurnBusy}
             value={creatingCourse ? '__new__' : selectedCourseKey}
             onChange={(e: any) => handleCourseSelectChange(String(e?.target?.value ?? ''))}
           >
@@ -308,14 +316,16 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
                 {opt.label}
               </option>
             ))}
-            <option value="__new__">{translate(locale, 'newCourseButton')}</option>
+            <option value="__new__" disabled={runtime.anySessionBusy}>
+              {translate(locale, 'newCourseButton')}
+            </option>
           </select>
 
           <button
             type="button"
             className="ivory-btn"
             data-testid="ivory-new-session-btn"
-            disabled={runtime.isTurnBusy || !runtime.activeCwd}
+            disabled={runtime.anySessionBusy || !runtime.activeCwd}
             onClick={handleNewSession}
           >
             {translate(locale, 'newSessionButton')}
@@ -421,25 +431,34 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
             courseConversations.length === 0 ? (
               <div className="ivory-shelf-empty">{translate(locale, 'noConversationsYet')}</div>
             ) : (
-              courseConversations.map((sess) => (
-                <button
-                  key={sess.id}
-                  type="button"
-                  className="ivory-shelf-item"
-                  data-testid={`ivory-conv-${sess.id}`}
-                  data-active={sess.id === runtime.activeSessionId ? 'true' : 'false'}
-                  disabled={runtime.isTurnBusy}
-                  onClick={() => {
-                    if (!runtime.isTurnBusy) {
+              courseConversations.map((sess) => {
+                const isSessRunning = runtime.busySessionIds.includes(sess.id)
+                return (
+                  <button
+                    key={sess.id}
+                    type="button"
+                    className="ivory-shelf-item"
+                    data-testid={`ivory-conv-${sess.id}`}
+                    data-active={sess.id === runtime.activeSessionId ? 'true' : 'false'}
+                    onClick={() => {
                       void openCourseConversation(ctx, sess.id)
-                    }
-                  }}
-                >
-                  <span className="ivory-shelf-item-label">
-                    {sess.title?.trim() || translate(locale, 'untitledConversation')}
-                  </span>
-                </button>
-              ))
+                    }}
+                  >
+                    {isSessRunning ? (
+                      <span
+                        className="ivory-dot"
+                        data-status="staged"
+                        data-testid={`ivory-conv-running-${sess.id}`}
+                      >
+                        ◐
+                      </span>
+                    ) : null}
+                    <span className="ivory-shelf-item-label">
+                      {sess.title?.trim() || translate(locale, 'untitledConversation')}
+                    </span>
+                  </button>
+                )
+              })
             )
           ) : null}
         </div>

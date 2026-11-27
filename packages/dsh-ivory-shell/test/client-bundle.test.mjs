@@ -297,23 +297,24 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
       assert.equal(entry.options[rankKey], expectedVal, `${slotName} ${rankKey} must be -10`)
     }
 
-    // 6. Verify Turn-Busy Lock in `sidebar.workspaces` (`StudioShelf`)
+    // 6. Verify Read-Anywhere / Single-Flight Turn Lock in `StudioShelf` & `StagedBanner`
     const StudioShelf = registeredSlots.get('sidebar.workspaces').component
+    const StagedBanner = registeredSlots.get('conversation.input.dock').component
     const mockWorkspacesSnap = {
       items: [
         {
           workspaceId: 'ws-1',
           path: '/courses/history-9b',
           title: 'History 9b',
-          sessionIds: ['sess-1'],
+          sessionIds: ['sess-1', 'sess-2'],
           updatedAt: '2026-11-27T11:00:00.000Z',
         },
       ],
       archivedSessionIds: [],
       phase: 'ready',
     }
-    const makeSessionsSnap = (running) => ({
-      ids: ['sess-1'],
+    const makeSessionsSnap = (running, activeId = 'sess-1') => ({
+      ids: ['sess-1', 'sess-2'],
       byId: {
         'sess-1': {
           id: 'sess-1',
@@ -321,8 +322,17 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
           title: 'Drafting Unit 1',
           blank: false,
           running,
+          updatedAt: 2000,
+          retainedBy: { mainView: activeId === 'sess-1' ? 1 : 0 },
+        },
+        'sess-2': {
+          id: 'sess-2',
+          cwd: '/courses/history-9b',
+          title: 'Older Seminar Notes',
+          blank: false,
+          running: false,
           updatedAt: 1000,
-          retainedBy: { mainView: 1 },
+          retainedBy: { mainView: activeId === 'sess-2' ? 1 : 0 },
         },
       },
       phase: 'ready',
@@ -331,10 +341,11 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
     const idleTree = reactRuntime.renderTree(StudioShelf, {
       wide: true,
       useWorkspaces: (sel) => sel(mockWorkspacesSnap),
-      useSessions: (sel) => sel(makeSessionsSnap(false)),
+      useSessions: (sel) => sel(makeSessionsSnap(false, 'sess-1')),
       useSessionStatus: (sel) => sel(new Map([['sess-1', { running: false }]])),
     })
     assert.equal(idleTree.props['data-turn-busy'], 'false')
+    assert.equal(idleTree.props['data-any-busy'], 'false')
     assert.equal(
       collectNodes(idleTree, (n) => n.props?.['data-testid'] === 'ivory-turn-busy-pill').length,
       0,
@@ -343,15 +354,17 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
       idleTree,
       (n) => n.props?.['data-testid'] === 'ivory-conv-sess-1',
     )[0]
-    assert.equal(idleConvBtn.props.disabled, false)
+    assert.equal(Boolean(idleConvBtn.props.disabled), false)
 
+    // Viewing running sess-1: [+ New] is locked, while browsing conversations & courses stays enabled
     const busyTree = reactRuntime.renderTree(StudioShelf, {
       wide: true,
       useWorkspaces: (sel) => sel(mockWorkspacesSnap),
-      useSessions: (sel) => sel(makeSessionsSnap(true)),
+      useSessions: (sel) => sel(makeSessionsSnap(true, 'sess-1')),
       useSessionStatus: (sel) => sel(new Map([['sess-1', { running: true }]])),
     })
     assert.equal(busyTree.props['data-turn-busy'], 'true')
+    assert.equal(busyTree.props['data-any-busy'], 'true')
     const busyPill = collectNodes(
       busyTree,
       (n) => n.props?.['data-testid'] === 'ivory-turn-busy-pill',
@@ -359,17 +372,61 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
     assert.ok(busyPill, 'Expected German Turn-Busy pill when isTurnBusy is true')
 
     const busySelect = collectNodes(busyTree, (n) => n.type === 'select')[0]
+    const busyNewCourseOption = collectNodes(
+      busyTree,
+      (n) => n.type === 'option' && n.props?.value === '__new__',
+    )[0]
     const busyNewBtn = collectNodes(
       busyTree,
       (n) => n.props?.['data-testid'] === 'ivory-new-session-btn',
     )[0]
-    const busyConvBtn = collectNodes(
+    const busyOlderConvBtn = collectNodes(
       busyTree,
-      (n) => n.props?.['data-testid'] === 'ivory-conv-sess-1',
+      (n) => n.props?.['data-testid'] === 'ivory-conv-sess-2',
     )[0]
-    assert.equal(busySelect.props.disabled, true)
-    assert.equal(busyNewBtn.props.disabled, true)
-    assert.equal(busyConvBtn.props.disabled, true)
+    const runningConvDot = collectNodes(
+      busyTree,
+      (n) => n.props?.['data-testid'] === 'ivory-conv-running-sess-1',
+    )[0]
+    assert.equal(Boolean(busySelect.props.disabled), false, 'Course reading switch stays enabled')
+    assert.equal(busyNewCourseOption.props.disabled, true, '+ New course option is locked')
+    assert.equal(busyNewBtn.props.disabled, true, '[+ New] session button is locked')
+    assert.equal(Boolean(busyOlderConvBtn.props.disabled), false, 'Older conversations stay clickable to read')
+    assert.ok(runningConvDot, 'Running conversation displays live ◐ indicator')
+
+    // Active running session does NOT mount read-only dock lock (native Stop stays untouched)
+    const activeDockTree = reactRuntime.renderTree(StagedBanner, {
+      sessionId: 'sess-1',
+      useWorkspaces: (sel) => sel(mockWorkspacesSnap),
+      useSessions: (sel) => sel(makeSessionsSnap(true, 'sess-1')),
+      useSessionStatus: (sel) => sel(new Map([['sess-1', { running: true }]])),
+    })
+    assert.equal(activeDockTree, null)
+
+    // Viewing older idle sess-2 while sess-1 streams: mounts read-only lock banner + Jump button
+    const backgroundShelfTree = reactRuntime.renderTree(StudioShelf, {
+      wide: true,
+      useWorkspaces: (sel) => sel(mockWorkspacesSnap),
+      useSessions: (sel) => sel(makeSessionsSnap(true, 'sess-2')),
+      useSessionStatus: (sel) => sel(new Map([['sess-1', { running: true }]])),
+    })
+    const bgJumpPill = collectNodes(
+      backgroundShelfTree,
+      (n) => n.props?.['data-testid'] === 'ivory-turn-busy-pill',
+    )[0]
+    assert.equal(bgJumpPill.type, 'button', 'Background busy pill becomes clickable jump button')
+
+    const idleWhileBgBusyDock = reactRuntime.renderTree(StagedBanner, {
+      sessionId: 'sess-2',
+      useWorkspaces: (sel) => sel(mockWorkspacesSnap),
+      useSessions: (sel) => sel(makeSessionsSnap(true, 'sess-2')),
+      useSessionStatus: (sel) => sel(new Map([['sess-1', { running: true }]])),
+    })
+    const readOnlyBanner = collectNodes(
+      idleWhileBgBusyDock,
+      (n) => n.props?.['data-ivory-readonly-lock'] === 'true',
+    )[0]
+    assert.ok(readOnlyBanner, 'Idle conversation mounts read-only composer lock while sess-1 runs')
 
     // 7. Verify Composer DOM slot preservation in `conversation.hero.frame` across hero: true <-> false
     const StartDeskFrame = registeredSlots.get('conversation.hero.frame').component

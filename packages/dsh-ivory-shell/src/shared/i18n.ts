@@ -25,9 +25,13 @@ export const EN_MESSAGES = Object.freeze({
   externalWorkspaceBadge: 'External folder',
   expandShelfLabel: 'Open studio shelf',
 
-  // Turn-Busy Lock
-  turnBusyPill: 'Working… · Stop to switch',
-  turnBusyTooltip: 'Finish or stop the active turn before switching courses, documents, or conversations.',
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: 'Working… · Chats open to read',
+  turnBusyBackgroundPill: 'Working in background · Jump to active',
+  turnBusyTooltip:
+    'You can browse other conversations freely; starting new turns is paused until the active turn finishes or is stopped.',
+  readOnlyWhileBusyBanner: 'Another conversation is running — read-only until it finishes.',
+  jumpToActiveAction: 'Jump to active',
 
   // Paper Start Desk
   startDeskEyebrow: 'Studio Desk',
@@ -77,9 +81,14 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   externalWorkspaceBadge: 'Externer Ordner',
   expandShelfLabel: 'Studio-Regal öffnen',
 
-  // Turn-Busy Lock
-  turnBusyPill: 'Arbeitet… · Zum Wechseln stoppen',
-  turnBusyTooltip: 'Beende oder stoppe den laufenden Schritt, bevor du Kurs, Dokument oder Gespräch wechselst.',
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: 'Arbeitet… · Gespräche frei lesbar',
+  turnBusyBackgroundPill: 'Läuft im Hintergrund · Zum aktiven Gespräch',
+  turnBusyTooltip:
+    'Du kannst andere Gespräche frei lesen; neue Anfragen pausieren, bis die laufende Antwort fertig oder gestoppt ist.',
+  readOnlyWhileBusyBanner:
+    'Ein anderes Gespräch arbeitet gerade — schreibgeschützt bis zum Abschluss.',
+  jumpToActiveAction: 'Zum aktiven',
 
   // Paper Start Desk
   startDeskEyebrow: 'Studio-Schreibtisch',

@@ -30,9 +30,12 @@ var EN_MESSAGES = Object.freeze({
   untitledConversation: "New conversation",
   externalWorkspaceBadge: "External folder",
   expandShelfLabel: "Open studio shelf",
-  // Turn-Busy Lock
-  turnBusyPill: "Working\u2026 \xB7 Stop to switch",
-  turnBusyTooltip: "Finish or stop the active turn before switching courses, documents, or conversations.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Working\u2026 \xB7 Chats open to read",
+  turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
+  turnBusyTooltip: "You can browse other conversations freely; starting new turns is paused until the active turn finishes or is stopped.",
+  readOnlyWhileBusyBanner: "Another conversation is running \u2014 read-only until it finishes.",
+  jumpToActiveAction: "Jump to active",
   // Paper Start Desk
   startDeskEyebrow: "Studio Desk",
   startDeskHeading: "Start a new piece",
@@ -74,9 +77,12 @@ var DE_MESSAGES = Object.freeze({
   untitledConversation: "Neues Gespr\xE4ch",
   externalWorkspaceBadge: "Externer Ordner",
   expandShelfLabel: "Studio-Regal \xF6ffnen",
-  // Turn-Busy Lock
-  turnBusyPill: "Arbeitet\u2026 \xB7 Zum Wechseln stoppen",
-  turnBusyTooltip: "Beende oder stoppe den laufenden Schritt, bevor du Kurs, Dokument oder Gespr\xE4ch wechselst.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
+  turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
+  turnBusyTooltip: "Du kannst andere Gespr\xE4che frei lesen; neue Anfragen pausieren, bis die laufende Antwort fertig oder gestoppt ist.",
+  readOnlyWhileBusyBanner: "Ein anderes Gespr\xE4ch arbeitet gerade \u2014 schreibgesch\xFCtzt bis zum Abschluss.",
+  jumpToActiveAction: "Zum aktiven",
   // Paper Start Desk
   startDeskEyebrow: "Studio-Schreibtisch",
   startDeskHeading: "Neues Vorhaben starten",

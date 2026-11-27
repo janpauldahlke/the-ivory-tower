@@ -65,7 +65,7 @@ function StartDeskSurface(props: {
   }, [desk.documents, normalizedFilter])
 
   const handleCardClick = (card: StarterTaskCard): void => {
-    if (runtime.isTurnBusy || !runtime.activeCwd) return
+    if (runtime.anySessionBusy || !runtime.activeCwd) return
     const prompt = pickLocalized(card.prompt, locale)
     void startNewCourseSession(ctx, {
       workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
@@ -118,7 +118,7 @@ function StartDeskSurface(props: {
                 type="button"
                 className="ivory-starter-card"
                 data-testid={`ivory-starter-${card.id}`}
-                disabled={runtime.isTurnBusy || !runtime.activeCwd}
+                disabled={runtime.anySessionBusy || !runtime.activeCwd}
                 onClick={() => handleCardClick(card)}
               >
                 <span className="ivory-starter-card-title">{pickLocalized(card.title, locale)}</span>

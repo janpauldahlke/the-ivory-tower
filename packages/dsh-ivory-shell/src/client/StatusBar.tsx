@@ -59,11 +59,11 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     return (
       <footer className="ivory-status-bar" data-testid="ivory-status-bar">
         <div className="ivory-status-side" title={leftTooltip || undefined}>
-          <span className="ivory-dot" data-status={runtime.isTurnBusy ? 'staged' : 'clean'}>
-            {runtime.isTurnBusy ? '◐' : '●'}
+          <span className="ivory-dot" data-status={runtime.anySessionBusy ? 'staged' : 'clean'}>
+            {runtime.anySessionBusy ? '◐' : '●'}
           </span>
           <span>
-            {runtime.isTurnBusy
+            {runtime.anySessionBusy
               ? translate(locale, 'statusWorking')
               : translate(locale, 'statusReady')}
           </span>

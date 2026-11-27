@@ -27,9 +27,12 @@ var EN_MESSAGES = Object.freeze({
   untitledConversation: "New conversation",
   externalWorkspaceBadge: "External folder",
   expandShelfLabel: "Open studio shelf",
-  // Turn-Busy Lock
-  turnBusyPill: "Working\u2026 \xB7 Stop to switch",
-  turnBusyTooltip: "Finish or stop the active turn before switching courses, documents, or conversations.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Working\u2026 \xB7 Chats open to read",
+  turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
+  turnBusyTooltip: "You can browse other conversations freely; starting new turns is paused until the active turn finishes or is stopped.",
+  readOnlyWhileBusyBanner: "Another conversation is running \u2014 read-only until it finishes.",
+  jumpToActiveAction: "Jump to active",
   // Paper Start Desk
   startDeskEyebrow: "Studio Desk",
   startDeskHeading: "Start a new piece",
@@ -71,9 +74,12 @@ var DE_MESSAGES = Object.freeze({
   untitledConversation: "Neues Gespr\xE4ch",
   externalWorkspaceBadge: "Externer Ordner",
   expandShelfLabel: "Studio-Regal \xF6ffnen",
-  // Turn-Busy Lock
-  turnBusyPill: "Arbeitet\u2026 \xB7 Zum Wechseln stoppen",
-  turnBusyTooltip: "Beende oder stoppe den laufenden Schritt, bevor du Kurs, Dokument oder Gespr\xE4ch wechselst.",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
+  turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
+  turnBusyTooltip: "Du kannst andere Gespr\xE4che frei lesen; neue Anfragen pausieren, bis die laufende Antwort fertig oder gestoppt ist.",
+  readOnlyWhileBusyBanner: "Ein anderes Gespr\xE4ch arbeitet gerade \u2014 schreibgesch\xFCtzt bis zum Abschluss.",
+  jumpToActiveAction: "Zum aktiven",
   // Paper Start Desk
   startDeskEyebrow: "Studio-Schreibtisch",
   startDeskHeading: "Neues Vorhaben starten",
@@ -875,14 +881,26 @@ function buildIvoryStylesheet() {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 5px 8px;
   border-radius: var(--ivory-radius);
   border: 1px solid var(--ivory-correction);
   background: var(--ivory-correction-soft);
   color: var(--ivory-correction);
+  font-family: var(--ivory-font-sans);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;
+  text-align: left;
+}
+
+.ivory-busy-pill-action {
+  cursor: pointer;
+}
+
+.ivory-busy-pill-action:hover {
+  opacity: 0.88;
 }
 
 .ivory-new-course-form {
@@ -1138,6 +1156,30 @@ function buildIvoryStylesheet() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.ivory-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+}
+
+/* Lock composer typing on idle conversations while another session streams in the background */
+div:has(> [data-ivory-readonly-lock="true"]) ~ * textarea,
+div:has([data-ivory-readonly-lock="true"]) textarea,
+form:has([data-ivory-readonly-lock="true"]) textarea {
+  pointer-events: none !important;
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
 }
 
 /* \u2500\u2500 Quiet Bottom Status Bar (shell.bottom) \u2500\u2500 */

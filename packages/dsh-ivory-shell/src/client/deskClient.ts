@@ -349,6 +349,9 @@ export interface ResolvedSlotRuntimeState {
   readonly activeWorkspace: WorkspaceItemSnap | undefined
   readonly activeCwd: string | null
   readonly isTurnBusy: boolean
+  readonly busySessionIds: readonly string[]
+  readonly anySessionBusy: boolean
+  readonly otherSessionBusy: boolean
 }
 
 function normalizeClientPath(p: string): string {
@@ -384,11 +387,23 @@ export function computeSlotRuntimeState(
     }
   }
 
+  const busySet = new Set<string>()
+  for (const id of sessions.ids) {
+    if (statusMap.get(id)?.running === true || sessions.byId[id]?.running === true) {
+      busySet.add(id)
+    }
+  }
+  if (typeof statusMap.forEach === 'function') {
+    statusMap.forEach((val, id) => {
+      if (val?.running === true) busySet.add(id)
+    })
+  }
+  const busySessionIds = [...busySet]
+
   const activeSession = activeSessionId ? sessions.byId[activeSessionId] : undefined
-  const isTurnBusy = Boolean(
-    activeSessionId &&
-      (statusMap.get(activeSessionId)?.running === true || activeSession?.running === true),
-  )
+  const isTurnBusy = Boolean(activeSessionId && busySet.has(activeSessionId))
+  const anySessionBusy = busySessionIds.length > 0
+  const otherSessionBusy = anySessionBusy && !isTurnBusy
 
   let activeWorkspace: WorkspaceItemSnap | undefined
   if (activeSessionId) {
@@ -415,6 +430,9 @@ export function computeSlotRuntimeState(
     activeWorkspace,
     activeCwd,
     isTurnBusy,
+    busySessionIds,
+    anySessionBusy,
+    otherSessionBusy,
   }
 }
 
