@@ -83,8 +83,9 @@
 
 ## 3. `v0.2` Immediate Post-Wave-2 Hygiene & Fast-Follow Polish
 
-### 3.0 `TODO(monorepo)` — `pnpm workspaces` & `@ivory-tower/contracts` Consolidation (Do Right After Wave-2 `:3088` Gate!)
+### 3.0 `TODO(monorepo)` — `pnpm workspaces`, `@ivory-tower/contracts` & Conformance Harness (Do Right After Wave-2 `:3088` Gate!)
 - Migrate the `dsh-*` Studio bricks under a single `pnpm-workspace.yaml` (`packages/*`) + shared compile-time `@ivory-tower/contracts` package (`"workspace:*"`, erased at bundle time, per-package `pnpm publish` preserved) so hand-mirrored duck-types are retired permanently before `v0.2` feature work begins.
+- **Shared Plugin Conformance Runner (`dsh-build-tools/test/harness.mjs` / `@ivory-tower/test-kit`):** Add `verifyHostPlugin(apply)` + `verifyClientPlugin(apply)` validating real root JSON Schemas on `ctx.tools.register` (and `output.schema` subset), real callable `title()`/`guide` definitions on `sidebarRightTabs.register`, `sidebar.right.pane.tab` slot wiring, and real selector-hook invocations on UI slot components — catching 90% of Lane-2/Lane-3 mock hallucinations automatically in `npm test`.
 
 ### 3.1 `dsh-galley` (`0.2.4+`)
 - **Direct-Manipulation Paper (`ProofView` Click-to-Block):** Retain `(pageIndex, yTopPt, yBottomPt, blockId)` hit-bands from `#010000..#ff0000` Typst SVG anchors → hover highlight + click-on-paper to focus block `<textarea>`.
