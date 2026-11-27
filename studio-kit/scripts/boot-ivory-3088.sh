@@ -166,6 +166,8 @@ sync_tarball_packages() {
     dsh-galley-templates \
     dsh-web-missions \
     dsh-web-discovery \
+    dsh-fundus \
+    dsh-plates \
     dsh-compaction-studio \
     dsh-ivory-shell
   do
