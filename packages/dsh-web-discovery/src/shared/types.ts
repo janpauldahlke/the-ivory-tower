@@ -1,7 +1,7 @@
 /** Companion identity (M7). The package is `dsh-web-discovery`; the
  *  plugin id / Loader row id mirrors the package name (sibling convention). */
 export const PLUGIN = 'dsh-web-discovery'
-export const VERSION = '1.0.0'
+export const VERSION = '1.1.0'
 
 /**
  * Contract v1 receipt (P_03 / DECISIONS §11). Public API for P_07 alias.

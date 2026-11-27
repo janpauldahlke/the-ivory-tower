@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-web-discovery";
-var VERSION = "1.0.0";
+var VERSION = "1.1.0";
 
 // src/host/tools.ts
 import { existsSync as existsSync2 } from "node:fs";
