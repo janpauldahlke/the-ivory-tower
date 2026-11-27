@@ -2753,8 +2753,12 @@ function bool(v) {
 function asReceipt(value) {
   return value;
 }
-function receiptFromUpsert(store, kind, args) {
+function receiptFromUpsert(store, kind, args, onMutate) {
   const { record, staged } = store.upsertPlate(args);
+  try {
+    onMutate?.(store.cwd);
+  } catch {
+  }
   const receipt = {
     ok: true,
     plateId: record.id,
@@ -2795,6 +2799,12 @@ function schema(properties, required) {
 function createPlatesService(opts) {
   const stores = /* @__PURE__ */ new Map();
   const defaultCwd = opts?.defaultCwd ?? process.cwd();
+  const notifyMutate = (cwd) => {
+    try {
+      opts?.onMutate?.(cwd);
+    } catch {
+    }
+  };
   const getStore = (cwd) => {
     const key = cwd ?? defaultCwd;
     let s = stores.get(key);
@@ -2863,14 +2873,19 @@ function createPlatesService(opts) {
             eraBands: strArr(args.eraBands),
             size: str(args.size)
           };
-          return receiptFromUpsert(store, "timeline", {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec)
-          });
+          return receiptFromUpsert(
+            store,
+            "timeline",
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec)
+            },
+            notifyMutate
+          );
         } catch (e) {
           return asReceipt(errReceipt(e));
         }
@@ -2948,14 +2963,19 @@ function createPlatesService(opts) {
             showValues: bool(args.showValues),
             size: str(args.size)
           };
-          return receiptFromUpsert(store, "chart", {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec)
-          });
+          return receiptFromUpsert(
+            store,
+            "chart",
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec)
+            },
+            notifyMutate
+          );
         } catch (e) {
           return asReceipt(errReceipt(e));
         }
@@ -3032,14 +3052,19 @@ function createPlatesService(opts) {
             axisLabels: strArr(args.axisLabels),
             size: str(args.size)
           };
-          return receiptFromUpsert(store, "flow", {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec)
-          });
+          return receiptFromUpsert(
+            store,
+            "flow",
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec)
+            },
+            notifyMutate
+          );
         } catch (e) {
           return asReceipt(errReceipt(e));
         }
@@ -3116,14 +3141,19 @@ function createPlatesService(opts) {
             seedKey: str(args.seedKey),
             size: str(args.size)
           };
-          return receiptFromUpsert(store, "exercise", {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec)
-          });
+          return receiptFromUpsert(
+            store,
+            "exercise",
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec)
+            },
+            notifyMutate
+          );
         } catch (e) {
           return asReceipt(errReceipt(e));
         }
@@ -3190,6 +3220,7 @@ function createPlatesService(opts) {
               sessionId: exec?.sessionId,
               galley
             });
+            notifyMutate(store.cwd);
             return asReceipt({ ok: true, plateId, staged });
           }
           if (op === "export") {
@@ -3204,10 +3235,14 @@ function createPlatesService(opts) {
             if (!plateId) {
               return asReceipt({ ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });
             }
-            return asReceipt(store.deletePlate(plateId, { galley }));
+            const res = store.deletePlate(plateId, { galley });
+            notifyMutate(store.cwd);
+            return asReceipt(res);
           }
           if (op === "gc") {
-            return asReceipt({ ok: true, ...store.runHousekeeping({ galley }) });
+            const res = store.runHousekeeping({ galley });
+            notifyMutate(store.cwd);
+            return asReceipt({ ok: true, ...res });
           }
           return asReceipt({ ok: false, code: "PLATES_INVALID_SPEC", message: `Unknown op "${op}".` });
         } catch (e) {
@@ -3445,7 +3480,8 @@ function apply(ctx) {
     let shelfDispose;
     let lastBadge;
     const plates = createPlatesService({
-      getGalley: () => galleyRef ?? safeGet(ctx, "galley")
+      getGalley: () => galleyRef ?? safeGet(ctx, "galley"),
+      onMutate: (cwd) => refreshShelfBadge(cwd)
     });
     if (typeof ctx.provide === "function") {
       const withdraw = ctx.provide("plates", plates);
@@ -3478,7 +3514,13 @@ function apply(ctx) {
           "plates-layout",
           (packet, cwd) => plates.checkPlatesLayout(packet, cwd)
         );
-        inner.effect(() => dispose, "plates: galley preflight");
+        inner.effect(
+          () => () => {
+            dispose();
+            galleyRef = void 0;
+          },
+          "plates: galley preflight"
+        );
       } catch {
       }
     });

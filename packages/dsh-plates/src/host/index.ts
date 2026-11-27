@@ -37,6 +37,7 @@ export function apply(ctx: Context): void {
 
     const plates: PlatesService = createPlatesService({
       getGalley: () => galleyRef ?? safeGet<GalleyServiceLike>(ctx, 'galley'),
+      onMutate: (cwd) => refreshShelfBadge(cwd),
     })
 
     if (typeof ctx.provide === 'function') {
@@ -70,7 +71,13 @@ export function apply(ctx: Context): void {
         const dispose = galleyRef.registerPreflight('plates-layout', (packet, cwd) =>
           plates.checkPlatesLayout(packet, cwd),
         )
-        inner.effect(() => dispose, 'plates: galley preflight')
+        inner.effect(
+          () => () => {
+            dispose()
+            galleyRef = undefined
+          },
+          'plates: galley preflight',
+        )
       } catch {
         /* optional peer */
       }

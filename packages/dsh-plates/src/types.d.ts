@@ -33,6 +33,7 @@ declare module '@deepseek-ai/cordis' {
 
 declare module 'react' {
   export type ReactNode = unknown
+  export type CSSProperties = Record<string, string | number | undefined>
   export type FC<P = {}> = (props: P) => ReactNode
   export function useState<T>(init: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void]
   export function useEffect(effect: () => void | (() => void), deps?: unknown[]): void
@@ -53,22 +54,31 @@ declare const fetch: (
   init?: { method?: string; headers?: Record<string, string>; body?: string },
 ) => Promise<{ json(): Promise<unknown> }>
 
-
 declare module 'react/jsx-runtime' {
   export const jsx: (...args: any[]) => any
   export const jsxs: (...args: any[]) => any
   export const Fragment: unique symbol
 }
 
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+  export interface SidebarRightGuideItem {
+    id: string
+    order?: number
+    title: () => string
+    description?: () => string
+    icon?: (props: { size?: number; className?: string; style?: import('react').CSSProperties }) => unknown
+  }
+  export interface SidebarRightTabDefinition {
+    id: string
+    kind: string
+    title: () => string
+    guide?: SidebarRightGuideItem[]
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right' {
   export interface SidebarRightTabs {
-    register(tab: {
-      id: string
-      order?: number
-      label: string | { en: string; de?: string }
-      icon?: unknown
-      render: (props: Record<string, unknown>) => unknown
-    }): () => void
+    register(definition: import('@deepseek-ai/dsh-client-ui-sidebar-right/client').SidebarRightTabDefinition): () => void
   }
 }
 

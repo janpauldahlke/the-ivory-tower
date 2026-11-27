@@ -22,9 +22,14 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/client/index.tsx
 var index_exports = {};
 __export(index_exports, {
+  PlatesIcon: () => PlatesIcon,
+  PlatesPane: () => PlatesPane,
+  TAB_ID: () => TAB_ID,
+  TAB_KIND: () => TAB_KIND,
   apply: () => apply,
   inject: () => inject,
-  name: () => name
+  name: () => name,
+  usePlatesSlotContext: () => usePlatesSlotContext
 });
 module.exports = __toCommonJS(index_exports);
 
@@ -34,6 +39,7 @@ var PLUGIN = "dsh-plates";
 // src/shared/i18n.ts
 var EN = {
   tabLabel: "Plates",
+  tabDescription: "Preview, stage into Galley, or export deterministic SVG vector plates.",
   shelfLabel: "Plates & Figures",
   stageToDocument: "Stage to Document",
   exportSvg: "Export .svg",
@@ -53,6 +59,7 @@ var EN = {
 };
 var DE = {
   tabLabel: "Bildtafeln",
+  tabDescription: "Vektor-Bildtafeln pr\xFCfen, ins Galley-Dokument einbinden oder als SVG exportieren.",
   shelfLabel: "Bildtafeln & Grafiken",
   stageToDocument: "Ins Dokument stellen",
   exportSvg: "Export .svg",
@@ -80,35 +87,73 @@ function platesUi(locale = "en") {
 
 // src/client/PlatesIcon.tsx
 var import_jsx_runtime = require("react/jsx-runtime");
-function PlatesIcon() {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { width: "16", height: "16", viewBox: "0 0 16 16", "aria-hidden": "true", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "1.5", y: "1.5", width: "13", height: "13", rx: "2", fill: "none", stroke: "currentColor", strokeWidth: "1.2" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 11 L7 7 L9.5 9.5 L12 5", fill: "none", stroke: "currentColor", strokeWidth: "1.3", strokeLinejoin: "round" })
-  ] });
+function PlatesIcon({ size = 16, className, style } = {}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      "aria-hidden": "true",
+      className,
+      style,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "1.5", y: "1.5", width: "13", height: "13", rx: "2", stroke: "currentColor", strokeWidth: "1.2" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 11 L7 7 L9.5 9.5 L12 5", stroke: "currentColor", strokeWidth: "1.3", strokeLinejoin: "round" })
+      ]
+    }
+  );
 }
 
 // src/client/PlatesPane.tsx
 var import_react = require("react");
 var import_jsx_runtime2 = require("react/jsx-runtime");
-function resolveCwdSession(props) {
-  const sessionId = typeof props.sessionId === "string" && props.sessionId || props.useSessions?.activeId || void 0;
-  const cwd = props.useWorkspaces?.active?.cwd || typeof props.cwd === "string" && props.cwd || "/";
+function useNoopSessions(selector) {
+  return selector({ ids: [], byId: {} });
+}
+function useNoopWorkspaces(selector) {
+  return selector({ items: [] });
+}
+function usePlatesSlotContext(props) {
+  const useSessions = typeof props.useSessions === "function" ? props.useSessions : useNoopSessions;
+  const useWorkspaces = typeof props.useWorkspaces === "function" ? props.useWorkspaces : useNoopWorkspaces;
+  const explicitSessionId = typeof props.sessionId === "string" && props.sessionId.trim() ? props.sessionId.trim() : void 0;
+  const sessionId = useSessions((s) => {
+    if (explicitSessionId) return explicitSessionId;
+    const byId = s?.byId ?? {};
+    const ids = s?.ids ?? Object.keys(byId);
+    return ids.find((id) => (byId[id]?.retainedBy?.mainView ?? 0) > 0) ?? ids[0];
+  });
+  const sessionCwd = useSessions((s) => {
+    if (!sessionId) return void 0;
+    const raw = s?.byId?.[sessionId]?.cwd;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
+  });
+  const workspaceCwd = useWorkspaces((w) => {
+    const raw = w?.items?.[0]?.path;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
+  });
+  const explicitCwd = typeof props.cwd === "string" && props.cwd.trim() ? props.cwd.trim() : void 0;
+  const cwd = sessionCwd ?? explicitCwd ?? workspaceCwd;
   return { cwd, sessionId };
 }
 async function apiJson(url, init) {
   const res = await fetch(url, init);
   return await res.json();
 }
-function PlatesPane(props) {
+function PlatesPane(props = {}) {
   const ui = platesUi("en");
-  const { cwd, sessionId } = resolveCwdSession(props);
+  const { cwd, sessionId } = usePlatesSlotContext(props);
   const [plates, setPlates] = (0, import_react.useState)([]);
   const [activePacketId, setActivePacketId] = (0, import_react.useState)(null);
   const [note, setNote] = (0, import_react.useState)("");
   const refresh = async () => {
-    const q = new URLSearchParams({ cwd });
+    const q = new URLSearchParams();
+    if (cwd) q.set("cwd", cwd);
     if (sessionId) q.set("sessionId", sessionId);
-    const data = await apiJson(`/api/plates/list?${q}`);
+    const qs = q.toString();
+    const data = await apiJson(qs ? `/api/plates/list?${qs}` : "/api/plates/list");
     if (data.ok) {
       setPlates(data.plates ?? []);
       setActivePacketId(data.activePacketId ?? null);
@@ -118,14 +163,25 @@ function PlatesPane(props) {
     void refresh();
   }, [cwd, sessionId]);
   const action = async (op, plateId) => {
+    const payload = { op };
+    if (cwd) payload.cwd = cwd;
+    if (sessionId) payload.sessionId = sessionId;
+    if (plateId) payload.plateId = plateId;
     const data = await apiJson("/api/plates/action", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op, cwd, sessionId, plateId })
+      body: JSON.stringify(payload)
     });
     if (op === "export" && data.ok) setNote(`${ui.exportSaved}${String(data.relativePath ?? "")}`);
     else setNote("");
     await refresh();
+  };
+  const copyPlateId = (id) => {
+    try {
+      const clip = globalThis.navigator?.clipboard;
+      void clip?.writeText?.(id);
+    } catch {
+    }
   };
   const drafts = plates.filter((p) => !p.mountedIn?.length).length;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-plates-pane", children: [
@@ -139,8 +195,10 @@ function PlatesPane(props) {
     note ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dsh-plates-note", children: note }) : null,
     plates.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dsh-plates-empty", children: ui.noPlates }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("ul", { className: "dsh-plates-list", children: plates.map((p) => {
-      const mount = p.mountedIn?.[0];
-      const img = `/api/plates/svg?cwd=${encodeURIComponent(cwd)}&id=${p.id}&t=${encodeURIComponent(p.updatedAt)}`;
+      const mount = (activePacketId ? p.mountedIn?.find((m) => m.packetId === activePacketId) : void 0) ?? p.mountedIn?.[0];
+      const svgParams = new URLSearchParams({ id: p.id, t: p.updatedAt });
+      if (cwd) svgParams.set("cwd", cwd);
+      const img = `/api/plates/svg?${svgParams.toString()}`;
       return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("li", { className: "dsh-plates-card", children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { src: img, alt: p.title }),
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-plates-meta", children: [
@@ -152,7 +210,16 @@ function PlatesPane(props) {
               "\xD7",
               p.heightPx
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("code", { className: "dsh-plates-id", children: p.id }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "code",
+              {
+                className: "dsh-plates-id",
+                role: "button",
+                tabIndex: 0,
+                onClick: () => copyPlateId(p.id),
+                children: p.id
+              }
+            ),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: mount ? "dsh-plates-mounted" : "dsh-plates-draft", children: mount ? `\u25CF ${ui.mounted} (${mount.assetId})` : `\u25CB ${ui.draft}` })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-plates-actions", children: [
@@ -176,47 +243,76 @@ function PlatesPane(props) {
 }
 
 // src/client/index.tsx
-var import_jsx_runtime3 = require("react/jsx-runtime");
 var name = PLUGIN;
 var inject = ["slots", "sidebarRightTabs"];
 var TAB_ID = "plates";
+var TAB_KIND = "plates";
 var STYLE = `
-.dsh-plates-pane{display:flex;flex-direction:column;gap:8px;padding:8px 10px;height:100%;overflow:auto;background:var(--ivory-paper,#FAF7F2);color:#1C1917;font:12px/1.4 "Liberation Sans",system-ui,sans-serif}
+.dsh-plates-pane{display:flex;flex-direction:column;gap:8px;padding:8px 10px;height:100%;overflow:auto;background:var(--ivory-paper,#FAF7F2);color:var(--ivory-ink,#1C1917);font:12px/1.4 "Liberation Sans",system-ui,sans-serif}
 .dsh-plates-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dsh-plates-head-actions{display:flex;gap:6px}
-.dsh-plates-head button,.dsh-plates-actions button{appearance:none;border:1px solid #E3DCD0;background:#fff;color:#1C1917;border-radius:4px;padding:3px 8px;cursor:pointer;font:inherit}
-.dsh-plates-head button:hover,.dsh-plates-actions button:hover{border-color:#1C1917}
+.dsh-plates-head button,.dsh-plates-actions button{appearance:none;border:1px solid var(--ivory-line,#E3DCD0);background:var(--ivory-paper,#fff);color:var(--ivory-ink,#1C1917);border-radius:4px;padding:3px 8px;cursor:pointer;font:inherit}
+.dsh-plates-head button:hover,.dsh-plates-actions button:hover{border-color:var(--ivory-ink,#1C1917)}
 .dsh-plates-actions button:disabled{opacity:.45;cursor:not-allowed}
-.dsh-plates-empty,.dsh-plates-note{margin:0;color:#57534E}
+.dsh-plates-empty,.dsh-plates-note{margin:0;color:var(--ivory-ink-muted,#57534E)}
 .dsh-plates-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.dsh-plates-card{border:1px solid #E3DCD0;border-radius:6px;background:#fff;overflow:hidden}
-.dsh-plates-card img{display:block;width:100%;max-height:220px;object-fit:contain;background:#FAF7F2;border-bottom:1px solid #E3DCD0}
+.dsh-plates-card{border:1px solid var(--ivory-line,#E3DCD0);border-radius:6px;background:#fff;overflow:hidden}
+.dsh-plates-card img{display:block;width:100%;max-height:220px;object-fit:contain;background:#FAF7F2;border-bottom:1px solid var(--ivory-line,#E3DCD0)}
 .dsh-plates-meta{padding:8px;display:flex;flex-direction:column;gap:6px}
 .dsh-plates-title{font-weight:700}
-.dsh-plates-sub{display:flex;flex-wrap:wrap;gap:6px 10px;color:#57534E;align-items:center}
+.dsh-plates-sub{display:flex;flex-wrap:wrap;gap:6px 10px;color:var(--ivory-ink-muted,#57534E);align-items:center}
 .dsh-plates-kind{text-transform:uppercase;letter-spacing:.04em;font-size:10px}
-.dsh-plates-id{font:11px/1 "Liberation Mono",ui-monospace,monospace;background:#F3EDE2;padding:1px 4px;border-radius:3px}
-.dsh-plates-mounted{color:#3D6B4F}
-.dsh-plates-draft{color:#57534E}
+.dsh-plates-id{font:11px/1 "Liberation Mono",ui-monospace,monospace;background:#F3EDE2;padding:1px 4px;border-radius:3px;cursor:pointer}
+.dsh-plates-mounted{color:var(--ivory-verified,#3D6B4F)}
+.dsh-plates-draft{color:var(--ivory-ink-muted,#57534E)}
 .dsh-plates-actions{display:flex;flex-wrap:wrap;gap:6px}
 `;
+function resolveClientLocale(ctx) {
+  try {
+    const svc = typeof ctx.get === "function" ? ctx.get("locale") : void 0;
+    const raw = svc?.current ?? svc?.locale ?? svc?.getSnapshot?.()?.locale ?? "";
+    if (String(raw).toLowerCase().startsWith("de")) return "de";
+  } catch {
+  }
+  return "en";
+}
 function apply(ctx) {
-  const style = document.createElement("style");
-  style.setAttribute("data-dsh-plates", "");
-  style.textContent = STYLE;
-  document.head.appendChild(style);
-  ctx.effect(() => () => style.remove(), "plates: style");
+  if (typeof document !== "undefined" && document.head) {
+    const style = document.createElement("style");
+    style.setAttribute("data-dsh-plates", "");
+    style.textContent = STYLE;
+    document.head.appendChild(style);
+    ctx.effect(() => () => style.remove(), "plates: style");
+  }
   const tabs = ctx.sidebarRightTabs;
-  if (!tabs?.register) return;
-  const ui = platesUi("en");
-  const unregister = tabs.register({
+  const slots = ctx.slots;
+  if (!tabs?.register || !slots?.inject || !slots?.register) return;
+  const definition = {
     id: TAB_ID,
-    order: 295,
-    label: { en: ui.tabLabel, de: "Bildtafeln" },
-    icon: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(PlatesIcon, {}),
-    render: (props) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(PlatesPane, { ...props })
-  });
-  ctx.effect(() => unregister, "plates: sidebar tab");
+    kind: TAB_KIND,
+    title: () => platesUi(resolveClientLocale(ctx)).tabLabel,
+    guide: [
+      {
+        id: TAB_ID,
+        order: 295,
+        title: () => platesUi(resolveClientLocale(ctx)).tabLabel,
+        description: () => platesUi(resolveClientLocale(ctx)).tabDescription,
+        icon: PlatesIcon
+      }
+    ]
+  };
+  const disposeType = tabs.register(definition);
+  const disposeBody = slots.inject(
+    "sidebar.right.pane.tab",
+    () => slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID }, PlatesPane)
+  );
+  ctx.effect(
+    () => () => {
+      disposeBody();
+      disposeType();
+    },
+    "plates: rightbar tab"
+  );
 }
 return module.exports; } });
 //# sourceMappingURL=client.js.map

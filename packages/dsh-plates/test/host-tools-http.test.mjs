@@ -201,7 +201,7 @@ describe('/api/plates HTTP', () => {
 })
 
 describe('apply(ctx) Cordis seams', () => {
-  it('registers preflight, shelf, routes; effect disposer unregisters on unload only', () => {
+  it('registers preflight, shelf, routes; effect disposer unregisters on unload only', async () => {
     const registered = new Map()
     const effectDisposers = []
 
@@ -276,9 +276,23 @@ describe('apply(ctx) Cordis seams', () => {
     assert.equal(typeof ctx.plates.listTailTools, 'function')
     assert.equal(preflights.has('plates-layout'), true)
     assert.equal(shelf.get('plates-board')?.rightTabKind, 'plates')
+    assert.equal(shelf.get('plates-board')?.badge, undefined)
     assert.equal(registered.size, PLATES_HTTP_ROUTES.length)
     // Must still be mounted after apply (disposer not invoked yet)
     for (const p of PLATES_HTTP_ROUTES) assert.ok(registered.has(p))
+
+    // Agent tail-tool mutation refreshes ivoryShell shelf badge automatically
+    const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'plates-badge-'))
+    try {
+      await ctx.plates.executeTailTool(
+        'plates_timeline',
+        { title: 'Badge Sync', events: ['1989 | Mauerfall', '1990 | Einheit'], stageToGalley: false },
+        { cwd: tmpCwd },
+      )
+      assert.equal(shelf.get('plates-board')?.badge, 1)
+    } finally {
+      fs.rmSync(tmpCwd, { recursive: true, force: true })
+    }
 
     const before = registered.size
     assert.ok(before > 0)

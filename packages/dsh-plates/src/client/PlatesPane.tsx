@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { platesUi } from '../shared/i18n.ts'
 
 type PlateRow = {
@@ -12,34 +13,104 @@ type PlateRow = {
   mountedIn: readonly { packetId: string; assetId: string }[]
 }
 
-function resolveCwdSession(props: Record<string, unknown>): { cwd: string; sessionId?: string } {
-  const sessionId =
-    (typeof props.sessionId === 'string' && props.sessionId) ||
-    (props.useSessions as { activeId?: string } | undefined)?.activeId ||
-    undefined
-  const cwd =
-    (props.useWorkspaces as { active?: { cwd?: string } } | undefined)?.active?.cwd ||
-    (typeof props.cwd === 'string' && props.cwd) ||
-    '/'
+export interface SessionsSnapshotLike {
+  readonly ids?: readonly string[]
+  readonly byId: Readonly<
+    Record<
+      string,
+      | {
+          readonly id?: string
+          readonly cwd?: string | null
+          readonly retainedBy?: { readonly mainView?: number }
+        }
+      | undefined
+    >
+  >
+}
+
+export interface WorkspacesSnapshotLike {
+  readonly items: readonly {
+    readonly workspaceId: string
+    readonly path: string
+  }[]
+}
+
+export type UseSessionsSelector = <T>(selector: (state: SessionsSnapshotLike) => T) => T
+export type UseWorkspacesSelector = <T>(selector: (state: WorkspacesSnapshotLike) => T) => T
+
+function useNoopSessions<T>(selector: (state: SessionsSnapshotLike) => T): T {
+  return selector({ ids: [], byId: {} })
+}
+
+function useNoopWorkspaces<T>(selector: (state: WorkspacesSnapshotLike) => T): T {
+  return selector({ items: [] })
+}
+
+export interface PlatesSlotProps {
+  readonly sessionId?: string
+  readonly cwd?: string
+  readonly useSessions?: UseSessionsSelector
+  readonly useWorkspaces?: UseWorkspacesSelector
+}
+
+/**
+ * Pure hook-backed resolver for standard `dsh-client-ui-slots` props.
+ * Never falls back to `/` (root filesystem); returns `undefined` when no workspace/session cwd is bound yet
+ * so the host uses its own `process.cwd()`.
+ */
+export function usePlatesSlotContext(props: PlatesSlotProps): { cwd?: string; sessionId?: string } {
+  const useSessions =
+    typeof props.useSessions === 'function' ? props.useSessions : useNoopSessions
+  const useWorkspaces =
+    typeof props.useWorkspaces === 'function' ? props.useWorkspaces : useNoopWorkspaces
+
+  const explicitSessionId =
+    typeof props.sessionId === 'string' && props.sessionId.trim() ? props.sessionId.trim() : undefined
+
+  const sessionId = useSessions((s) => {
+    if (explicitSessionId) return explicitSessionId
+    const byId = s?.byId ?? {}
+    const ids = s?.ids ?? Object.keys(byId)
+    return ids.find((id) => (byId[id]?.retainedBy?.mainView ?? 0) > 0) ?? ids[0]
+  })
+
+  const sessionCwd = useSessions((s) => {
+    if (!sessionId) return undefined
+    const raw = s?.byId?.[sessionId]?.cwd
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+  })
+
+  const workspaceCwd = useWorkspaces((w) => {
+    const raw = w?.items?.[0]?.path
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+  })
+
+  const explicitCwd = typeof props.cwd === 'string' && props.cwd.trim() ? props.cwd.trim() : undefined
+  const cwd = sessionCwd ?? explicitCwd ?? workspaceCwd
   return { cwd, sessionId }
 }
 
-async function apiJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
+async function apiJson(
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
+): Promise<Record<string, unknown>> {
   const res = await fetch(url, init)
   return (await res.json()) as Record<string, unknown>
 }
 
-export function PlatesPane(props: Record<string, unknown>): unknown {
+export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
   const ui = platesUi('en')
-  const { cwd, sessionId } = resolveCwdSession(props)
+  const { cwd, sessionId } = usePlatesSlotContext(props)
   const [plates, setPlates] = useState<PlateRow[]>([])
   const [activePacketId, setActivePacketId] = useState<string | null>(null)
   const [note, setNote] = useState('')
 
   const refresh = async () => {
-    const q = new URLSearchParams({ cwd })
+    const q = new URLSearchParams()
+    if (cwd) q.set('cwd', cwd)
     if (sessionId) q.set('sessionId', sessionId)
-    const data = await apiJson(`/api/plates/list?${q}`)
+    const qs = q.toString()
+    const data = await apiJson(qs ? `/api/plates/list?${qs}` : '/api/plates/list')
     if (data.ok) {
       setPlates((data.plates as PlateRow[]) ?? [])
       setActivePacketId((data.activePacketId as string) ?? null)
@@ -51,14 +122,28 @@ export function PlatesPane(props: Record<string, unknown>): unknown {
   }, [cwd, sessionId])
 
   const action = async (op: string, plateId?: string) => {
+    const payload: Record<string, unknown> = { op }
+    if (cwd) payload.cwd = cwd
+    if (sessionId) payload.sessionId = sessionId
+    if (plateId) payload.plateId = plateId
     const data = await apiJson('/api/plates/action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op, cwd, sessionId, plateId }),
+      body: JSON.stringify(payload),
     })
     if (op === 'export' && data.ok) setNote(`${ui.exportSaved}${String(data.relativePath ?? '')}`)
     else setNote('')
     await refresh()
+  }
+
+  const copyPlateId = (id: string) => {
+    try {
+      const clip = (globalThis as { navigator?: { clipboard?: { writeText?: (t: string) => Promise<void> } } })
+        .navigator?.clipboard
+      void clip?.writeText?.(id)
+    } catch {
+      /* ignore clipboard restrictions */
+    }
   }
 
   const drafts = plates.filter((p) => !p.mountedIn?.length).length
@@ -82,8 +167,12 @@ export function PlatesPane(props: Record<string, unknown>): unknown {
       {plates.length === 0 ? <p className="dsh-plates-empty">{ui.noPlates}</p> : null}
       <ul className="dsh-plates-list">
         {plates.map((p) => {
-          const mount = p.mountedIn?.[0]
-          const img = `/api/plates/svg?cwd=${encodeURIComponent(cwd)}&id=${p.id}&t=${encodeURIComponent(p.updatedAt)}`
+          const mount =
+            (activePacketId ? p.mountedIn?.find((m) => m.packetId === activePacketId) : undefined) ??
+            p.mountedIn?.[0]
+          const svgParams = new URLSearchParams({ id: p.id, t: p.updatedAt })
+          if (cwd) svgParams.set('cwd', cwd)
+          const img = `/api/plates/svg?${svgParams.toString()}`
           return (
             <li key={p.id} className="dsh-plates-card">
               <img src={img} alt={p.title} />
@@ -94,7 +183,14 @@ export function PlatesPane(props: Record<string, unknown>): unknown {
                   <span>
                     {p.widthPx}×{p.heightPx}
                   </span>
-                  <code className="dsh-plates-id">{p.id}</code>
+                  <code
+                    className="dsh-plates-id"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => copyPlateId(p.id)}
+                  >
+                    {p.id}
+                  </code>
                   <span className={mount ? 'dsh-plates-mounted' : 'dsh-plates-draft'}>
                     {mount ? `● ${ui.mounted} (${mount.assetId})` : `○ ${ui.draft}`}
                   </span>

@@ -43,8 +43,14 @@ function receiptFromUpsert(
   store: PlateStore,
   kind: PlateSpec['kind'],
   args: Parameters<PlateStore['upsertPlate']>[0],
+  onMutate?: (cwd: string) => void,
 ): Record<string, unknown> {
   const { record, staged } = store.upsertPlate(args)
+  try {
+    onMutate?.(store.cwd)
+  } catch {
+    /* never fail tool receipt on UI badge callback */
+  }
   const receipt: PlateReceipt = {
     ok: true,
     plateId: record.id,
@@ -101,9 +107,17 @@ export function createPlatesService(opts?: {
   defaultCwd?: string
   config?: unknown
   getGalley?: () => GalleyServiceLike | undefined
+  onMutate?: (cwd: string) => void
 }): PlatesService {
   const stores = new Map<string, PlateStore>()
   const defaultCwd = opts?.defaultCwd ?? process.cwd()
+  const notifyMutate = (cwd: string) => {
+    try {
+      opts?.onMutate?.(cwd)
+    } catch {
+      /* never fail tool receipt on UI badge callback */
+    }
+  }
 
   const getStore = (cwd?: string): PlateStore => {
     const key = cwd ?? defaultCwd
@@ -175,14 +189,19 @@ export function createPlatesService(opts?: {
             eraBands: strArr(args.eraBands),
             size: str(args.size) as 'full' | 'side' | undefined,
           }
-          return receiptFromUpsert(store, 'timeline', {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec),
-          })
+          return receiptFromUpsert(
+            store,
+            'timeline',
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec),
+            },
+            notifyMutate,
+          )
         } catch (e) {
           return asReceipt(errReceipt(e))
         }
@@ -260,14 +279,19 @@ export function createPlatesService(opts?: {
             showValues: bool(args.showValues),
             size: str(args.size) as 'full' | 'side' | undefined,
           }
-          return receiptFromUpsert(store, 'chart', {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec),
-          })
+          return receiptFromUpsert(
+            store,
+            'chart',
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec),
+            },
+            notifyMutate,
+          )
         } catch (e) {
           return asReceipt(errReceipt(e))
         }
@@ -344,14 +368,19 @@ export function createPlatesService(opts?: {
             axisLabels: strArr(args.axisLabels),
             size: str(args.size) as 'full' | 'side' | undefined,
           }
-          return receiptFromUpsert(store, 'flow', {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec),
-          })
+          return receiptFromUpsert(
+            store,
+            'flow',
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec),
+            },
+            notifyMutate,
+          )
         } catch (e) {
           return asReceipt(errReceipt(e))
         }
@@ -428,14 +457,19 @@ export function createPlatesService(opts?: {
             seedKey: str(args.seedKey),
             size: str(args.size) as 'full' | 'side' | undefined,
           }
-          return receiptFromUpsert(store, 'exercise', {
-            spec,
-            plateId: str(args.plateId),
-            packetId: str(args.packetId),
-            stageToGalley: bool(args.stageToGalley),
-            sessionId: exec?.sessionId,
-            galley: withGalley(exec),
-          })
+          return receiptFromUpsert(
+            store,
+            'exercise',
+            {
+              spec,
+              plateId: str(args.plateId),
+              packetId: str(args.packetId),
+              stageToGalley: bool(args.stageToGalley),
+              sessionId: exec?.sessionId,
+              galley: withGalley(exec),
+            },
+            notifyMutate,
+          )
         } catch (e) {
           return asReceipt(errReceipt(e))
         }
@@ -502,6 +536,7 @@ export function createPlatesService(opts?: {
               sessionId: exec?.sessionId,
               galley,
             })
+            notifyMutate(store.cwd)
             return asReceipt({ ok: true, plateId, staged })
           }
           if (op === 'export') {
@@ -516,10 +551,14 @@ export function createPlatesService(opts?: {
             if (!plateId) {
               return asReceipt({ ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })
             }
-            return asReceipt(store.deletePlate(plateId, { galley }))
+            const res = store.deletePlate(plateId, { galley })
+            notifyMutate(store.cwd)
+            return asReceipt(res)
           }
           if (op === 'gc') {
-            return asReceipt({ ok: true, ...store.runHousekeeping({ galley }) })
+            const res = store.runHousekeeping({ galley })
+            notifyMutate(store.cwd)
+            return asReceipt({ ok: true, ...res })
           }
           return asReceipt({ ok: false, code: 'PLATES_INVALID_SPEC', message: `Unknown op "${op}".` })
         } catch (e) {

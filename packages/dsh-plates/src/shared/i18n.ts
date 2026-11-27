@@ -6,6 +6,7 @@ export type LocaleCode = 'en' | 'de'
 
 export interface PlatesUiStrings {
   readonly tabLabel: string
+  readonly tabDescription: string
   readonly shelfLabel: string
   readonly stageToDocument: string
   readonly exportSvg: string
@@ -26,6 +27,7 @@ export interface PlatesUiStrings {
 
 const EN: PlatesUiStrings = {
   tabLabel: 'Plates',
+  tabDescription: 'Preview, stage into Galley, or export deterministic SVG vector plates.',
   shelfLabel: 'Plates & Figures',
   stageToDocument: 'Stage to Document',
   exportSvg: 'Export .svg',
@@ -46,6 +48,7 @@ const EN: PlatesUiStrings = {
 
 const DE: PlatesUiStrings = {
   tabLabel: 'Bildtafeln',
+  tabDescription: 'Vektor-Bildtafeln prüfen, ins Galley-Dokument einbinden oder als SVG exportieren.',
   shelfLabel: 'Bildtafeln & Grafiken',
   stageToDocument: 'Ins Dokument stellen',
   exportSvg: 'Export .svg',
