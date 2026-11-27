@@ -49,7 +49,10 @@
 
 ---
 
-## 3. `v0.2` Fast-Follow Polish (Inside Existing Bricks — Zero New Packages)
+## 3. `v0.2` Immediate Post-Wave-2 Hygiene & Fast-Follow Polish
+
+### 3.0 `TODO(monorepo)` — `pnpm workspaces` & `@ivory-tower/contracts` Consolidation (Do Right After Wave-2 `:3088` Gate!)
+- Migrate the `dsh-*` Studio bricks under a single `pnpm-workspace.yaml` (`packages/*`) + shared compile-time `@ivory-tower/contracts` package (`"workspace:*"`, erased at bundle time, per-package `pnpm publish` preserved) so hand-mirrored duck-types are retired permanently before `v0.2` feature work begins.
 
 ### 3.1 `dsh-galley` (`0.2.4+`)
 - **Direct-Manipulation Paper (`ProofView` Click-to-Block):** Retain `(pageIndex, yTopPt, yBottomPt, blockId)` hit-bands from `#010000..#ff0000` Typst SVG anchors → hover highlight + click-on-paper to focus block `<textarea>`.
@@ -71,8 +74,7 @@
 
 ---
 
-## 4. `v0.3+` Horizon, Learning Labs & Explicit Non-Goals
-- **`pnpm workspaces` Monorepo Learning Milestone (`v0.2+`):** Consolidate `dsh-*` bricks + `@ivory-tower/contracts` under a single `pnpm-workspace.yaml` once Wave 2 stabilizes (eliminating mirrored duck-type drift while preserving per-package `pnpm publish`).
+## 4. `v0.3+` Horizon & Explicit Non-Goals
 - **Classroom Smartboard Presenter (`Tafel-Ansicht` in `dsh-galley` `v0.3`):** `16:9` `28pt` browser presenter over the active Packet with tap-to-reveal solutions.
 - **Overnight Unit Prep & Real Token/USD Telemetry (`v1.9`):** Wire actual `tok/s` + OpenRouter `/api/v1/key` spend into `ledger.jsonl` + runtime budget guard.
 - **Undecided:** Guided 3-step Studio Recipes (human-gated checklists only); "Send to My Desk" export delivery (prefer OS share / Web Share / Resend HTTPS API over hand-rolled raw SMTP).
