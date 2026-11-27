@@ -24,6 +24,13 @@ export { createSearxngEngine, mapSearxngRow } from './engines/searxng.ts'
 export type { SearxngEngineOptions } from './engines/searxng.ts'
 
 export {
+  createSerperEngine,
+  mapSerperOrganic,
+  DEFAULT_SERPER_ENDPOINT,
+} from './engines/serper.ts'
+export type { SerperEngineOptions } from './engines/serper.ts'
+
+export {
   createHeuristicCategorizer,
   fitReceiptChars,
   RECEIPT_CHAR_BUDGET,
@@ -41,8 +48,13 @@ export {
 } from './engines/browser39.ts'
 export type { Browser39CliResult, Browser39EngineOptions, Browser39Runner } from './engines/browser39.ts'
 
-export { clampLimit, createDiscoveryPort, runDiscoverySearch } from './discovery-tool.ts'
-export type { DiscoveryToolDeps, DiscoveryToolResult } from './discovery-tool.ts'
+export {
+  clampLimit,
+  createDiscoveryPort,
+  enginesFromConfig,
+  runDiscoverySearch,
+} from './discovery-tool.ts'
+export type { BuildEnginesOptions, DiscoveryToolDeps, DiscoveryToolResult } from './discovery-tool.ts'
 
 export {
   DISCOVERY_FILENAME,
@@ -69,5 +81,6 @@ export {
   llmConfigFrom,
   readDiscoveryConfig,
   resolveBrowser39Bin,
+  resolveSerperApiKey,
 } from './config.ts'
 export type { Browser39Invocation, DiscoveryConfig, EnginePresence } from './config.ts'

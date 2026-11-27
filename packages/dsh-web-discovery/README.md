@@ -1,24 +1,27 @@
 # dsh-web-discovery
 
+**URL supply is the scarce resource.** That is the conclusion of this project!!!
+
 Discovery companion for **[`dsh-web-missions`](https://github.com/janpauldahlke/dsh-web-missions)**
 (npm: `dsh-web-missions`). Happy-path opener for web research missions:
-the model gets candidate URLs from **local** search engines, encapsulated in
-their own package — the mission core only sees **URLs in / URLs out**.
+the model gets candidate URLs from search engines behind a DiscoveryPort —
+the mission core only sees **URLs in / URLs out**.
 
 Agent/dev handover: see **`agent/CONTEXT.md`**. Publish/curate this package on npm
 and pin the profile to a known-good version alongside missions.
 
-Two engines, both local, both optional (D-M7.2):
+Three engines, all optional (D-M7.2 / P_08):
 
 | Engine | Transport | Config |
 | --- | --- | --- |
+| **Serper.dev** | HTTP JSON — `POST https://google.serper.dev/search` → `organic[{title,link,snippet}]` | `serperApiKey` (config first) / `SERPER_API_KEY` (env bootstrap); optional `serperEndpoint` / `SERPER_ENDPOINT` |
 | **`browser39 search`** | CLI — npm `@aquintanar/browser39@2.0.0` `bin.js` (not PATH cargo) | `browser39Bin` / `BROWSER39_BIN` (default auto) |
 | **SearXNG** | HTTP JSON — `GET {endpoint}/search?q=…&format=json` → `results[{url,title,content}]` | `searxngEndpoint` / `SEARXNG_ENDPOINT` (default `http://127.0.0.1:8888/searxng` — not :8080, that port is llama) |
 
-**Missing discovery is a supported state** (D-M7.3): no SearXNG running + no
-browser39 binary → the tool returns `no_engine` and the mission core degrades
+**Missing discovery is a supported state** (D-M7.3): no Serper key + no SearXNG
++ no browser39 → the tool returns `no_engine` and the mission core degrades
 to fixtures / human-supplied URLs. No DIY SERP scraping in our code (Eris
-scar, D4).
+scar, D4). Serper credits are scarce — hermetic tests never call the live API.
 
 ## The one tool
 
@@ -26,12 +29,14 @@ scar, D4).
 discovery_search { query, engine?, limit?, mission_id?, cwd? }
   → { v:1, ok:true, query, engine, count, dropped, categorizer,
       urls: [{ i, url, host, title?, snippet?, flags, label }],
+      notes?: ["serper: …"],   // prior engine failures on auto fall-through
       recorded?: "<mission_id>/discovery.json" }
   | { v:1, ok:false, error: "no_engine: …" | "search_failed: …" | "budget_exhausted: …" | … }
 ```
 
-- `engine` pins `browser39` or `searxng`; omitted = auto (**browser39 first**, then
-  searxng — first engine that answers wins). Wall-clock budget 45s (`budget_exhausted`).
+- `engine` pins `serper`, `browser39`, or `searxng`; omitted = auto
+  (**serper → browser39 → searxng** — first engine that answers wins;
+  earlier failures stay in `notes`). Wall-clock budget 45s (`budget_exhausted`).
 - `limit` default **5** (clamped 1..50).
 - With `mission_id`, lean hits are recorded into
   `<cwd>/.dsh/web-missions/<mission_id>/discovery.json` (one-way bridge:
@@ -57,6 +62,8 @@ as the first tool (no auto-search on `mission_start`).
 
 | Knob | Default | Env |
 | --- | --- | --- |
+| `serperApiKey` | `""` (off) | `SERPER_API_KEY` (fill-in when config empty; **config wins**) |
+| `serperEndpoint` | `https://google.serper.dev/search` | `SERPER_ENDPOINT` |
 | `searxngEndpoint` | `http://127.0.0.1:8888/searxng` | `SEARXNG_ENDPOINT` |
 | `browser39Bin` | `browser39` (npm resolve) | `BROWSER39_BIN` |
 | `receiptCharBudget` | `6000` | `RECEIPT_CHAR_BUDGET` |
@@ -66,7 +73,8 @@ as the first tool (no auto-search on `mission_start`).
 | `categorizerTimeoutMs` | `5000` | `CATEGORIZER_TIMEOUT_MS` |
 | `aliasWebSearch` | `false` | `ALIAS_WEB_SEARCH` |
 
-Empty string on an engine knob disables that engine.
+Empty string on an engine knob disables that engine. Never commit or log a real
+Serper key.
 
 ## LLM categorizer (opt-in, P_04)
 
@@ -101,18 +109,18 @@ docker run -d --name searxng -p 8888:8080 \
 # In settings.yml: search.formats: [html, json]
 ```
 
-Queries still leave the box through upstream engines (DDG/Google/Bing via
-SearXNG or browser39). The no-cloud-LLM claim is about the agent loop, not
-SERP egress.
+Queries still leave the box through upstream engines (Serper → Google; or
+DDG/Google/Bing via SearXNG / browser39). The no-cloud-LLM claim is about the
+agent loop, not SERP egress.
 
 ## Egress note (S6)
 
-SearXNG / browser39 still egress to upstream engines. The allowlist covers
-**fetch** only — discovery results are candidates, gated when fetched.
+Serper / SearXNG / browser39 still egress to upstream engines. The allowlist
+covers **fetch** only — discovery results are candidates, gated when fetched.
 
 ## Build / test
 
 ```
 npm run build   # lib/index.js (host) + lib/discovery.mjs (core) + lib/client.js (no-op)
-npm test        # hermetic smoke (stub SearXNG + fake browser39 CLI, no network)
+npm test        # hermetic smoke (stub Serper + stub SearXNG + fake browser39; no live Serper)
 ```

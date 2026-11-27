@@ -10,6 +10,106 @@ import { join as join3 } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+
+// src/host/discovery-port.ts
+var DISCOVERY_ENGINES = ["serper", "browser39", "searxng"];
+var MAX_DISCOVERY_MS = 45e3;
+var MAX_BROWSER39_MS = 25e3;
+var DEFAULT_LIMIT = 5;
+var MAX_LIMIT = 50;
+var DiscoveryEngineError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "DiscoveryEngineError";
+  }
+};
+
+// src/host/engines/serper.ts
+var DEFAULT_SERPER_ENDPOINT = "https://google.serper.dev/search";
+var DEFAULT_TIMEOUT_MS = 1e4;
+function asString(v) {
+  return typeof v === "string" && v.trim() !== "" ? v : void 0;
+}
+function mapSerperOrganic(row) {
+  const url = asString(row.link);
+  if (!url) return null;
+  let isHttp = false;
+  try {
+    const u = new URL(url);
+    isHttp = u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return null;
+  }
+  if (!isHttp) return null;
+  const hit = { url };
+  const title = asString(row.title);
+  if (title) hit.title = title;
+  const snippet = asString(row.snippet);
+  if (snippet) hit.snippet = snippet;
+  return hit;
+}
+function createSerperEngine(opts) {
+  const apiKey = opts.apiKey.trim();
+  const endpoint = (opts.endpoint ?? DEFAULT_SERPER_ENDPOINT).replace(/\/+$/, "") || DEFAULT_SERPER_ENDPOINT;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  return {
+    kind: "serper",
+    async search(query, searchOpts = {}) {
+      if (!apiKey) {
+        throw new DiscoveryEngineError("serper_auth", "serper API key is not configured");
+      }
+      const limit = searchOpts.limit ?? DEFAULT_LIMIT;
+      const res = await fetchImpl(endpoint, {
+        method: "POST",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          "X-API-KEY": apiKey,
+          "Content-Type": "application/json",
+          accept: "application/json"
+        },
+        body: JSON.stringify({ q: query, num: limit })
+      }).catch((error) => {
+        throw new DiscoveryEngineError(
+          "serper_unreachable",
+          `serper unreachable: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
+      if (res.status === 401 || res.status === 403) {
+        throw new DiscoveryEngineError(
+          "serper_auth",
+          `serper auth failed (HTTP ${res.status})`
+        );
+      }
+      if (!res.ok) {
+        throw new DiscoveryEngineError("serper_failed", `serper HTTP ${res.status}`);
+      }
+      let body;
+      try {
+        body = await res.json();
+      } catch (error) {
+        throw new DiscoveryEngineError(
+          "serper_failed",
+          `serper replied non-JSON: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      const organic = body?.organic;
+      if (!Array.isArray(organic)) {
+        throw new DiscoveryEngineError("serper_failed", "serper reply has no organic[]");
+      }
+      const hits = [];
+      for (const row of organic) {
+        const hit = mapSerperOrganic(row);
+        if (hit) hits.push(hit);
+        if (hits.length >= limit) break;
+      }
+      return hits;
+    }
+  };
+}
+
+// src/host/config.ts
 var CONFIG_DIR = "web-discovery";
 var CONFIG_FILENAME = "config.json";
 var DEFAULT_SEARXNG_ENDPOINT = "http://127.0.0.1:8888/searxng";
@@ -20,6 +120,8 @@ var DEFAULT_CATEGORIZER_MODEL = "local-categorizer";
 var DEFAULT_CATEGORIZER_API_KEY_ENV = "";
 var DEFAULT_CATEGORIZER_TIMEOUT_MS = 5e3;
 var DEFAULT_CONFIG = {
+  serperApiKey: "",
+  serperEndpoint: DEFAULT_SERPER_ENDPOINT,
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
   receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET,
@@ -64,6 +166,8 @@ var DiscoveryConfigError = class extends Error {
   }
 };
 var FIELDS = [
+  { key: "serperApiKey", kind: "string" },
+  { key: "serperEndpoint", kind: "string" },
   { key: "searxngEndpoint", kind: "string" },
   { key: "browser39Bin", kind: "string" },
   { key: "categorizerEndpoint", kind: "string" },
@@ -126,6 +230,8 @@ function readDiscoveryConfig(cwd, env = process.env) {
       else config.receiptCharBudget = clampReceiptBudget(value);
     }
   }
+  const serperEndpoint = env.SERPER_ENDPOINT;
+  if (serperEndpoint !== void 0) config.serperEndpoint = serperEndpoint;
   const endpoint = env.SEARXNG_ENDPOINT;
   if (endpoint !== void 0) config.searxngEndpoint = endpoint;
   const bin = env.BROWSER39_BIN;
@@ -154,6 +260,11 @@ function readDiscoveryConfig(cwd, env = process.env) {
   }
   return config;
 }
+function resolveSerperApiKey(config, env = process.env) {
+  const fromConfig = config.serperApiKey.trim();
+  if (fromConfig) return fromConfig;
+  return (env.SERPER_API_KEY ?? "").trim();
+}
 function llmConfigFrom(config) {
   if (!config.categorizerEndpoint.trim()) return null;
   return {
@@ -163,8 +274,9 @@ function llmConfigFrom(config) {
     timeoutMs: config.categorizerTimeoutMs
   };
 }
-function enginesForConfig(config) {
+function enginesForConfig(config, env = process.env) {
   return {
+    serper: resolveSerperApiKey(config, env) !== "",
     searxng: config.searxngEndpoint.trim() !== "",
     browser39: config.browser39Bin.trim() !== ""
   };
@@ -365,209 +477,6 @@ async function categorizeWithOptionalLlm(query, hits, llm, fetchImpl = fetch) {
   }
 }
 
-// src/host/engines/browser39.ts
-import { execFile } from "node:child_process";
-
-// src/host/discovery-port.ts
-var DISCOVERY_ENGINES = ["browser39", "searxng"];
-var MAX_DISCOVERY_MS = 45e3;
-var MAX_BROWSER39_MS = 25e3;
-var DEFAULT_LIMIT = 5;
-var MAX_LIMIT = 50;
-var DiscoveryEngineError = class extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-    this.name = "DiscoveryEngineError";
-  }
-};
-
-// src/host/engines/browser39.ts
-function defaultRunner(timeoutMs) {
-  return (bin, args) => new Promise((resolve) => {
-    execFile(
-      bin,
-      args,
-      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) {
-          const status = error.status;
-          resolve({
-            code: typeof status === "number" ? status : -1,
-            stdout: String(stdout ?? ""),
-            stderr: String(stderr ?? ""),
-            spawnError: error.code ?? (error instanceof Error ? error.name : void 0)
-          });
-        } else {
-          resolve({ code: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
-        }
-      }
-    );
-  });
-}
-var DEFAULT_TIMEOUT_MS = 25e3;
-var SERP_CHROME_HOST = "duckduckgo.com";
-function unwrapSerpHref(href) {
-  let u;
-  try {
-    u = new URL(href);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-  if (u.hostname.toLowerCase() !== SERP_CHROME_HOST) return u.toString();
-  if (u.pathname !== "/l/") return null;
-  const target = u.searchParams.get("uddg");
-  if (!target) return null;
-  let t;
-  try {
-    t = new URL(target);
-  } catch {
-    return null;
-  }
-  if (t.protocol !== "http:" && t.protocol !== "https:") return null;
-  if (t.hostname.toLowerCase() === SERP_CHROME_HOST) return null;
-  return t.toString();
-}
-function mapSerpPage(page, limit) {
-  const links = Array.isArray(page.links) ? page.links : [];
-  const seen = /* @__PURE__ */ new Set();
-  const hits = [];
-  for (const link of links) {
-    if (hits.length >= limit) break;
-    const href = typeof link.href === "string" ? link.href : "";
-    const url = unwrapSerpHref(href);
-    if (!url) continue;
-    const key = url.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const hit = { url };
-    const title = typeof link.text === "string" && link.text.trim() !== "" ? link.text.trim() : void 0;
-    if (title) hit.title = title;
-    hits.push(hit);
-  }
-  return hits;
-}
-function createBrowser39Engine(opts) {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const runner = opts.runner ?? defaultRunner(timeoutMs);
-  const prefix = opts.binPrefixArgs ?? [];
-  return {
-    kind: "browser39",
-    async search(query, searchOpts = {}) {
-      const limit = searchOpts.limit ?? DEFAULT_LIMIT;
-      let result;
-      try {
-        result = await runner(opts.bin, [...prefix, "search", query, "--output", "json", "--no-persist"]);
-      } catch (error) {
-        throw new DiscoveryEngineError(
-          "browser39_missing",
-          `browser39 search failed to run: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      const spawnError = result.spawnError;
-      if (spawnError === "ENOENT" || spawnError === void 0 && result.code === -1 && result.stdout === "" && result.stderr !== "" && /ENOENT/.test(result.stderr)) {
-        throw new DiscoveryEngineError("browser39_missing", `browser39 binary not found: ${opts.bin}`);
-      }
-      if (result.code !== 0) {
-        const tail = result.stderr.trim().split("\n").slice(-3).join(" ");
-        throw new DiscoveryEngineError("browser39_failed", `browser39 search exited ${result.code}: ${tail || "no stderr"}`);
-      }
-      let page;
-      try {
-        page = JSON.parse(result.stdout);
-      } catch (error) {
-        throw new DiscoveryEngineError(
-          "browser39_failed",
-          `browser39 search returned non-JSON: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      if (page === null || typeof page !== "object") {
-        throw new DiscoveryEngineError("browser39_failed", "browser39 search returned a non-object reply");
-      }
-      const status = typeof page.status === "number" ? page.status : 200;
-      if (status === 202 || status < 200 || status >= 300) {
-        throw new DiscoveryEngineError(
-          "browser39_blocked",
-          `browser39 search blocked by the search engine (HTTP ${status} \u2014 bot challenge or rate limit); retry later or use another engine`
-        );
-      }
-      return mapSerpPage(page, limit);
-    }
-  };
-}
-
-// src/host/engines/searxng.ts
-var DEFAULT_TIMEOUT_MS2 = 1e4;
-function asString(v) {
-  return typeof v === "string" && v.trim() !== "" ? v : void 0;
-}
-function mapSearxngRow(row) {
-  const url = asString(row.url);
-  if (!url) return null;
-  let isHttp = false;
-  try {
-    const u = new URL(url);
-    isHttp = u.protocol === "http:" || u.protocol === "https:";
-  } catch {
-    return null;
-  }
-  if (!isHttp) return null;
-  const hit = { url };
-  const title = asString(row.title);
-  if (title) hit.title = title;
-  const snippet = asString(row.content);
-  if (snippet) hit.snippet = snippet;
-  return hit;
-}
-function createSearxngEngine(opts) {
-  const endpoint = opts.endpoint.replace(/\/+$/, "");
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  return {
-    kind: "searxng",
-    async search(query, searchOpts = {}) {
-      if (!endpoint) {
-        throw new DiscoveryEngineError("searxng_unreachable", "searxng endpoint is not configured");
-      }
-      const limit = searchOpts.limit ?? DEFAULT_LIMIT;
-      const qs = new URLSearchParams({ q: query, format: "json" });
-      const res = await fetchImpl(`${endpoint}/search?${qs.toString()}`, {
-        signal: AbortSignal.timeout(timeoutMs),
-        headers: { accept: "application/json" }
-      }).catch((error) => {
-        throw new DiscoveryEngineError(
-          "searxng_unreachable",
-          `searxng unreachable at ${endpoint}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      });
-      if (!res.ok) {
-        throw new DiscoveryEngineError("searxng_unreachable", `searxng ${res.status} at ${endpoint}`);
-      }
-      let body;
-      try {
-        body = await res.json();
-      } catch (error) {
-        throw new DiscoveryEngineError(
-          "searxng_unreachable",
-          `searxng replied non-JSON from ${endpoint}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      const results = body?.results;
-      if (!Array.isArray(results)) {
-        throw new DiscoveryEngineError("searxng_unreachable", `searxng reply has no results[] from ${endpoint}`);
-      }
-      const hits = [];
-      for (const row of results) {
-        const hit = mapSearxngRow(row);
-        if (hit) hits.push(hit);
-        if (hits.length >= limit) break;
-      }
-      return hits;
-    }
-  };
-}
-
 // src/host/discovery-store.ts
 import { mkdirSync, readFileSync as readFileSync2, renameSync, writeFileSync } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
@@ -627,13 +536,213 @@ function recordDiscovery(missionDir, hits, via) {
   return file;
 }
 
+// src/host/engines/browser39.ts
+import { execFile } from "node:child_process";
+function defaultRunner(timeoutMs) {
+  return (bin, args) => new Promise((resolve) => {
+    execFile(
+      bin,
+      args,
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error) {
+          const status = error.status;
+          resolve({
+            code: typeof status === "number" ? status : -1,
+            stdout: String(stdout ?? ""),
+            stderr: String(stderr ?? ""),
+            spawnError: error.code ?? (error instanceof Error ? error.name : void 0)
+          });
+        } else {
+          resolve({ code: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+        }
+      }
+    );
+  });
+}
+var DEFAULT_TIMEOUT_MS2 = 25e3;
+var SERP_CHROME_HOST = "duckduckgo.com";
+function unwrapSerpHref(href) {
+  let u;
+  try {
+    u = new URL(href);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  if (u.hostname.toLowerCase() !== SERP_CHROME_HOST) return u.toString();
+  if (u.pathname !== "/l/") return null;
+  const target = u.searchParams.get("uddg");
+  if (!target) return null;
+  let t;
+  try {
+    t = new URL(target);
+  } catch {
+    return null;
+  }
+  if (t.protocol !== "http:" && t.protocol !== "https:") return null;
+  if (t.hostname.toLowerCase() === SERP_CHROME_HOST) return null;
+  return t.toString();
+}
+function mapSerpPage(page, limit) {
+  const links = Array.isArray(page.links) ? page.links : [];
+  const seen = /* @__PURE__ */ new Set();
+  const hits = [];
+  for (const link of links) {
+    if (hits.length >= limit) break;
+    const href = typeof link.href === "string" ? link.href : "";
+    const url = unwrapSerpHref(href);
+    if (!url) continue;
+    const key = url.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const hit = { url };
+    const title = typeof link.text === "string" && link.text.trim() !== "" ? link.text.trim() : void 0;
+    if (title) hit.title = title;
+    hits.push(hit);
+  }
+  return hits;
+}
+function createBrowser39Engine(opts) {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
+  const runner = opts.runner ?? defaultRunner(timeoutMs);
+  const prefix = opts.binPrefixArgs ?? [];
+  return {
+    kind: "browser39",
+    async search(query, searchOpts = {}) {
+      const limit = searchOpts.limit ?? DEFAULT_LIMIT;
+      let result;
+      try {
+        result = await runner(opts.bin, [...prefix, "search", query, "--output", "json", "--no-persist"]);
+      } catch (error) {
+        throw new DiscoveryEngineError(
+          "browser39_missing",
+          `browser39 search failed to run: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      const spawnError = result.spawnError;
+      if (spawnError === "ENOENT" || spawnError === void 0 && result.code === -1 && result.stdout === "" && result.stderr !== "" && /ENOENT/.test(result.stderr)) {
+        throw new DiscoveryEngineError("browser39_missing", `browser39 binary not found: ${opts.bin}`);
+      }
+      if (result.code !== 0) {
+        const tail = result.stderr.trim().split("\n").slice(-3).join(" ");
+        throw new DiscoveryEngineError("browser39_failed", `browser39 search exited ${result.code}: ${tail || "no stderr"}`);
+      }
+      let page;
+      try {
+        page = JSON.parse(result.stdout);
+      } catch (error) {
+        throw new DiscoveryEngineError(
+          "browser39_failed",
+          `browser39 search returned non-JSON: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      if (page === null || typeof page !== "object") {
+        throw new DiscoveryEngineError("browser39_failed", "browser39 search returned a non-object reply");
+      }
+      const status = typeof page.status === "number" ? page.status : 200;
+      if (status === 202 || status < 200 || status >= 300) {
+        throw new DiscoveryEngineError(
+          "browser39_blocked",
+          `browser39 search blocked by the search engine (HTTP ${status} \u2014 bot challenge or rate limit); retry later or use another engine`
+        );
+      }
+      return mapSerpPage(page, limit);
+    }
+  };
+}
+
+// src/host/engines/searxng.ts
+var DEFAULT_TIMEOUT_MS3 = 1e4;
+function asString2(v) {
+  return typeof v === "string" && v.trim() !== "" ? v : void 0;
+}
+function mapSearxngRow(row) {
+  const url = asString2(row.url);
+  if (!url) return null;
+  let isHttp = false;
+  try {
+    const u = new URL(url);
+    isHttp = u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return null;
+  }
+  if (!isHttp) return null;
+  const hit = { url };
+  const title = asString2(row.title);
+  if (title) hit.title = title;
+  const snippet = asString2(row.content);
+  if (snippet) hit.snippet = snippet;
+  return hit;
+}
+function createSearxngEngine(opts) {
+  const endpoint = opts.endpoint.replace(/\/+$/, "");
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS3;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  return {
+    kind: "searxng",
+    async search(query, searchOpts = {}) {
+      if (!endpoint) {
+        throw new DiscoveryEngineError("searxng_unreachable", "searxng endpoint is not configured");
+      }
+      const limit = searchOpts.limit ?? DEFAULT_LIMIT;
+      const qs = new URLSearchParams({ q: query, format: "json" });
+      const res = await fetchImpl(`${endpoint}/search?${qs.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { accept: "application/json" }
+      }).catch((error) => {
+        throw new DiscoveryEngineError(
+          "searxng_unreachable",
+          `searxng unreachable at ${endpoint}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
+      if (!res.ok) {
+        throw new DiscoveryEngineError("searxng_unreachable", `searxng ${res.status} at ${endpoint}`);
+      }
+      let body;
+      try {
+        body = await res.json();
+      } catch (error) {
+        throw new DiscoveryEngineError(
+          "searxng_unreachable",
+          `searxng replied non-JSON from ${endpoint}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      const results = body?.results;
+      if (!Array.isArray(results)) {
+        throw new DiscoveryEngineError("searxng_unreachable", `searxng reply has no results[] from ${endpoint}`);
+      }
+      const hits = [];
+      for (const row of results) {
+        const hit = mapSearxngRow(row);
+        if (hit) hits.push(hit);
+        if (hits.length >= limit) break;
+      }
+      return hits;
+    }
+  };
+}
+
 // src/host/discovery-tool.ts
 function clampLimit(limit) {
   if (typeof limit !== "number" || !Number.isFinite(limit)) return DEFAULT_LIMIT;
   return Math.min(MAX_LIMIT, Math.max(1, Math.round(limit)));
 }
+var FALL_THROUGH_CODES = /* @__PURE__ */ new Set([
+  "serper_unreachable",
+  "serper_auth",
+  "serper_failed",
+  "searxng_unreachable",
+  "browser39_missing",
+  "browser39_blocked",
+  "budget_exhausted"
+]);
 function engineReason(kind, error) {
   switch (error.code) {
+    case "serper_unreachable":
+    case "serper_auth":
+    case "serper_failed":
+      return `serper: ${error.message}`;
     case "searxng_unreachable":
       return "searxng not running at the configured endpoint";
     case "browser39_missing":
@@ -644,6 +753,16 @@ function engineReason(kind, error) {
       return "discovery wall-clock budget exhausted";
     default:
       return `${kind} engine error (${error.code})`;
+  }
+}
+function absentReason(kind) {
+  switch (kind) {
+    case "serper":
+      return "serper key not set";
+    case "searxng":
+      return "searxng endpoint not configured";
+    case "browser39":
+      return "browser39 search not configured";
   }
 }
 async function runDiscoverySearch(deps, rawQuery, opts = {}) {
@@ -660,7 +779,7 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
   if (candidates.length === 0) {
     return {
       ok: false,
-      error: "no_engine: no discovery engines configured (searxng endpoint not configured; browser39 search not configured) \u2014 missing discovery is a supported state; supply URLs directly (fixtures or manual)"
+      error: "no_engine: no discovery engines configured (serper key not set; searxng endpoint not configured; browser39 search not configured) \u2014 missing discovery is a supported state; supply URLs directly (fixtures or manual)"
     };
   }
   const failures = [];
@@ -674,9 +793,7 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
     }
     const engine = deps.engines[kind];
     if (!engine) {
-      failures.push(
-        kind === "searxng" ? "searxng endpoint not configured" : "browser39 search not configured"
-      );
+      failures.push(absentReason(kind));
       continue;
     }
     if (kind === "browser39" && elapsed >= maxB39) {
@@ -685,9 +802,17 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
     }
     try {
       const urls = await engine.search(query, { limit });
-      return { ok: true, query, engine: engine.kind, count: urls.length, urls };
+      const result = {
+        ok: true,
+        query,
+        engine: engine.kind,
+        count: urls.length,
+        urls
+      };
+      if (failures.length > 0) result.notes = [...failures];
+      return result;
     } catch (error) {
-      if (error instanceof DiscoveryEngineError && (error.code === "searxng_unreachable" || error.code === "browser39_missing" || error.code === "browser39_blocked" || error.code === "budget_exhausted")) {
+      if (error instanceof DiscoveryEngineError && FALL_THROUGH_CODES.has(error.code)) {
         failures.push(engineReason(engine.kind, error));
         continue;
       }
@@ -703,15 +828,33 @@ async function runDiscoverySearch(deps, rawQuery, opts = {}) {
   const reason = candidates.length === 1 && opts.engine ? `${opts.engine}: ${failures[0] ?? "unavailable"}` : failures.join("; ");
   return { ok: false, error: `no_engine: ${reason} \u2014 missing discovery is a supported state; supply URLs directly (fixtures or manual)` };
 }
-function createDiscoveryPort(cwd) {
-  const config = readDiscoveryConfig(cwd);
-  const presence = enginesForConfig(config);
+function enginesFromConfig(config, opts = {}) {
+  const env = opts.env ?? process.env;
+  const presence = enginesForConfig(config, env);
   const engines = {};
-  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint });
+  if (presence.serper) {
+    const apiKey = resolveSerperApiKey(config, env);
+    engines.serper = createSerperEngine({
+      apiKey,
+      endpoint: config.serperEndpoint,
+      ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
+    });
+  }
+  if (presence.searxng) {
+    engines.searxng = createSearxngEngine({
+      endpoint: config.searxngEndpoint,
+      ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
+    });
+  }
   if (presence.browser39) {
     const inv = resolveBrowser39Bin(config.browser39Bin);
     if (inv) engines.browser39 = createBrowser39Engine({ bin: inv.cmd, binPrefixArgs: inv.prefixArgs });
   }
+  return engines;
+}
+function createDiscoveryPort(cwd) {
+  const config = readDiscoveryConfig(cwd);
+  const engines = enginesFromConfig(config);
   return {
     async search(query, opts) {
       const result = await runDiscoverySearch({ engines }, query, opts);
@@ -739,19 +882,7 @@ var CWD_PARAM = {
 };
 function buildEngines(cwd) {
   const config = readDiscoveryConfig(cwd);
-  const presence = enginesForConfig(config);
-  const engines = {};
-  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint });
-  if (presence.browser39) {
-    const inv = resolveBrowser39Bin(config.browser39Bin);
-    if (inv) {
-      engines.browser39 = createBrowser39Engine({
-        bin: inv.cmd,
-        binPrefixArgs: inv.prefixArgs
-      });
-    }
-  }
-  return { engines, config };
+  return { engines: enginesFromConfig(config), config };
 }
 function renderJson(_args, value) {
   return [{ type: "text", text: JSON.stringify(value) }];
@@ -760,7 +891,7 @@ function registerDiscoveryTools(ctx) {
   const disposers = [];
   const unregisterSearch = ctx.tools.register({
     name: "discovery_search",
-    description: "Discover candidate URLs from a local search engine (SearXNG or the browser39 search CLI) \u2014 the mission core only sees URLs in / URLs out. Engines are optional: when none is available the result is no_engine (a supported state \u2014 supply URLs directly instead). Results are candidates: they pass the mission allowlist gate when fetched. With mission_id, hits are recorded into that mission\u2019s discovery.json (surfaced by mission_status; not ledger rows until fetched).",
+    description: "Discover candidate URLs (Serper.dev when keyed, else browser39 / SearXNG) \u2014 the mission core only sees URLs in / URLs out. Engines are optional: when none is available the result is no_engine (a supported state \u2014 supply URLs directly instead). Results are candidates: they pass the mission allowlist gate when fetched. With mission_id, hits are recorded into that mission\u2019s discovery.json (surfaced by mission_status; not ledger rows until fetched).",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -770,7 +901,7 @@ function registerDiscoveryTools(ctx) {
         engine: {
           type: "string",
           enum: [...DISCOVERY_ENGINES],
-          description: "Pin one engine; omit to auto-select (browser39 first, then searxng)."
+          description: "Pin one engine; omit to auto-select (serper \u2192 browser39 \u2192 searxng)."
         },
         limit: { type: "number", description: `Max results (default ${DEFAULT_LIMIT}, clamped to 1..${MAX_LIMIT}).` },
         mission_id: {
@@ -809,7 +940,8 @@ function registerDiscoveryTools(ctx) {
               }
             }
           },
-          recorded: { type: "string" }
+          recorded: { type: "string" },
+          notes: { type: "array", items: { type: "string" } }
         }
       },
       render: renderJson
@@ -870,7 +1002,8 @@ function registerDiscoveryTools(ctx) {
           count: urls.length,
           dropped: categorized.dropped,
           categorizer: categorized.categorizer,
-          urls
+          urls,
+          ...result.notes && result.notes.length > 0 ? { notes: result.notes } : {}
         };
       }
       const missionDir = join3(cwd, MISSION_STORE_DIR, args.mission_id.trim());
@@ -898,7 +1031,8 @@ function registerDiscoveryTools(ctx) {
         dropped: categorized.dropped,
         categorizer: categorized.categorizer,
         urls,
-        recorded: join3(args.mission_id.trim(), "discovery.json")
+        recorded: join3(args.mission_id.trim(), "discovery.json"),
+        ...result.notes && result.notes.length > 0 ? { notes: result.notes } : {}
       };
     }
   });
@@ -914,19 +1048,12 @@ function renderJson2(_args, value) {
 }
 function buildEngines2(cwd) {
   const config = readDiscoveryConfig(cwd);
-  const presence = enginesForConfig(config);
-  const engines = {};
-  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint });
-  if (presence.browser39) {
-    const inv = resolveBrowser39Bin(config.browser39Bin);
-    if (inv) engines.browser39 = createBrowser39Engine({ bin: inv.cmd, binPrefixArgs: inv.prefixArgs });
-  }
-  return { engines, config };
+  return { engines: enginesFromConfig(config), config };
 }
 function registerWebSearchAlias(ctx) {
   return ctx.tools.register({
     name: "web_search",
-    description: "Local web search (dsh-web-discovery alias). Pass queries (1-4 strings); v0 runs the first query via discovery engines (browser39 / SearXNG). Returns sources[{url,title?,snippet?}]. Untrusted external data.",
+    description: "Local web search (dsh-web-discovery alias). Pass queries (1-4 strings); v0 runs the first query via discovery engines (serper / browser39 / SearXNG). Returns sources[{url,title?,snippet?}]. Untrusted external data.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -986,7 +1113,8 @@ function registerWebSearchAlias(ctx) {
           ...r.snippet ? { snippet: r.snippet } : {}
         }));
         const truncated = queries.length > 1 || categorized.rows.length > fitted.length;
-        const content = queries.length > 1 ? `Used queries[0] only (${queries.length} supplied). Engine=${result.engine}; categorizer=${categorized.categorizer}.` : `Engine=${result.engine}; categorizer=${categorized.categorizer}.`;
+        const noteBit = result.notes && result.notes.length > 0 ? ` Notes: ${result.notes.join("; ")}.` : "";
+        const content = queries.length > 1 ? `Used queries[0] only (${queries.length} supplied). Engine=${result.engine}; categorizer=${categorized.categorizer}.${noteBit}` : `Engine=${result.engine}; categorizer=${categorized.categorizer}.${noteBit}`;
         return { content, sources, truncated };
       } catch (error) {
         return {

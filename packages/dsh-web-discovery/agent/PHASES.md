@@ -21,5 +21,8 @@ push/publish; `npm test` green at the end of every phase.
 | [P_05](./P_05.md) | Sub-step of missions | Bundled dependency; engine select; missions sources URLs from discovery | P_03 |
 | [P_06](./P_06.md) | Dogfood + kill review | ~20 missions; keep/kill decisions (DECISIONS §9) | P_05 |
 | [P_07](./P_07.md) | Replace DSH web search | Disable the DSH plugin; take over the web-search namespace | P_06 gate |
+| [P_08](./P_08.md) | Serper.dev primary supply | Auto order `serper → browser39 → searxng`; paid machine SERP; keep old engines as fall-through | CONCLUSION + key |
 
 **Order note:** P_04 is off the critical path. P_05 can start right after P_03.
+**Resumed 2026-11-27:** P_08 is the active supply fix — do before more P_06 dogfood
+that depends on non-empty discovery.

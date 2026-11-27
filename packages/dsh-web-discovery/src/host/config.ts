@@ -7,7 +7,11 @@
  *   2. `<cwd>/.dsh/web-discovery/config.json` — OPTIONAL file; every field
  *      optional, merges over defaults; corrupt → fail loud (same discipline
  *      as the core's config); unknown keys ignored;
- *   3. env overrides: SEARXNG_ENDPOINT, BROWSER39_BIN, RECEIPT_CHAR_BUDGET.
+ *   3. env overrides: SEARXNG_ENDPOINT, BROWSER39_BIN, RECEIPT_CHAR_BUDGET,
+ *      SERPER_ENDPOINT, …
+ *
+ * Serper API key (P_08): **config.serperApiKey first**, else env
+ * `SERPER_API_KEY` as bootstrap fill-in. Never log or echo the key.
  *
  * A knob set to the EMPTY STRING disables that engine (the tool layer then
  * reports it as absent → no_engine).
@@ -20,9 +24,17 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { DEFAULT_SERPER_ENDPOINT } from './engines/serper.ts'
 import type { DiscoveryEngineKind } from './discovery-port.ts'
 
 export interface DiscoveryConfig {
+  /**
+   * Serper.dev API key (P_08). Empty = try `SERPER_API_KEY` env at resolve time.
+   * Never log. Prefer config.json for lasting ops; env is bootstrap.
+   */
+  serperApiKey: string
+  /** Serper POST URL (proxies / mirrors). Default google.serper.dev/search. */
+  serperEndpoint: string
   /** SearXNG instance base incl. path prefix. NOT :8080 — that port is llama. */
   searxngEndpoint: string
   /** browser39 binary (path or PATH name). Empty = engine disabled. */
@@ -62,8 +74,11 @@ export const DEFAULT_CATEGORIZER_ENDPOINT = ''
 export const DEFAULT_CATEGORIZER_MODEL = 'local-categorizer'
 export const DEFAULT_CATEGORIZER_API_KEY_ENV = ''
 export const DEFAULT_CATEGORIZER_TIMEOUT_MS = 5000
+export { DEFAULT_SERPER_ENDPOINT }
 
 export const DEFAULT_CONFIG: DiscoveryConfig = {
+  serperApiKey: '',
+  serperEndpoint: DEFAULT_SERPER_ENDPOINT,
   searxngEndpoint: DEFAULT_SEARXNG_ENDPOINT,
   browser39Bin: DEFAULT_BROWSER39_BIN,
   receiptCharBudget: DEFAULT_RECEIPT_CHAR_BUDGET,
@@ -134,6 +149,8 @@ export class DiscoveryConfigError extends Error {
 }
 
 type FieldSpec =
+  | { key: 'serperApiKey'; kind: 'string' }
+  | { key: 'serperEndpoint'; kind: 'string' }
   | { key: 'searxngEndpoint'; kind: 'string' }
   | { key: 'browser39Bin'; kind: 'string' }
   | { key: 'categorizerEndpoint'; kind: 'string' }
@@ -144,6 +161,8 @@ type FieldSpec =
   | { key: 'aliasWebSearch'; kind: 'boolean' }
 
 const FIELDS: readonly FieldSpec[] = [
+  { key: 'serperApiKey', kind: 'string' },
+  { key: 'serperEndpoint', kind: 'string' },
   { key: 'searxngEndpoint', kind: 'string' },
   { key: 'browser39Bin', kind: 'string' },
   { key: 'categorizerEndpoint', kind: 'string' },
@@ -211,7 +230,10 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
       else config.receiptCharBudget = clampReceiptBudget(value)
     }
   }
-  // env overrides win over the file (operator can redirect without touching disk).
+  // env overrides win over the file for non-secret knobs (operator can redirect
+  // without touching disk). Serper *key* is config-first; see resolveSerperApiKey.
+  const serperEndpoint = env.SERPER_ENDPOINT
+  if (serperEndpoint !== undefined) config.serperEndpoint = serperEndpoint
   const endpoint = env.SEARXNG_ENDPOINT
   if (endpoint !== undefined) config.searxngEndpoint = endpoint
   const bin = env.BROWSER39_BIN
@@ -241,6 +263,19 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
   return config
 }
 
+/**
+ * Serper key resolve (P_08): non-empty `config.serperApiKey` → else
+ * `SERPER_API_KEY` env → else absent. Never log the return value.
+ */
+export function resolveSerperApiKey(
+  config: DiscoveryConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const fromConfig = config.serperApiKey.trim()
+  if (fromConfig) return fromConfig
+  return (env.SERPER_API_KEY ?? '').trim()
+}
+
 export function llmConfigFrom(config: DiscoveryConfig): {
   endpoint: string
   model: string
@@ -257,13 +292,18 @@ export function llmConfigFrom(config: DiscoveryConfig): {
 }
 
 export interface EnginePresence {
+  serper: boolean
   searxng: boolean
   browser39: boolean
 }
 
-/** Which engines exist per config (empty string = disabled). */
-export function enginesForConfig(config: DiscoveryConfig): EnginePresence {
+/** Which engines exist per config / env (empty key or endpoint = disabled). */
+export function enginesForConfig(
+  config: DiscoveryConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): EnginePresence {
   return {
+    serper: resolveSerperApiKey(config, env) !== '',
     searxng: config.searxngEndpoint.trim() !== '',
     browser39: config.browser39Bin.trim() !== '',
   }

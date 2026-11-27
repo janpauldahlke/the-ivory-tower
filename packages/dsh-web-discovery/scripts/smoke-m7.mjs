@@ -1,11 +1,14 @@
 // M7 7.1 smoke — dsh-web-discovery companion core, hermetic (no
-// network, no containers):
+// network, no containers, **no live Serper** — credits are scarce):
+//   - Serper engine vs stub fetch speaking the REAL Serper JSON API
+//     (POST → { organic: [{title,link,snippet,…}] })
 //   - SearXNG engine vs a local stub speaking the REAL SearXNG JSON API
 //     (GET /search?q=…&format=json → { results: [{url,title,content,…}] })
 //   - browser39 engine vs a fake runner emitting the LIVE-CAPTURED 2.0.0
 //     reply shape (fetch-shaped SERP page; DDG /l/?uddg= wrappers)
 //   - no_engine contract (D-M7.3): supported state, combined reasons,
-//     auto-fallback, pinned-engine semantics, search_failed vs no_engine
+//     auto-fallback (serper → browser39 → searxng), fall-through notes,
+//     pinned-engine semantics, search_failed vs no_engine
 //     (incl. browser39_blocked: bot challenge / non-2xx → availability
 //     failure, never a silent 0-hit success)
 //   - config (defaults / file / env override / corrupt / disabled)
@@ -18,11 +21,12 @@ import { createServer } from 'node:http'
 
 const core = await import('../lib/discovery.mjs')
 const {
+  createSerperEngine, mapSerperOrganic, DEFAULT_SERPER_ENDPOINT,
   createSearxngEngine, mapSearxngRow,
   createBrowser39Engine, unwrapSerpHref, mapSerpPage,
-  runDiscoverySearch, clampLimit, DEFAULT_LIMIT, MAX_LIMIT,
+  runDiscoverySearch, clampLimit, DEFAULT_LIMIT, MAX_LIMIT, DISCOVERY_ENGINES,
   readDiscoveryConfig, enginesForConfig, DiscoveryConfigError, DEFAULT_CONFIG,
-  resolveBrowser39Bin, DEFAULT_BROWSER39_BIN, DEFAULT_RECEIPT_CHAR_BUDGET,
+  resolveBrowser39Bin, resolveSerperApiKey, DEFAULT_BROWSER39_BIN, DEFAULT_RECEIPT_CHAR_BUDGET,
   createHeuristicCategorizer, fitReceiptChars, RECEIPT_CHAR_BUDGET,
   categorizeWithOptionalLlm,
   readDiscoveryFile, recordDiscovery, discoveryPath, DiscoveryStoreError,
@@ -36,6 +40,60 @@ const check = (label, cond, detail) => {
   else { fail++; console.error('FAIL ' + label + (detail ? ' :: ' + String(detail).slice(0, 300) : '')) }
 }
 const J = (v) => JSON.stringify(v)
+
+// --- Serper engine (stub fetch — never live; credit discipline) ----------------
+const SERPER_ORGANIC = [
+  { title: 'Serper One', link: 'https://serper.example/one', snippet: 'paid serp one', position: 1 },
+  { title: 'Serper Two', link: 'https://serper.example/two', snippet: 'paid serp two', position: 2 },
+  { title: 'Bad', link: 'ftp://nope/', snippet: 'x', position: 3 },
+  { title: 'No link', snippet: 'x', position: 4 },
+  { link: 'https://serper.example/three', position: 5 },
+]
+function stubSerperFetch(status = 200, body = { organic: SERPER_ORGANIC }) {
+  return async (url, init) => {
+    stubSerperFetch.last = { url: String(url), init }
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      async json() {
+        if (typeof body === 'string') throw new Error('not json')
+        return body
+      },
+    }
+  }
+}
+stubSerperFetch.last = null
+{
+  check('serper: DEFAULT_SERPER_ENDPOINT is google.serper.dev', DEFAULT_SERPER_ENDPOINT === 'https://google.serper.dev/search', DEFAULT_SERPER_ENDPOINT)
+  check('serper: auto order is serper → browser39 → searxng', DISCOVERY_ENGINES.join(',') === 'serper,browser39,searxng', J(DISCOVERY_ENGINES))
+  const eng = createSerperEngine({ apiKey: 'test-key-not-real', fetchImpl: stubSerperFetch() })
+  const hits = await eng.search('anything')
+  check('serper: stub → organic mapped (url/title/snippet)', hits.length === 3 && hits[0].url === 'https://serper.example/one' && hits[0].title === 'Serper One' && hits[0].snippet === 'paid serp one', J(hits))
+  check('serper: bad rows skipped', hits[2]?.url === 'https://serper.example/three' && hits[2]?.title === undefined, J(hits[2]))
+  const limited = await eng.search('q', { limit: 2 })
+  check('serper: limit → num in body + capped hits', limited.length === 2 && JSON.parse(stubSerperFetch.last.init.body).num === 2 && stubSerperFetch.last.init.headers['X-API-KEY'] === 'test-key-not-real', J({ limited, last: stubSerperFetch.last }))
+  check('serper: row mapper (non-http → null)', mapSerperOrganic({ link: 'ftp://x/' }) === null && mapSerperOrganic({}) === null)
+}
+{
+  const empty = createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch(200, { organic: [] }) })
+  const hits = await empty.search('q')
+  check('serper: reachable + empty organic → []', Array.isArray(hits) && hits.length === 0, J(hits))
+}
+{
+  const codes = []
+  for (const [status, expect] of [[401, 'serper_auth'], [403, 'serper_auth'], [429, 'serper_failed'], [500, 'serper_failed']]) {
+    try { await createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch(status) }).search('q') } catch (e) { codes.push(e.code === expect) }
+  }
+  try { await createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch(200, 'nope') }).search('q') } catch (e) { codes.push(e.code === 'serper_failed') }
+  try { await createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch(200, { organic: null }) }).search('q') } catch (e) { codes.push(e.code === 'serper_failed') }
+  try {
+    await createSerperEngine({
+      apiKey: 'k',
+      fetchImpl: async () => { throw new Error('ECONNREFUSED') },
+    }).search('q')
+  } catch (e) { codes.push(e.code === 'serper_unreachable') }
+  check('serper: auth / 4xx / 5xx / non-JSON / no organic / net → typed errors', codes.length === 7 && codes.every(Boolean), J(codes))
+}
 
 // --- SearXNG stub (real API shape) --------------------------------------------
 const SXR_RESULTS = [
@@ -228,7 +286,7 @@ const deadSxr = createSearxngEngine({ endpoint: 'http://127.0.0.1:1/searxng', ti
 const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_PAGE, { code: -1, stdout: '', stderr: 'spawn nope ENOENT', spawnError: 'ENOENT' }) })
 {
   const r = await runDiscoverySearch({ engines: {} }, 'q')
-  check('no_engine: no engines configured (both named)', r.ok === false && r.error.startsWith('no_engine:') && /searxng/.test(r.error) && /browser39/.test(r.error), J(r.error))
+  check('no_engine: no engines configured (all named)', r.ok === false && r.error.startsWith('no_engine:') && /serper/.test(r.error) && /searxng/.test(r.error) && /browser39/.test(r.error), J(r.error))
   check('no_engine: hints the supported fallback (fixtures/manual)', /fixtures|manual|directly/i.test(r.error), J(r.error))
 }
 {
@@ -266,7 +324,23 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
 }
 {
   const r = await runDiscoverySearch({ engines: { searxng: createSearxngEngine({ endpoint: sxrEndpoint }), browser39: goodB39 } }, 'q', { limit: 1 })
-  check('auto: browser39 wins first when both alive (P_02 order)', r.ok === true && r.engine === 'browser39', J(r.ok ? { engine: r.engine, first: r.urls[0]?.url } : r.error))
+  check('auto: browser39 wins when serper absent (legacy dual path)', r.ok === true && r.engine === 'browser39', J(r.ok ? { engine: r.engine, first: r.urls[0]?.url } : r.error))
+  const goodSerper = createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch() })
+  const rSerper = await runDiscoverySearch(
+    { engines: { serper: goodSerper, searxng: createSearxngEngine({ endpoint: sxrEndpoint }), browser39: goodB39 } },
+    'q',
+    { limit: 1 },
+  )
+  check('auto: serper wins first when keyed (P_08 order)', rSerper.ok === true && rSerper.engine === 'serper' && !rSerper.notes, J(rSerper.ok ? { engine: rSerper.engine, first: rSerper.urls[0]?.url, notes: rSerper.notes } : rSerper.error))
+  const deadSerper = createSerperEngine({ apiKey: 'k', fetchImpl: stubSerperFetch(401) })
+  const rFall = await runDiscoverySearch(
+    { engines: { serper: deadSerper, browser39: goodB39 } },
+    'test query',
+    { limit: 1 },
+  )
+  check('auto: serper fail → fall through to browser39 with notes', rFall.ok === true && rFall.engine === 'browser39' && Array.isArray(rFall.notes) && /serper/.test(rFall.notes.join(' ')) && /401|auth/i.test(rFall.notes.join(' ')), J(rFall.ok ? { engine: rFall.engine, notes: rFall.notes } : rFall.error))
+  const rPinMissing = await runDiscoverySearch({ engines: {} }, 'q', { engine: 'serper' })
+  check('pinned serper + no key → no_engine naming serper', rPinMissing.ok === false && rPinMissing.error.startsWith('no_engine:') && /serper/.test(rPinMissing.error), J(rPinMissing.error))
   // Budget: clock already past max → budget_exhausted before any engine runs.
   const rBudget = await runDiscoverySearch(
     { engines: { browser39: goodB39 }, maxDiscoveryMs: 10, nowMs: (() => { let t = 0; return () => (t += 100) })() },
@@ -377,7 +451,8 @@ const missingB39 = createBrowser39Engine({ bin: 'nope', runner: fakeRunner(SERP_
 const tmp = mkdtempSync(join(tmpdir(), 'web-discovery-smoke-'))
 {
   const cfg = readDiscoveryConfig(tmp, {})
-  check('config: absent file → defaults', cfg.searxngEndpoint === DEFAULT_CONFIG.searxngEndpoint && cfg.browser39Bin === 'browser39' && cfg.searxngEndpoint === 'http://127.0.0.1:8888/searxng' && cfg.receiptCharBudget === DEFAULT_RECEIPT_CHAR_BUDGET, J(cfg))
+  check('config: absent file → defaults', cfg.searxngEndpoint === DEFAULT_CONFIG.searxngEndpoint && cfg.browser39Bin === 'browser39' && cfg.searxngEndpoint === 'http://127.0.0.1:8888/searxng' && cfg.receiptCharBudget === DEFAULT_RECEIPT_CHAR_BUDGET && cfg.serperApiKey === '' && cfg.serperEndpoint === DEFAULT_SERPER_ENDPOINT, J({ ...cfg, serperApiKey: cfg.serperApiKey ? '[set]' : '' }))
+  check('config: no key → serper absent', enginesForConfig(cfg, {}).serper === false && resolveSerperApiKey(cfg, {}) === '', J(enginesForConfig(cfg, {})))
 }
 {
   const dir = join(tmp, 'budget-cfg')
@@ -392,8 +467,20 @@ const tmp = mkdtempSync(join(tmpdir(), 'web-discovery-smoke-'))
   mkdirSync(join(tmp, '.dsh', 'web-discovery'), { recursive: true })
   writeFileSync(join(tmp, '.dsh', 'web-discovery', 'config.json'), JSON.stringify({ searxngEndpoint: '' }))
   const cfg = readDiscoveryConfig(tmp, {})
-  const presence = enginesForConfig(cfg)
-  check('config: empty endpoint disables searxng engine', presence.searxng === false && presence.browser39 === true && cfg.browser39Bin === 'browser39', J({ cfg, presence }))
+  const presence = enginesForConfig(cfg, {})
+  check('config: empty endpoint disables searxng engine', presence.searxng === false && presence.browser39 === true && presence.serper === false && cfg.browser39Bin === 'browser39', J({ presence, browser39Bin: cfg.browser39Bin }))
+}
+{
+  const dir = join(tmp, 'serper-key')
+  mkdirSync(join(dir, '.dsh', 'web-discovery'), { recursive: true })
+  writeFileSync(join(dir, '.dsh', 'web-discovery', 'config.json'), JSON.stringify({ serperApiKey: 'from-file' }))
+  const cfg = readDiscoveryConfig(dir, {})
+  check('config: serperApiKey from file', resolveSerperApiKey(cfg, {}) === 'from-file' && enginesForConfig(cfg, {}).serper === true, 'key-ok')
+  check('config: file key beats empty env bootstrap', resolveSerperApiKey(cfg, { SERPER_API_KEY: 'from-env' }) === 'from-file', 'file-first')
+  const cfgEnvOnly = readDiscoveryConfig(tmp, {})
+  check('config: env SERPER_API_KEY fills when config empty', resolveSerperApiKey(cfgEnvOnly, { SERPER_API_KEY: 'env-only' }) === 'env-only' && enginesForConfig(cfgEnvOnly, { SERPER_API_KEY: 'env-only' }).serper === true, 'env-fill')
+  const cfgEp = readDiscoveryConfig(dir, { SERPER_ENDPOINT: 'https://proxy.example/search' })
+  check('config: SERPER_ENDPOINT env overrides endpoint', cfgEp.serperEndpoint === 'https://proxy.example/search', cfgEp.serperEndpoint)
 }
 {
   const dir = join(tmp, 'envdir')

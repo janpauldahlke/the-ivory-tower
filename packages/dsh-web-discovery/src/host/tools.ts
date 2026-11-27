@@ -24,11 +24,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fitReceiptChars } from './categorizer.ts'
-import { enginesForConfig, llmConfigFrom, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
+import { llmConfigFrom, readDiscoveryConfig } from './config.ts'
 import { categorizeWithOptionalLlm } from './llm-categorizer.ts'
 import type { DiscoveryConfig } from './config.ts'
-import { createBrowser39Engine } from './engines/browser39.ts'
-import { createSearxngEngine } from './engines/searxng.ts'
 import { DiscoveryStoreError, recordDiscovery } from './discovery-store.ts'
 import {
   DEFAULT_LIMIT,
@@ -37,7 +35,7 @@ import {
   type DiscoveryEngine,
   type DiscoveryEngineKind,
 } from './discovery-port.ts'
-import { clampLimit, runDiscoverySearch } from './discovery-tool.ts'
+import { clampLimit, enginesFromConfig, runDiscoverySearch } from './discovery-tool.ts'
 
 /** The mission store root under cwd — the file convention the core surfaces
  *  (discovery.json in the mission dir). Documented coupling: if the core
@@ -68,19 +66,7 @@ function buildEngines(cwd: string): {
   config: DiscoveryConfig
 } {
   const config = readDiscoveryConfig(cwd)
-  const presence = enginesForConfig(config)
-  const engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> = {}
-  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint })
-  if (presence.browser39) {
-    const inv = resolveBrowser39Bin(config.browser39Bin)
-    if (inv) {
-      engines.browser39 = createBrowser39Engine({
-        bin: inv.cmd,
-        binPrefixArgs: inv.prefixArgs,
-      })
-    }
-  }
-  return { engines, config }
+  return { engines: enginesFromConfig(config), config }
 }
 
 type ToolErrorResult = { ok: false; error: string }
@@ -97,8 +83,8 @@ export function registerDiscoveryTools(ctx: Context): () => void {
   const unregisterSearch = ctx.tools.register({
     name: 'discovery_search',
     description:
-      'Discover candidate URLs from a local search engine (SearXNG or the ' +
-      'browser39 search CLI) — the mission core only sees URLs in / URLs out. ' +
+      'Discover candidate URLs (Serper.dev when keyed, else browser39 / SearXNG) — ' +
+      'the mission core only sees URLs in / URLs out. ' +
       'Engines are optional: when none is available the result is ' +
       'no_engine (a supported state — supply URLs directly instead). ' +
       'Results are candidates: they pass the mission allowlist gate when fetched. ' +
@@ -113,7 +99,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
         engine: {
           type: 'string',
           enum: [...DISCOVERY_ENGINES],
-          description: 'Pin one engine; omit to auto-select (browser39 first, then searxng).',
+          description: 'Pin one engine; omit to auto-select (serper → browser39 → searxng).',
         },
         limit: { type: 'number', description: `Max results (default ${DEFAULT_LIMIT}, clamped to 1..${MAX_LIMIT}).` },
         mission_id: {
@@ -154,6 +140,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
             },
           },
           recorded: { type: 'string' },
+          notes: { type: 'array', items: { type: 'string' } },
         },
       },
       render: renderJson,
@@ -222,6 +209,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
           dropped: categorized.dropped,
           categorizer: categorized.categorizer,
           urls,
+          ...(result.notes && result.notes.length > 0 ? { notes: result.notes } : {}),
         }
       }
       const missionDir = join(cwd, MISSION_STORE_DIR, args.mission_id.trim())
@@ -250,6 +238,7 @@ export function registerDiscoveryTools(ctx: Context): () => void {
         categorizer: categorized.categorizer,
         urls,
         recorded: join(args.mission_id.trim(), 'discovery.json'),
+        ...(result.notes && result.notes.length > 0 ? { notes: result.notes } : {}),
       }
     },
   })

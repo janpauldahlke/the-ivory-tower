@@ -8,13 +8,10 @@
  * that env) so it does not collide with the stock DSH plugin until opted in.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { enginesForConfig, llmConfigFrom, readDiscoveryConfig, resolveBrowser39Bin } from './config.ts'
-import { createBrowser39Engine } from './engines/browser39.ts'
-import { createSearxngEngine } from './engines/searxng.ts'
+import { llmConfigFrom, readDiscoveryConfig } from './config.ts'
 import { categorizeWithOptionalLlm } from './llm-categorizer.ts'
 import { fitReceiptChars } from './categorizer.ts'
-import { clampLimit, runDiscoverySearch } from './discovery-tool.ts'
-import type { DiscoveryEngine, DiscoveryEngineKind } from './discovery-port.ts'
+import { clampLimit, enginesFromConfig, runDiscoverySearch } from './discovery-tool.ts'
 
 function renderJson(_args: unknown, value: unknown) {
   return [{ type: 'text' as const, text: JSON.stringify(value) }]
@@ -22,14 +19,7 @@ function renderJson(_args: unknown, value: unknown) {
 
 function buildEngines(cwd: string) {
   const config = readDiscoveryConfig(cwd)
-  const presence = enginesForConfig(config)
-  const engines: Partial<Record<DiscoveryEngineKind, DiscoveryEngine>> = {}
-  if (presence.searxng) engines.searxng = createSearxngEngine({ endpoint: config.searxngEndpoint })
-  if (presence.browser39) {
-    const inv = resolveBrowser39Bin(config.browser39Bin)
-    if (inv) engines.browser39 = createBrowser39Engine({ bin: inv.cmd, binPrefixArgs: inv.prefixArgs })
-  }
-  return { engines, config }
+  return { engines: enginesFromConfig(config), config }
 }
 
 export function registerWebSearchAlias(ctx: Context): () => void {
@@ -37,7 +27,7 @@ export function registerWebSearchAlias(ctx: Context): () => void {
     name: 'web_search',
     description:
       'Local web search (dsh-web-discovery alias). Pass queries (1-4 strings); ' +
-      'v0 runs the first query via discovery engines (browser39 / SearXNG). ' +
+      'v0 runs the first query via discovery engines (serper / browser39 / SearXNG). ' +
       'Returns sources[{url,title?,snippet?}]. Untrusted external data.',
     parameters: {
       type: 'object',
@@ -104,10 +94,12 @@ export function registerWebSearchAlias(ctx: Context): () => void {
           ...(r.snippet ? { snippet: r.snippet } : {}),
         }))
         const truncated = queries.length > 1 || categorized.rows.length > fitted.length
+        const noteBit =
+          result.notes && result.notes.length > 0 ? ` Notes: ${result.notes.join('; ')}.` : ''
         const content =
           queries.length > 1
-            ? `Used queries[0] only (${queries.length} supplied). Engine=${result.engine}; categorizer=${categorized.categorizer}.`
-            : `Engine=${result.engine}; categorizer=${categorized.categorizer}.`
+            ? `Used queries[0] only (${queries.length} supplied). Engine=${result.engine}; categorizer=${categorized.categorizer}.${noteBit}`
+            : `Engine=${result.engine}; categorizer=${categorized.categorizer}.${noteBit}`
         return { content, sources, truncated }
       } catch (error) {
         return {

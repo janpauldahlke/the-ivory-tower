@@ -29,12 +29,12 @@ The product win: **the model stops recalling URLs → fewer 404s** (DECISIONS §
 | Claim | Reality |
 | --- | --- |
 | Packaging | **Done.** `dsh-build-tools@^0.2.0`, name `dsh-web-discovery`, export `./discovery` for missions |
-| Hermetic tests | **Green** — `npm test` 73 checks (stub SearXNG + fake browser39 + LLM stub) |
-| Plan P_01–P_05 / P_07 code | **Shipped** (commits on `main`, unpushed). P_06 = operator dogfood in `operator/dogfood-P06.md` (gitignored) |
-| Live dogfood | **Operator.** Fill `operator/dogfood-P06.md`; verdicts → `agent/P_06.md` |
-| Engines on this box | `@aquintanar/browser39@2.0.0` (npm); SearXNG optional `:8888`. Pins: `ENV.md` (gitignored) |
+| Hermetic tests | **Green** — `npm test` (stub Serper + stub SearXNG + fake browser39 + LLM stub; **no live Serper**) |
+| Plan P_01–P_05 / P_07 / P_08 code | **Shipped** (P_08 = Serper primary). P_06 = operator dogfood in `operator/dogfood-P06.md` (gitignored) |
+| Live dogfood | **Operator.** Fill `operator/dogfood-P06.md`; verdicts → `agent/P_06.md`. Live Serper prove = operator only |
+| Engines on this box | Serper (key via config/`SERPER_API_KEY`); `@aquintanar/browser39@2.0.0` (npm); SearXNG optional `:8888`. Pins: `ENV.md` (gitignored) |
 | Acceptance boot | **`./agent/scripts/boot-3090.sh`** — agent owns `:3090`; sacred `:3080`/`:8080` untouched |
-| Current tool surface | `discovery_search` (contract v1 + heuristic/LLM categorizer); optional `web_search` alias via `ALIAS_WEB_SEARCH=1`. Auto order **browser39 → searxng**; `limit` default **5** |
+| Current tool surface | `discovery_search` (contract v1 + heuristic/LLM categorizer); optional `web_search` alias via `ALIAS_WEB_SEARCH=1`. Auto order **serper → browser39 → searxng**; `limit` default **5** |
 | Missions | Sibling depends on this package (`file:../dsh-web-discovery`); registers `discovery_search` if companion plugin absent |
 | Decisions | **Settled** — do not re-litigate. |
 
@@ -50,15 +50,16 @@ The product win: **the model stops recalling URLs → fewer 404s** (DECISIONS §
 - **Encapsulation:** the mission core never calls an engine and carries no
   engine config (`DiscoveryPort`, V5).
 - **ISO / local-first:** no cloud LLM in the search loop; be honest in the
-  README that queries still egress via DDG/SearXNG upstream (CRITIQUE C7).
-- **Eris scar:** no DIY DDG scrape — read only browser39's structured output.
+  README that queries still egress via Serper/DDG/SearXNG upstream (CRITIQUE C7).
+- **Eris scar:** no DIY DDG scrape — read only browser39's structured output
+  (Serper is a paid API toll, not a scrape — P_08 / CONCLUSION).
 
 ## Layout
 
 ```
 src/host/            index.ts tools.ts config.ts
   discovery-{core,port,store,tool}.ts
-  engines/           browser39.ts searxng.ts
+  engines/           serper.ts browser39.ts searxng.ts
 src/shared/types.ts  src/client/ (no-op stub)
 cordis.patch.yml     id dsh-web-discovery
 scripts/smoke-m7.mjs build.mjs (dsh-build-tools)

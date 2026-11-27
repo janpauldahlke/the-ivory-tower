@@ -30,7 +30,7 @@ recalled one. That sets the priority order:
    is on). Biggest win, near-zero cost. → [`P_01.md`](./P_01.md)
 2. Cheap triage inside the search receipt. → [`P_03.md`](./P_03.md)
 3. Optional categorizer. → [`P_04.md`](./P_04.md)
-4. Extra engines. → not planned (see §6).
+4. Paid machine SERP when local HTML SERP dies. → [`P_08.md`](./P_08.md) (Serper).
 
 ---
 
@@ -142,12 +142,18 @@ Skill copy for missions `web-mission-workflow`:
 
 ## 6. Engines
 
-**Auto order: `browser39 → searxng`.** The user can pin an engine.
+**Auto order: `serper → browser39 → searxng`** (amended **2026-11-27** / P_08).
+The user can pin an engine. Prior engine failures on auto fall-through are
+surfaced as receipt `notes` (do not silently swap).
 
-- **browser39 #1 is an operator lock** (we know and trust the author), not a
-  measurement. Because the others are fallbacks, `browser39_blocked` (DDG
-  captcha, HTTP 202) must **fall through quickly**. Revisited only by the kill
-  trigger in §9.
+- **Serper.dev #1 (P_08):** paid machine-friendly Google SERP
+  (`POST https://google.serper.dev/search` → `organic[]`). Key from
+  `config.serperApiKey` or env `SERPER_API_KEY` (config first; never log).
+  Auth / 4xx / 5xx / timeout → fall through with a visible note. Hermetic
+  tests only — **no live Serper in CI** (credits scarce). No `gl`/`hl` here.
+- **browser39 #2** remains the trusted local CLI fall-through (operator lock
+  on the author). `browser39_blocked` (DDG captcha, HTTP 202) must **fall
+  through quickly**. Revisited only by the kill trigger in §9.
 - **browser39: we deliver, we don't wait.** No phase's acceptance criteria
   depend on an upstream change. Make the adapter as good as today's CLI allows,
   and build the evidence pack for Alejandro (fixtures corpus; block rate,
@@ -173,7 +179,9 @@ Skill copy for missions `web-mission-workflow`:
 - No sidebar UI.
 - No vendored SearXNG/YaCy **install/pull** scripts beyond a README snippet
   (operator already has Docker / image; we do not consent→download for them).
-- No new engines beyond `browser39` + `searxng`.
+- No DIY new engines beyond the locked set. **Exception (2026-11-27 / P_08):**
+  Serper.dev is in — it is the paid supply CONCLUSION already ranked, not a
+  scrape. Still no DIY DDG/HTML SERP.
 
 **Engine process ownership (locked 2026-10-20):** if the *agent* starts
 SearXNG (or any long-lived engine helper), it **owns** that process end-to-end.
@@ -194,7 +202,7 @@ runs Docker themselves and discovery only HTTP-talks to an already-up engine.
 | 3 | `maxSearchTurns` | Not a hard counter. The skill says 1 + 1 reformulate; the receipt carries `searchesThisMission` (from `discovery.json`) so the model sees the count |
 | 4 | Batch preview? | Moot (preview cut; `mission_fetch` is the preview) |
 | 5 | Same loop vs categorizer vs subagent | Same loop + optional in-tool categorizer (§3–4) |
-| 6 | Engine order | browser39 first (lock), fast fall-through on blocked (§6) |
+| 6 | Engine order | **serper → browser39 → searxng** (P_08 amend 2026-11-27); notes on fall-through (§6) |
 | 7 | SearXNG Docker install script? | **No.** README snippet only — no consent→pull (2026-10-20) |
 | 8 | Who owns a process the agent started? | **The agent**, via `dsh-agent-processes`. Clean start + teardown required; tracked-only kill (2026-10-20) |
 | 9 | Move missions fetch/fence into discovery (or search into missions)? | **No.** Cut stands: discovery = URL supply; missions = fetch/store/fence. Reviewed 2026-10-20 |

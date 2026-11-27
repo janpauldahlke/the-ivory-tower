@@ -74,6 +74,6 @@ Fresh harness prove on **`:3070`** with bare `dsh-web-*` names ([`P_06.md`](./P_
 
 ## Bottom line
 
-Ship **missions** as the university’s reading room. Treat **discovery** as the wellhead: a versioned port for whoever actually provides water. Secure supply before teaching anyone to drink — or admit the drink is human-poured seeds until you pay a machine-friendly toll.
+Ship **missions** as the university’s reading room. Treat **discovery** as the wellhead: a versioned port for whoever actually provides water. Secure supply before teaching anyone to drink — or admit the drink is human-poured seeds until you **pay a machine-friendly toll.**
 
 **URL supply is the scarce resource.** That is the conclusion of this project.

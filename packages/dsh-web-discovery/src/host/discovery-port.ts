@@ -1,11 +1,11 @@
 /**
- * DiscoveryPort (D-M7.1): the named port the companion hides both engines
- * behind. The mission core never calls an engine — it only sees URLs in /
- * URLs out (plan/M_7_discovery.md "Companion shape").
+ * DiscoveryPort (D-M7.1): the named port the companion hides engines behind.
+ * The mission core never calls an engine — it only sees URLs in / URLs out
+ * (plan/M_7_discovery.md "Companion shape").
  *
- * Engines are OPTIONAL (D-M7.2): no SearXNG running, no `browser39 search`
- * binary → the port reports `no_engine` (D-M7.3), a supported state, not a
- * failure. The core degrades to fixtures / human-supplied URLs.
+ * Engines are OPTIONAL (D-M7.2): no Serper key, no SearXNG, no `browser39
+ * search` binary → the port reports `no_engine` (D-M7.3), a supported state.
+ * The core degrades to fixtures / human-supplied URLs.
  */
 
 /** One discovered URL (D-M7.1 shape: `{url, title?, snippet?}`). */
@@ -15,10 +15,10 @@ export interface DiscoveryHit {
   snippet?: string
 }
 
-export type DiscoveryEngineKind = 'searxng' | 'browser39'
+export type DiscoveryEngineKind = 'serper' | 'searxng' | 'browser39'
 
-/** Auto order (DECISIONS §6 / P_02): browser39 first, SearXNG fall-through. */
-export const DISCOVERY_ENGINES: readonly DiscoveryEngineKind[] = ['browser39', 'searxng']
+/** Auto order (DECISIONS §6 / P_08): serper → browser39 → searxng. */
+export const DISCOVERY_ENGINES: readonly DiscoveryEngineKind[] = ['serper', 'browser39', 'searxng']
 
 /** Wall-clock budget per discovery_search across all engines (DECISIONS §2). */
 export const MAX_DISCOVERY_MS = 45_000
@@ -36,7 +36,7 @@ export const MAX_LIMIT = 50
 export interface SearchOptions {
   /** Max results to return (default DEFAULT_LIMIT). */
   limit?: number
-  /** Pin one engine; absent = auto (browser39 then searxng). */
+  /** Pin one engine; absent = auto (serper → browser39 → searxng). */
   engine?: DiscoveryEngineKind
 }
 
@@ -53,8 +53,14 @@ export interface DiscoveryPort {
 }
 
 export type DiscoveryErrorCode =
-  /** No engine available (SearXNG unreachable / absent, browser39 binary missing). Supported state. */
+  /** No engine available (Serper key absent, SearXNG unreachable, browser39 missing). Supported state. */
   | 'no_engine'
+  /** Serper network / timeout (maps to no_engine / fall-through at the tool layer). */
+  | 'serper_unreachable'
+  /** Serper 401/403 (maps to no_engine / fall-through; surface in notes). */
+  | 'serper_auth'
+  /** Serper 4xx/5xx / malformed reply (fall-through + notes; pinned → no_engine). */
+  | 'serper_failed'
   /** SearXNG endpoint configured but nothing answers (maps to no_engine at the tool layer). */
   | 'searxng_unreachable'
   /** browser39 binary not found (maps to no_engine at the tool layer). */

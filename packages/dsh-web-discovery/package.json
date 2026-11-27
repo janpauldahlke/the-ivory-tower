@@ -1,7 +1,7 @@
 {
   "name": "dsh-web-discovery",
   "version": "1.0.0",
-  "description": "Discovery companion for dsh-web-missions: local search engines (SearXNG HTTP JSON + browser39 search CLI) behind a DiscoveryPort — the mission core only sees URLs in / URLs out.",
+  "description": "Discovery companion for dsh-web-missions: Serper.dev + SearXNG + browser39 behind a DiscoveryPort — the mission core only sees URLs in / URLs out.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -39,6 +39,7 @@
     "cordis-plugin",
     "web-missions",
     "discovery",
+    "serper",
     "searxng",
     "browser39",
     "agent-tools"

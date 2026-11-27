@@ -35,6 +35,8 @@ export interface DiscoveryReceiptV1Ok {
   urls: DiscoveryReceiptUrlV1[]
   /** Present when hits were written to a mission discovery.json. */
   recorded?: string
+  /** Prior engine failures when auto fell through (P_08 — additive). */
+  notes?: string[]
 }
 
 export interface DiscoveryReceiptV1Err {
