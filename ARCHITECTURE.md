@@ -196,9 +196,9 @@ flowchart LR
 ## 4. Specification Notes per New Brick
 
 ### 4.1 `dsh-ivory-shell` & `dsh-compaction-studio`
-- **Shell composition (`dsh.bundle.patch`):** Stacks on `dsh-base` + `dsh-web-app`. Disables `ui-brand-official`, `terminal-controller`, `ui-sidebar-terminal`, `ui-sidebar-files`, `open-in-app`, `ui-open-in-app`, `ui-settings-shell`, `tool-bash`, `tool-fs`. Enables `session-query-sqlite` (`openAt: first-search`).
-- **UI Slots (`ctx.slots.inject`):** Occupies `sidebar.brand.*` and `conversation.hero.*` to render a calm **Studio Start Desk** (Course switcher, *New Mappe*, *Search/Import Fundus*, *Plan Unit*).
-- **Studio Compaction (`dsh-compaction-studio`):** Replaces `dsh-compaction-basic`'s hardcoded English coder prompt (`summarizer.ts`) while keeping its KV-cache-preserving trailing-user-message trick. Preserves conversation language (DE/EN) and summarizes under: `Editorial & Didactic Intent`, `Active Unit & Galley Mappen`, `Vetted Sources & Quote Hashes`, `Tone & Constraints`, `Next Step`.
+- **Shell composition (`dsh.bundle.patch`):** Stacks on `dsh-base` + `dsh-web-app`. Disables coder UI & host rows (`ui-brand-official`, `terminal-controller`, `ui-sidebar-terminal`, `ui-sidebar-files`, `open-in-app`, `ui-open-in-app`, `ui-settings-shell`, `workspace-changes`, `harness-dev-context`) AND all four built-in coder agent presets (`preset-standard`, `preset-ptc`, `preset-minimal`, `preset-cordis`). Inserts a sole default **`preset-studio`** (`persona` + `compaction` + workspace-scoped `tool-fs` (`read`, `readImage`, `write`, `edit`) + `tool-ask-user` + `present`; zero `bash`/`pwsh`/`glob`/`grep`) and enables `session-query-sqlite` (`openAt: first-search`).
+- **Paper-First Theme & UI Slots (`ctx.theme.overrideTokens` + `ctx.slots.inject`):** Applies the Paper/Desk/Ink palette (`#FAF7F2` / `#EFE9DF` / `#1C1917` / `#E3DCD0` / `#B3402A` / `#3D6B4F`), shadows `sidebar.workspaces` at `priority: -10` with a **Noun-First Shelf** (Course switcher, `[+ New]`, live `DOCUMENTS` via `ctx.galley`, companion shelf seam, and a **Turn-Busy Lock** while an LLM turn runs), renders a `720px` **Paper Start Desk** in `conversation.hero.frame`, mounts a staged-drafts review banner in `conversation.input.dock`, and renders a quiet 2-side status bar in `shell.bottom`.
+- **Studio Compaction (`dsh-compaction-studio`):** Intercepts `llm/stream` (`purpose === 'compaction'`, `{ global: true }`) on top of `dsh-compaction-basic` while preserving its KV-cache-warm prefix (`messages.slice(0, -1)`). Preserves conversation language (DE/EN) across 7 deterministic sections (`Editorial & Authoring Goal`, `Active Workbenches & Unit Spine`, `Vetted Sources, Quotes & Media`, `Craft, Didactic & House-Style Constraints`, `Open Reviews & Diagnostics`, `Pending Work`, `Next Step`).
 
 ### 4.2 `dsh-fundus` (Archive, Media Tagger, Provenance & Reverse Intake)
 - **Unified SQLite FTS5 store (`node:sqlite`):** Single fast local catalog indexing:
@@ -244,3 +244,11 @@ Do **not** fork `~/dev/deepseek-harness` during Bricks #1–#7. Open a thin, tra
 1. **Multi-User Auth & Tenant Isolation:** Serving multiple teachers/colleagues on a shared box with login + per-user vaults.
 2. **Hard Kernel-Level Egress Policy:** Enforcing a cryptographic/host-level `local-only` session flag inside `packages/llm` + `packages/compaction` before ever touching sensitive school admin data.
 3. **LLM Wire Knobs (`packages/llm`):** If upstream `GenerateOptions` blocks a wire field (`response_format` / `grammar` / provider routing pin) that cannot be configured at the `llm-pi-ai` adapter layer.
+
+---
+
+## 7. Planned Hygiene & Tech-Debt Backlog
+
+1. **Workspace Monorepo Consolidation (Post-Wave 2 Hygiene Iteration):**
+   - During Wave 1–2 rapid brick construction, cross-organ service faces (`ctx.galley`, `ctx.ivoryShell`, `ctx.fundus`, `ctx.almanac`, `ctx.regisseur`) use zero-import ambient duck-typed interfaces documented in each brick's `SPEC.md` and `studio-kit/` to avoid constant `npm publish` round-trips across standalone git repos.
+   - Once the core organ boundaries stabilize, consolidate the `dsh-*` bricks into a proper workspace monorepo with a shared compile-time `@ivory-tower/contracts` types package so cross-brick TypeScript drift becomes impossible by construction.
