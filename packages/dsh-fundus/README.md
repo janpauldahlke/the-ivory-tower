@@ -1,22 +1,30 @@
 # dsh-fundus
 
-> **Status:** `0.0.1` (M0 Dual-Face Skeleton — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness))
+> **Status:** `0.1.0` — Tier-1 Unified Local Studio Archive for **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** / [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
-Unified local studio archive for DeepSeek Harness: SQLite FTS5 + optional vector search, verbatim SourcePassage quote hashes, media tagger, and DOCX/MD intake.
+Indexes documents, `dsh-web-missions` receipts, and tagged media in `~/.ivory-tower/fundus/` (`node:sqlite` FTS5 + BM25), verifies primary-source quote provenance via `ctx.galley.registerPreflight('fundus-quotes')`, and exposes a calm read-only **Sources & Media** right-sidebar inspector.
 
-## Bounded Context (*Fachlichkeit*)
+## What ships in `0.1.0`
 
-Indexes documents, web-mission receipts, and uploaded media in ~/.ivory-tower/fundus/ (node:sqlite FTS5 baseline), verifies primary-source quote provenance via ctx.galley.registerPreflight, and lifts .docx/.md materials into normalized Galley blocks.
+- **Hermetic vault:** content-addressed `blobs/sha256/…`, deterministic `src-*` / `pas-*` ids, idempotent re-ingest
+- **Prime-11 tools:** `fundus_search`, `fundus_read` (read-only)
+- **Long-tail via `ctx.fundus`:** `fundus_ingest`, `fundus_import_mission`, `fundus_tag_media`, `fundus_delete`
+- **HTTP:** `/api/fundus/{health,search,item,blob,ingest}`
+- **UI:** `Fundus` tab (`kind: 'fundus'`) with Paper/Desk/Ink CSS variables
 
-- **English-first, domain-neutral core:** All tool schemas, error codes, and UI chrome stay domain-neutral and provider-agnostic (`llama.cpp` local *and* OpenRouter / cloud).
-- **Dual-face packaging:** Built with [`dsh-build-tools`](https://github.com/janpauldahlke/dsh-build-tools) (`lib/index.js` ESM host + `lib/client.js` CJS `__ModuleLoader__` client + `lib/core.mjs` hermetic core for `node --test`).
+Parked for `v0.2.0`: live VLM captioning, external vectors, `.docx`/`.pdf` reverse intake (schema columns ready).
 
 ## Development
 
 ```sh
-npm install
 npm run build   # node build.mjs && tsc --noEmit
 npm test        # node build.mjs && node --test "test/**/*.test.mjs"
+```
+
+Air-gapped composition check (isolated `DSH_HOME`, never touches `:3080`):
+
+```sh
+IVORY_FUNDUS_DIR="$PWD/.dsh/fundus-3090" ./agent/scripts/boot-3090.sh --dump-config
 ```
 
 ## License

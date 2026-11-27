@@ -32,6 +32,14 @@ declare module '@deepseek-ai/cordis' {
     ivoryShell?: import('./shared/types.ts').IvoryShellServiceLike
     fundus?: import('./shared/types.ts').FundusServiceLike
     config?: Record<string, unknown>
+    slots?: {
+      inject: (name: string, factory: () => () => void) => () => void
+      register: (sel: { name: string; key: string }, component: unknown) => () => void
+    }
+    sidebarRightTabs?: {
+      register: (def: Record<string, unknown>) => () => void
+    }
+    locale?: { lang?: string }
     [key: string]: unknown
   }
 }
