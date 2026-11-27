@@ -7,8 +7,10 @@ Discovery companion for **[`dsh-web-missions`](https://github.com/janpauldahlke/
 the model gets candidate URLs from search engines behind a DiscoveryPort —
 the mission core only sees **URLs in / URLs out**.
 
-Agent/dev handover: see **`agent/CONTEXT.md`**. Publish/curate this package on npm
-and pin the profile to a known-good version alongside missions.
+**Cordis cut:** sibling Loader plugin in the same profile as missions — not an
+npm dependency of missions. Seam = `discovery_search` on the tools face +
+one-way `discovery.json`. Publish/curate this package on npm and enable both
+bundles side by side.
 
 Three engines, all optional (D-M7.2 / P_08):
 
@@ -44,7 +46,7 @@ discovery_search { query, engine?, limit?, mission_id?, cwd? }
   URLs are **not ledger rows** (D-M7.4) — they become rows only when the
   core fetches them, through the allowlist gate.
 
-### Programmatic port (P_05)
+### Programmatic port (tests / non-Cordis)
 
 ```js
 import { createDiscoveryPort } from 'dsh-web-discovery/discovery'
@@ -52,9 +54,10 @@ const port = createDiscoveryPort(cwd)
 const hits = await port.search('query', { engine: 'auto' /* or pin */, limit: 5 })
 ```
 
-Missions depends on this package and may call the port directly; `discovery.json`
-stays the **record**, not the transport. The agent still invokes `discovery_search`
-as the first tool (no auto-search on `mission_start`).
+Export for hermetic tests and non-Cordis callers. Under Cordis, the live
+contract is the **sibling plugin** (`discovery_search` + `discovery.json`), not
+missions importing this package. The agent still invokes `discovery_search` as
+the first tool (no auto-search on `mission_start`).
 
 ## Config (per cwd, at tool-call time)
 

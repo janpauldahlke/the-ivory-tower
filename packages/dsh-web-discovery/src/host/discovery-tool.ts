@@ -234,8 +234,9 @@ export function enginesFromConfig(
 }
 
 /**
- * Build a DiscoveryPort for a project cwd (P_05 — missions calls this
- * directly; discovery.json remains the record, not the transport).
+ * Build a DiscoveryPort for a project cwd (hermetic tests / non-Cordis).
+ * Under Cordis the live contract is the sibling plugin + discovery.json bridge,
+ * not missions importing this factory.
  */
 export function createDiscoveryPort(cwd: string): DiscoveryPort {
   const config = readDiscoveryConfig(cwd)

@@ -5,6 +5,9 @@ ENV.md
 .env.*
 !.env.local.example
 
+# Agent / phase vault — local planning only; keep npm + git tree package-clean
+agent/
+
 # Build / deps
 node_modules/
 dist/
@@ -17,6 +20,9 @@ dist/
 # Long-horizon vault (generated; see dsh-local-long-horizon)
 STATUS.md
 
-
 #operator
 operator/
+
+# Per-cwd discovery knobs (may hold serperApiKey — never commit)
+.dsh/
+

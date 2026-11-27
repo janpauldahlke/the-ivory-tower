@@ -42,7 +42,8 @@ function aliasWebSearchEnabled(): boolean {
 }
 
 export function apply(ctx: Context): void {
-  // Idempotent: missions may already have registered discovery_search (P_05).
+  // Collision guard only — this leaf owns discovery_search (peer to missions;
+  // missions must not register it). Skip if another plugin already claimed the name.
   if (!toolAlreadyRegistered(ctx, 'discovery_search')) {
     try {
       const disposeTools = registerDiscoveryTools(ctx)
