@@ -1,0 +1,327 @@
+/**
+ * Pure Node HTTP route dispatcher for `/api/ivory-shell/*`.
+ * Enforces `application/json; charset=utf-8`, `cache-control: no-store`, 64 KiB body cap,
+ * and structured `{ ok: false, code, message }` error payloads.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import path from 'node:path'
+import {
+  API_ROUTES,
+  CourseStoreError,
+  PLUGIN,
+  VERSION,
+  buildDeskSnapshot,
+  type ApiErrorPayload,
+  type CompanionShelfItem,
+  type CourseCreatePayload,
+  type CourseRecord,
+  type CoursesListPayload,
+  type GalleyServiceLike,
+  type SelectPacketPayload,
+  type StarterTaskCard,
+  type StatusPayload,
+  type WorkspaceRegistryLike,
+  type CourseStore,
+} from '../core/index.ts'
+
+export const MAX_JSON_BODY_BYTES = 64 * 1024
+
+class RequestBodyError extends Error {
+  readonly statusCode: number
+  readonly code: string
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message)
+    this.statusCode = statusCode
+    this.code = code
+  }
+}
+
+export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  const body = JSON.stringify(payload)
+  res.writeHead(statusCode, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body, 'utf8'),
+  })
+  res.end(body)
+}
+
+export function sendApiError(
+  res: ServerResponse,
+  statusCode: number,
+  code: string,
+  message: string,
+): void {
+  const payload: ApiErrorPayload = { ok: false, code, message }
+  sendJson(res, statusCode, payload)
+}
+
+export async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let totalBytes = 0
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
+    totalBytes += buf.length
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new RequestBodyError(
+        413,
+        'PAYLOAD_TOO_LARGE',
+        `Request body exceeds ${MAX_JSON_BODY_BYTES} bytes`,
+      )
+    }
+    chunks.push(buf)
+  }
+
+  const raw = Buffer.concat(chunks).toString('utf8').trim()
+  if (raw.length === 0) {
+    throw new RequestBodyError(400, 'INVALID_JSON', 'Request body must not be empty')
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new RequestBodyError(400, 'INVALID_JSON', 'Malformed JSON body')
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RequestBodyError(400, 'INVALID_JSON', 'JSON body must be an object')
+  }
+
+  return parsed as Record<string, unknown>
+}
+
+export interface IvoryHttpDispatcherDeps {
+  readonly brandTitle: string
+  readonly courseStore: CourseStore
+  readonly getGalley: () => GalleyServiceLike | undefined
+  readonly getWorkspaceRegistry: () => WorkspaceRegistryLike | undefined
+  readonly getShelfItems: () => readonly CompanionShelfItem[]
+  readonly getStarterCards: () => readonly StarterTaskCard[]
+  readonly ensureCourseAndSync: (input: {
+    title: string
+    slug?: string
+  }) => Promise<{ course: CourseRecord; workspaceId?: string; created: boolean }>
+  readonly waitForReady?: () => Promise<void>
+}
+
+function findWorkspaceIdForPath(
+  registry: WorkspaceRegistryLike | undefined,
+  coursePath: string,
+): string | null {
+  if (!registry) return null
+  const normalized = path.resolve(coursePath)
+  for (const ws of registry.list()) {
+    if (path.resolve(ws.path) === normalized) {
+      return ws.id
+    }
+  }
+  return null
+}
+
+export interface IvoryRouteHandlers {
+  readonly handleStatus: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleCourses: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleDesk: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleSelectPacket: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly dispatchByUrl: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>
+}
+
+export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRouteHandlers {
+  const handleStatus = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'GET') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET is supported on /status')
+        return
+      }
+      await deps.waitForReady?.()
+      const payload: StatusPayload = {
+        ok: true,
+        plugin: PLUGIN,
+        version: VERSION,
+        brandTitle: deps.brandTitle,
+        coursesRoot: deps.courseStore.coursesRoot,
+        galleyMounted: Boolean(deps.getGalley()),
+      }
+      sendJson(res, 200, payload)
+    } catch (err) {
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected status failure',
+      )
+    }
+  }
+
+  const handleCourses = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      await deps.waitForReady?.()
+      if (req.method === 'GET') {
+        const registry = deps.getWorkspaceRegistry()
+        const courses = deps.courseStore.listCourses().map((course) => ({
+          ...course,
+          workspaceId: findWorkspaceIdForPath(registry, course.path),
+        }))
+        const payload: CoursesListPayload = {
+          ok: true,
+          coursesRoot: deps.courseStore.coursesRoot,
+          courses,
+        }
+        sendJson(res, 200, payload)
+        return
+      }
+
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req)
+        if (typeof body.title !== 'string') {
+          sendApiError(res, 400, 'INVALID_COURSE_TITLE', 'Field "title" (string) is required')
+          return
+        }
+        if (body.slug !== undefined && typeof body.slug !== 'string') {
+          sendApiError(res, 400, 'INVALID_COURSE_SLUG', 'Field "slug" must be a string when provided')
+          return
+        }
+
+        const result = await deps.ensureCourseAndSync({
+          title: body.title,
+          slug: body.slug,
+        })
+        const payload: CourseCreatePayload = {
+          ok: true,
+          created: result.created,
+          course: result.course,
+          workspaceId: result.workspaceId ?? null,
+        }
+        sendJson(res, result.created ? 201 : 200, payload)
+        return
+      }
+
+      sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET and POST are supported on /courses')
+    } catch (err) {
+      if (err instanceof RequestBodyError) {
+        sendApiError(res, err.statusCode, err.code, err.message)
+        return
+      }
+      if (err instanceof CourseStoreError) {
+        sendApiError(res, 400, err.code, err.message)
+        return
+      }
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected courses failure',
+      )
+    }
+  }
+
+  const handleDesk = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'GET') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET is supported on /desk')
+        return
+      }
+      await deps.waitForReady?.()
+      const parsedUrl = new URL(req.url ?? API_ROUTES.DESK, 'http://127.0.0.1')
+      const cwd = parsedUrl.searchParams.get('cwd')
+      const sessionId = parsedUrl.searchParams.get('sessionId')
+
+      const snapshot = buildDeskSnapshot({
+        courseStore: deps.courseStore,
+        cwd,
+        sessionId,
+        galley: deps.getGalley(),
+        registeredCards: deps.getStarterCards(),
+        shelfItems: deps.getShelfItems(),
+      })
+      sendJson(res, 200, snapshot)
+    } catch (err) {
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected desk snapshot failure',
+      )
+    }
+  }
+
+  const handleSelectPacket = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'POST') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only POST is supported on /select-packet')
+        return
+      }
+      const body = await readJsonBody(req)
+      if (typeof body.cwd !== 'string' || body.cwd.trim().length === 0) {
+        sendApiError(res, 400, 'INVALID_CWD', 'Field "cwd" (non-empty string) is required')
+        return
+      }
+      if (typeof body.packetId !== 'string' || body.packetId.trim().length === 0) {
+        sendApiError(res, 400, 'INVALID_PACKET_ID', 'Field "packetId" (non-empty string) is required')
+        return
+      }
+      if (body.sessionId !== undefined && typeof body.sessionId !== 'string') {
+        sendApiError(res, 400, 'INVALID_SESSION_ID', 'Field "sessionId" must be a string when provided')
+        return
+      }
+
+      const galley = deps.getGalley()
+      if (!galley || typeof galley.setSessionPacketId !== 'function') {
+        sendApiError(res, 503, 'GALLEY_UNAVAILABLE', 'dsh-galley host service is not mounted')
+        return
+      }
+
+      const cwd = body.cwd.trim()
+      const packetId = body.packetId.trim()
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+      if (sessionId.length > 0) {
+        galley.setSessionPacketId(cwd, sessionId, packetId)
+      }
+
+      const payload: SelectPacketPayload = { ok: true, packetId }
+      sendJson(res, 200, payload)
+    } catch (err) {
+      if (err instanceof RequestBodyError) {
+        sendApiError(res, err.statusCode, err.code, err.message)
+        return
+      }
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected select-packet failure',
+      )
+    }
+  }
+
+  const dispatchByUrl = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    switch (pathname) {
+      case API_ROUTES.STATUS:
+        await handleStatus(req, res)
+        return true
+      case API_ROUTES.COURSES:
+        await handleCourses(req, res)
+        return true
+      case API_ROUTES.DESK:
+        await handleDesk(req, res)
+        return true
+      case API_ROUTES.SELECT_PACKET:
+        await handleSelectPacket(req, res)
+        return true
+      default:
+        return false
+    }
+  }
+
+  return {
+    handleStatus,
+    handleCourses,
+    handleDesk,
+    handleSelectPacket,
+    dispatchByUrl,
+  }
+}
