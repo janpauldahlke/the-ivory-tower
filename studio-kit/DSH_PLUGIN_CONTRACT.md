@@ -146,13 +146,30 @@ ctx.effect(() => disposeStop, 'regisseur: turn-stopping gate')
 
 ---
 
-## 5. Standard `package.json` Metadata (`janpauldahlke` Sibling Bar)
+## 5. `llm/stream` Waterfall Contract (Auxiliary Request Interception)
 
-- `"type": "module"`, `"engines": { "node": ">=20" }`, `"license": "MIT"`, `"publishConfig": { "access": "public" }`
-- `"author": { "name": "Jan (HagbardCeline)", "email": "janpauldahlke@gmail.com" }`
-- `"scripts"`:
-  - `"build": "node build.mjs && tsc --noEmit"`
-  - `"prepare": "node build.mjs"` *(fail loud — never swallow build errors)*
-  - `"test": "node build.mjs && node --test \"test/**/*.test.mjs\""`
-  - `"prepublishOnly": "npm run build && npm test"`
-- `"files"`: `["lib", "cordis.patch.yml", "README.md", "LICENSE"]` *(never ship `agent/`, `src/`, `test/`, `.dsh/`)*
+`ctx.llm.stream(options)` dispatches through a Cordis waterfall `'llm/stream'`:
+```ts
+// Signature inside @deepseek-ai/dsh-llm:
+// 'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
+```
+**Two critical `dsh` runtime mechanics to respect:**
+1. **`options` is deep-frozen (`Object.isFrozen(options) === true`):** Never mutate `options` or its `messages` array in place — doing so throws a `TypeError`.
+2. **Terminal callback closes over the outer `options`:** Inside `LlmRuntime.streamWithRegistration(options)`, the terminal waterfall step is `() => this.adapterStream(options, prepared)` (zero arguments). Simply calling `next()` will **always** send the original `options`! To dispatch a rewritten auxiliary request (such as `options.purpose === 'compaction'`), construct a detached `rewrittenOptions` object, record `rewrittenOptions` in a `WeakSet<object>` recursion guard, and return `(this ?? ctx.llm).stream(rewrittenOptions)`. Also pass `{ global: true }` to `ctx.on('llm/stream', ..., { global: true })` so root-scope listeners observe calls originating inside isolated preset groups (`isolate: { compaction: true }`).
+
+---
+
+## 6. Bundle Display Metadata, Air-Gapped `:3090` & `:3080` Host Safety
+
+- **When coding inside `dsh` on `:3080`:** **NEVER** invoke the `plugin_manager` tool (`install_bundle`, `remove_bundle`, etc.) and **NEVER** run `dsh plugin` without an explicit isolated `DSH_HOME`. Calling `plugin_manager` mutates the live `:3080` `~/.dsh/profiles/web` coder environment! Always verify composition and `:3090` boot via `./agent/scripts/boot-3090.sh --dump-config` or `./agent/scripts/boot-3090.sh` (which sets `DSH_HOME="$PWD/.dsh/dsh-home-3090"`).
+- **Plugin Manager Display Metadata (`locale/*.json` + `icon.svg`):** Every installable bundle should ship `icon.svg` (valid SVG ≤ 256 KiB) and `locale/en.json` (+ `locale/de.json`) with `{ "meta": { "title": "...", "description": "..." } }` (English title in sentence case), exported in `package.json`:
+  - `"exports"`: include `"./locale/*.json": "./locale/*.json"` and `"./icon": "./icon.svg"`
+  - `"files"`: `["lib", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md", "LICENSE"]` *(never ship `agent/`, `src/`, `test/`, `SPEC.md`, `.dsh/`)*
+- **Standard `package.json` Metadata (`janpauldahlke` Sibling Bar):**
+  - `"type": "module"`, `"engines": { "node": ">=20" }`, `"license": "MIT"`, `"publishConfig": { "access": "public" }`
+  - `"author": { "name": "Jan (HagbardCeline)", "email": "janpauldahlke@gmail.com" }`
+  - `"scripts"`:
+    - `"build": "node build.mjs && tsc --noEmit"`
+    - `"prepare": "node build.mjs"` *(fail loud — never swallow build errors)*
+    - `"test": "node build.mjs && node --test \"test/**/*.test.mjs\""`
+    - `"prepublishOnly": "npm run build && npm test"`
