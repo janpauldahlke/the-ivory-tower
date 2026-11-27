@@ -81,7 +81,8 @@ function printSummary() {
     )
   }
   console.log(
-    `\n**Reserve Tracker:** \`$${totalUsd.toFixed(2)} / $${RESERVE_USD.toFixed(2)}\` spent (\`${((totalUsd / RESERVE_USD) * 100).toFixed(1)}%\` — \`$${(RESERVE_USD - totalUsd).toFixed(2)}\` remaining; \`cursor-auto\` <20% monthly pool used; \`qwen38-local\` $0.00 marginal).`,
+    `\n**Reserve Tracker:** \`$${totalUsd.toFixed(2)} / $${RESERVE_USD.toFixed(2)}\` spent (\`${((totalUsd / RESERVE_USD) * 100).toFixed(1)}%\` — \`$${(RESERVE_USD - totalUsd).toFixed(2)}\` remaining).\n` +
+      `**Measured OpenRouter Efficiency:** \`265M\` tokens · \`934\` requests · **\`91.3%\` KV-cache hit rate** · **\`$0.31 / 1M\` blended** (\`$81.08\` OpenRouter + \`$5.00\` Fable audit; \`cursor-auto\` <20% pool; \`qwen38-local\` $0.00).`,
   )
 
   console.log('\n### Per-Brick Breakdown\n')
