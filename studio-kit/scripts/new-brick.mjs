@@ -405,6 +405,7 @@ Use \`status_*\` tools to update Next (≤3), in-flight, done (with verify), and
 
 symlinkSync('../../the-ivory-tower/studio-kit/STUDIO-WORKFLOW.md', join(targetDir, 'agent', 'STUDIO-WORKFLOW.md'))
 symlinkSync('../../the-ivory-tower/studio-kit/DSH_PLUGIN_CONTRACT.md', join(targetDir, 'agent', 'DSH_PLUGIN_CONTRACT.md'))
+symlinkSync('../../the-ivory-tower/studio-kit/STUDIO_CONTRACTS.d.ts', join(targetDir, 'agent', 'STUDIO_CONTRACTS.d.ts'))
 symlinkSync('../../../the-ivory-tower/studio-kit/scripts/boot-3090.sh', join(targetDir, 'agent', 'scripts', 'boot-3090.sh'))
 
 console.log(`[new-brick] scaffolded ${targetDir}`)
