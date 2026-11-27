@@ -1,0 +1,1244 @@
+import { mkdirSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { basename, extname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type {
+  FundusQuoteVerification,
+  FundusSearchKind,
+  FundusSourceKind,
+  FundusVisionAdapter,
+  GalleyPacketLike,
+  GalleyPreflightWarningLike,
+  SourceProvenanceLike,
+  StudioTailToolDescriptor,
+  StudioTailToolExecContext,
+} from '../shared/types.ts'
+import { PLUGIN } from '../shared/types.ts'
+import { BlobStore, sha256Hex } from './blobs.ts'
+import { chunkTextIntoPassages } from './chunker.ts'
+import type { ResolvedFundusConfig } from './config.ts'
+import { sniffMedia } from './media.ts'
+import {
+  listMissionIds,
+  loadMissionPages,
+  resolveMissionsRoot,
+  shouldIngestPage,
+} from './missions.ts'
+import { canonicalizeQuote, computeQuoteSha256, galleyInlinesToText, verifyQuote } from './quotes.ts'
+import { isBrowseQuery, sanitizeFts5Query } from './search.ts'
+
+const ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function normalizeTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return []
+  const set = new Set<string>()
+  for (const t of tags) {
+    const s = String(t ?? '')
+      .trim()
+      .toLowerCase()
+    if (s) set.add(s)
+  }
+  return [...set].sort()
+}
+
+function mergeTags(a: string[], b: string[]): string[] {
+  return normalizeTags([...a, ...b])
+}
+
+function sourceIdFor(kind: FundusSourceKind, blobSha256: string, normalizedUrl?: string): string {
+  const key =
+    kind === 'web-mission' && normalizedUrl
+      ? `web-mission:${normalizedUrl}:${blobSha256}`
+      : `${kind}:${blobSha256}`
+  return `src-${sha256Hex(key).slice(0, 12)}`
+}
+
+function passageIdFor(sourceId: string, ordinal: number, quoteSha256: string): string {
+  return `pas-${sha256Hex(`${sourceId}:${ordinal}:${quoteSha256}`).slice(0, 12)}`
+}
+
+function extOf(filePath: string): string {
+  return extname(filePath).replace(/^\./, '').toLowerCase()
+}
+
+function kindFromExt(ext: string): FundusSourceKind | 'media-file' | null {
+  if (ext === 'md') return 'markdown'
+  if (ext === 'txt') return 'text'
+  if (ext === 'json') return 'json-pack'
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return 'media-file'
+  return null
+}
+
+export interface IngestMeta {
+  title?: string
+  citation?: string
+  author?: string
+  publishedDate?: string
+  language?: string
+  license?: string
+  originUrl?: string
+  originPath?: string
+  tags?: string[]
+  missionId?: string
+  artifactId?: string
+}
+
+export class FundusVault {
+  readonly db: DatabaseSync
+  readonly blobs: BlobStore
+  readonly vaultDir: string
+  readonly maxPassageChars: number
+  private visionAdapters = new Map<string, FundusVisionAdapter>()
+
+  constructor(config: ResolvedFundusConfig) {
+    this.vaultDir = config.vaultDir
+    this.maxPassageChars = config.maxPassageChars
+    mkdirSync(this.vaultDir, { recursive: true })
+    this.blobs = new BlobStore(this.vaultDir)
+    this.db = new DatabaseSync(join(this.vaultDir, 'fundus.sqlite'))
+    this.db.exec('PRAGMA journal_mode = WAL;')
+    this.db.exec('PRAGMA synchronous = NORMAL;')
+    this.db.exec('PRAGMA foreign_keys = ON;')
+    this.db.exec('PRAGMA busy_timeout = 3000;')
+    this.migrate()
+  }
+
+  close(): void {
+    this.db.close()
+  }
+
+  private migrate(): void {
+    this.db.exec(`
+CREATE TABLE IF NOT EXISTS sources (
+  source_id        TEXT PRIMARY KEY,
+  source_kind      TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  citation         TEXT NOT NULL DEFAULT '',
+  author           TEXT NOT NULL DEFAULT '',
+  published_date   TEXT NOT NULL DEFAULT '',
+  language         TEXT NOT NULL DEFAULT 'en',
+  license          TEXT NOT NULL DEFAULT '',
+  origin_url       TEXT NOT NULL DEFAULT '',
+  origin_path      TEXT NOT NULL DEFAULT '',
+  mission_id       TEXT NOT NULL DEFAULT '',
+  artifact_id      TEXT NOT NULL DEFAULT '',
+  tags_json        TEXT NOT NULL DEFAULT '[]',
+  blob_sha256      TEXT NOT NULL,
+  blob_rel_path    TEXT NOT NULL,
+  byte_length      INTEGER NOT NULL,
+  passage_count    INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS passages (
+  passage_id       TEXT PRIMARY KEY,
+  source_id        TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
+  ordinal          INTEGER NOT NULL,
+  section_heading  TEXT NOT NULL DEFAULT '',
+  locator          TEXT NOT NULL,
+  body             TEXT NOT NULL,
+  canonical_body   TEXT NOT NULL,
+  quote_sha256     TEXT NOT NULL,
+  char_count       INTEGER NOT NULL,
+  UNIQUE(source_id, ordinal)
+);
+
+CREATE INDEX IF NOT EXISTS idx_passages_source ON passages(source_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_passages_quote_hash ON passages(quote_sha256);
+
+CREATE TABLE IF NOT EXISTS media_meta (
+  source_id          TEXT PRIMARY KEY REFERENCES sources(source_id) ON DELETE CASCADE,
+  mime_type          TEXT NOT NULL,
+  width_px           INTEGER,
+  height_px          INTEGER,
+  caption            TEXT NOT NULL DEFAULT '',
+  attribution        TEXT NOT NULL DEFAULT '',
+  vision_status      TEXT NOT NULL DEFAULT 'none',
+  vision_description TEXT NOT NULL DEFAULT '',
+  ocr_text           TEXT NOT NULL DEFAULT '',
+  vision_model       TEXT NOT NULL DEFAULT ''
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
+  entry_id UNINDEXED,
+  entry_kind UNINDEXED,
+  source_id UNINDEXED,
+  title,
+  tags_text,
+  caption_or_heading,
+  body,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+`)
+  }
+
+  getStats(): { sources: number; passages: number; media: number; blobs: number } {
+    const sources = (
+      this.db.prepare('SELECT COUNT(*) AS c FROM sources').get() as { c: number }
+    ).c
+    const passages = (
+      this.db.prepare('SELECT COUNT(*) AS c FROM passages').get() as { c: number }
+    ).c
+    const media = (
+      this.db.prepare('SELECT COUNT(*) AS c FROM media_meta').get() as { c: number }
+    ).c
+    const blobs = (
+      this.db.prepare('SELECT COUNT(DISTINCT blob_sha256) AS c FROM sources').get() as {
+        c: number
+      }
+    ).c
+    return { sources, passages, media, blobs }
+  }
+
+  registerVisionAdapter(adapter: FundusVisionAdapter): () => void {
+    this.visionAdapters.set(adapter.id, adapter)
+    return () => {
+      this.visionAdapters.delete(adapter.id)
+    }
+  }
+
+  private lookupPassage(passageId: string): { canonical_body: string; quote_sha256: string } | null {
+    const row = this.db
+      .prepare('SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?')
+      .get(passageId) as { canonical_body: string; quote_sha256: string } | undefined
+    return row ?? null
+  }
+
+  private lookupSourceBodies(sourceId: string): string | null {
+    const src = this.db
+      .prepare('SELECT source_id FROM sources WHERE source_id = ?')
+      .get(sourceId)
+    if (!src) return null
+    const rows = this.db
+      .prepare(
+        'SELECT canonical_body FROM passages WHERE source_id = ? ORDER BY ordinal ASC',
+      )
+      .all(sourceId) as Array<{ canonical_body: string }>
+    return rows.map((r) => r.canonical_body).join(' ')
+  }
+
+  verifyQuote(input: {
+    text: string
+    provenance: SourceProvenanceLike
+  }): FundusQuoteVerification {
+    return verifyQuote(input, {
+      lookupPassage: (id) => this.lookupPassage(id),
+      lookupSourceBodies: (id) => this.lookupSourceBodies(id),
+    })
+  }
+
+  checkQuotes(packet: GalleyPacketLike, _cwd: string): GalleyPreflightWarningLike[] {
+    const warnings: GalleyPreflightWarningLike[] = []
+    for (const sheetId of packet.sheetOrder) {
+      const sheet = packet.sheets[sheetId]
+      if (!sheet) continue
+      for (const block of sheet.blocks) {
+        if (!block.provenance) continue
+        const text = galleyInlinesToText(block.body)
+        const res = this.verifyQuote({ text, provenance: block.provenance })
+        if (!res.ok) {
+          warnings.push({
+            code: res.code,
+            severity: 'error',
+            sheetId,
+            blockId: block.id,
+            message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`,
+          })
+        }
+      }
+    }
+    return warnings
+  }
+
+  private upsertSourcePassages(opts: {
+    sourceId: string
+    kind: FundusSourceKind
+    title: string
+    meta: IngestMeta
+    blob: { sha256: string; relPath: string; sizeBytes: number }
+    tags: string[]
+    passages: Array<{ sectionHeading: string; locator: string; body: string }>
+    media?: {
+      mimeType: string
+      widthPx: number | null
+      heightPx: number | null
+      caption: string
+      attribution: string
+    }
+  }): { created: boolean; passageCount: number } {
+    const ts = nowIso()
+    const existing = this.db
+      .prepare('SELECT * FROM sources WHERE source_id = ?')
+      .get(opts.sourceId) as Record<string, unknown> | undefined
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const prevTags = existing ? normalizeTags(JSON.parse(String(existing.tags_json || '[]'))) : []
+      const tags = mergeTags(prevTags, opts.tags)
+      const title =
+        opts.title ||
+        (existing ? String(existing.title) : '') ||
+        'Untitled'
+      const citation =
+        (opts.meta.citation?.trim() || (existing ? String(existing.citation) : '')) ?? ''
+      const author =
+        (opts.meta.author?.trim() || (existing ? String(existing.author) : '')) ?? ''
+      const publishedDate =
+        (opts.meta.publishedDate?.trim() ||
+          (existing ? String(existing.published_date) : '')) ??
+        ''
+      const language =
+        (opts.meta.language?.trim() || (existing ? String(existing.language) : 'en')) || 'en'
+      const license =
+        (opts.meta.license?.trim() || (existing ? String(existing.license) : '')) ?? ''
+      const originUrl =
+        (opts.meta.originUrl?.trim() || (existing ? String(existing.origin_url) : '')) ?? ''
+      const originPath =
+        (opts.meta.originPath?.trim() || (existing ? String(existing.origin_path) : '')) ?? ''
+      const missionId =
+        (opts.meta.missionId?.trim() || (existing ? String(existing.mission_id) : '')) ?? ''
+      const artifactId =
+        (opts.meta.artifactId?.trim() || (existing ? String(existing.artifact_id) : '')) ?? ''
+
+      this.db.prepare('DELETE FROM fundus_fts WHERE source_id = ?').run(opts.sourceId)
+      this.db.prepare('DELETE FROM passages WHERE source_id = ?').run(opts.sourceId)
+      this.db.prepare('DELETE FROM media_meta WHERE source_id = ?').run(opts.sourceId)
+
+      if (existing) {
+        this.db
+          .prepare(
+            `UPDATE sources SET source_kind=?, title=?, citation=?, author=?, published_date=?,
+             language=?, license=?, origin_url=?, origin_path=?, mission_id=?, artifact_id=?,
+             tags_json=?, blob_sha256=?, blob_rel_path=?, byte_length=?, passage_count=?, updated_at=?
+             WHERE source_id=?`,
+          )
+          .run(
+            opts.kind,
+            title,
+            citation,
+            author,
+            publishedDate,
+            language,
+            license,
+            originUrl,
+            originPath,
+            missionId,
+            artifactId,
+            JSON.stringify(tags),
+            opts.blob.sha256,
+            opts.blob.relPath,
+            opts.blob.sizeBytes,
+            opts.passages.length,
+            ts,
+            opts.sourceId,
+          )
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO sources (
+              source_id, source_kind, title, citation, author, published_date, language, license,
+              origin_url, origin_path, mission_id, artifact_id, tags_json, blob_sha256, blob_rel_path,
+              byte_length, passage_count, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            opts.sourceId,
+            opts.kind,
+            title,
+            citation,
+            author,
+            publishedDate,
+            language,
+            license,
+            originUrl,
+            originPath,
+            missionId,
+            artifactId,
+            JSON.stringify(tags),
+            opts.blob.sha256,
+            opts.blob.relPath,
+            opts.blob.sizeBytes,
+            opts.passages.length,
+            ts,
+            ts,
+          )
+      }
+
+      const tagsText = [...tags, license, author, publishedDate].filter(Boolean).join(' ')
+      const insertPas = this.db.prepare(
+        `INSERT INTO passages (
+          passage_id, source_id, ordinal, section_heading, locator, body, canonical_body, quote_sha256, char_count
+        ) VALUES (?,?,?,?,?,?,?,?,?)`,
+      )
+      const insertFts = this.db.prepare(
+        `INSERT INTO fundus_fts (
+          entry_id, entry_kind, source_id, title, tags_text, caption_or_heading, body
+        ) VALUES (?,?,?,?,?,?,?)`,
+      )
+
+      opts.passages.forEach((p, ordinal) => {
+        const canonical = canonicalizeQuote(p.body)
+        const qsha = computeQuoteSha256(p.body)
+        const pid = passageIdFor(opts.sourceId, ordinal, qsha)
+        insertPas.run(
+          pid,
+          opts.sourceId,
+          ordinal,
+          p.sectionHeading,
+          p.locator,
+          p.body,
+          canonical,
+          qsha,
+          p.body.length,
+        )
+        insertFts.run(pid, 'passage', opts.sourceId, title, tagsText, p.sectionHeading, p.body)
+      })
+
+      if (opts.media) {
+        this.db
+          .prepare(
+            `INSERT INTO media_meta (
+              source_id, mime_type, width_px, height_px, caption, attribution,
+              vision_status, vision_description, ocr_text, vision_model
+            ) VALUES (?,?,?,?,?,?, 'none', '', '', '')`,
+          )
+          .run(
+            opts.sourceId,
+            opts.media.mimeType,
+            opts.media.widthPx,
+            opts.media.heightPx,
+            opts.media.caption,
+            opts.media.attribution,
+          )
+        insertFts.run(
+          opts.sourceId,
+          'media',
+          opts.sourceId,
+          title,
+          tagsText,
+          `${opts.media.caption} ${opts.media.attribution}`.trim(),
+          '',
+        )
+      } else if (opts.passages.length === 0) {
+        insertFts.run(opts.sourceId, 'passage', opts.sourceId, title, tagsText, '', '')
+      }
+
+      this.db.exec('COMMIT')
+      return { created: !existing, passageCount: opts.passages.length }
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        /* ignore */
+      }
+      throw err
+    }
+  }
+
+  ingestText(
+    content: string,
+    meta: IngestMeta & { title: string },
+    kind: FundusSourceKind = 'text',
+  ): Record<string, unknown> {
+    const bytes = Buffer.from(content, 'utf8')
+    const ext = kind === 'markdown' ? 'md' : kind === 'json-pack' ? 'json' : 'txt'
+    const blob = this.blobs.putBlob(bytes, ext)
+    const sourceId = sourceIdFor(kind, blob.sha256, meta.originUrl)
+    const chunks = chunkTextIntoPassages(content, {
+      maxPassageChars: this.maxPassageChars,
+      locatorPrefix: meta.artifactId || undefined,
+    })
+    const result = this.upsertSourcePassages({
+      sourceId,
+      kind,
+      title: meta.title,
+      meta,
+      blob,
+      tags: normalizeTags(meta.tags),
+      passages: chunks.map((c) => ({
+        sectionHeading: c.sectionHeading,
+        locator: c.locator,
+        body: c.body,
+      })),
+    })
+    return {
+      ok: true,
+      sourceId,
+      passageCount: result.passageCount,
+      deduplicated: blob.deduplicated,
+      sha256: blob.sha256,
+    }
+  }
+
+  ingestJsonPack(raw: string, meta: IngestMeta = {}): Record<string, unknown> {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return { ok: false, code: 'INVALID_JSON', message: 'Source pack is not valid JSON' }
+    }
+    let items: Array<Record<string, unknown>> = []
+    if (Array.isArray(parsed)) items = parsed as Array<Record<string, unknown>>
+    else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { sources?: unknown }).sources)) {
+      items = (parsed as { sources: Array<Record<string, unknown>> }).sources
+    } else {
+      return {
+        ok: false,
+        code: 'INVALID_SOURCE_PACK',
+        message: 'Expected { sources: [...] } or a top-level array',
+      }
+    }
+
+    const sourceIds: string[] = []
+    let totalPassages = 0
+    let deduplicatedBlobs = 0
+    for (const item of items) {
+      const content = String(item.content ?? '')
+      if (!content.trim()) continue
+      const title = String(item.title ?? meta.title ?? 'Untitled')
+      const res = this.ingestText(
+        content,
+        {
+          title,
+          citation: String(item.citation ?? meta.citation ?? ''),
+          author: String(item.author ?? meta.author ?? ''),
+          publishedDate: String(item.publishedDate ?? meta.publishedDate ?? ''),
+          language: String(item.language ?? meta.language ?? 'en'),
+          license: String(item.license ?? meta.license ?? ''),
+          originUrl: String(item.originUrl ?? meta.originUrl ?? ''),
+          tags: normalizeTags([...(meta.tags ?? []), ...((item.tags as string[]) ?? [])]),
+        },
+        'json-pack',
+      )
+      if (res.ok) {
+        sourceIds.push(String(res.sourceId))
+        totalPassages += Number(res.passageCount ?? 0)
+        if (res.deduplicated) deduplicatedBlobs += 1
+      }
+    }
+    return {
+      ok: true,
+      ingestedSources: sourceIds.length,
+      totalPassages,
+      deduplicatedBlobs,
+      sourceIds,
+    }
+  }
+
+  ingestFile(filePath: string, meta: IngestMeta = {}): Record<string, unknown> {
+    const abs = resolve(filePath)
+    if (!existsSync(abs)) {
+      return { ok: false, code: 'FILE_NOT_FOUND', message: `File not found: ${filePath}` }
+    }
+    const st = statSync(abs)
+    if (st.isDirectory()) {
+      return this.ingestDirectory(abs, meta)
+    }
+    const ext = extOf(abs)
+    const kind = kindFromExt(ext)
+    if (!kind) {
+      return {
+        ok: false,
+        code: 'UNSUPPORTED_FILE',
+        message: `Unsupported extension .${ext}`,
+      }
+    }
+    if (kind === 'media-file') {
+      return this.tagMedia({
+        filePath: abs,
+        title: meta.title || basename(abs),
+        caption: meta.citation || meta.title || basename(abs),
+        tags: meta.tags,
+        license: meta.license,
+        originUrl: meta.originUrl,
+        language: meta.language,
+      })
+    }
+    const raw = readFileSync(abs, 'utf8')
+    if (kind === 'json-pack') {
+      return this.ingestJsonPack(raw, { ...meta, originPath: abs })
+    }
+    return this.ingestText(
+      raw,
+      {
+        ...meta,
+        title: meta.title || basename(abs, extname(abs)),
+        originPath: abs,
+      },
+      kind,
+    )
+  }
+
+  ingestDirectory(dirPath: string, meta: IngestMeta = {}): Record<string, unknown> {
+    const sourceIds: string[] = []
+    let totalPassages = 0
+    let deduplicatedBlobs = 0
+    let ingestedSources = 0
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        const st = statSync(p)
+        if (st.isDirectory()) {
+          walk(p)
+          continue
+        }
+        const kind = kindFromExt(extOf(p))
+        if (!kind) continue
+        const res = this.ingestFile(p, meta)
+        if (res.ok) {
+          if (Array.isArray(res.sourceIds)) {
+            sourceIds.push(...(res.sourceIds as string[]))
+            ingestedSources += Number(res.ingestedSources ?? res.sourceIds.length)
+            totalPassages += Number(res.totalPassages ?? 0)
+            deduplicatedBlobs += Number(res.deduplicatedBlobs ?? 0)
+          } else if (res.sourceId) {
+            sourceIds.push(String(res.sourceId))
+            ingestedSources += 1
+            totalPassages += Number(res.passageCount ?? 0)
+            if (res.deduplicated) deduplicatedBlobs += 1
+          }
+        }
+      }
+    }
+    walk(dirPath)
+    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, sourceIds }
+  }
+
+  importMission(args: {
+    missionId?: string
+    missionsDir?: string
+    tags?: string[]
+    license?: string
+    includeThin?: boolean
+    cwd?: string
+    importAll?: boolean
+  }): Record<string, unknown> {
+    const root = resolveMissionsRoot(args.cwd, args.missionsDir)
+    const ids = listMissionIds(root, args.missionId, args.importAll ?? !args.missionId)
+    const sourceIds: string[] = []
+    let importedSources = 0
+    let importedPassages = 0
+    let skippedNonFull = 0
+    const importedMissions = new Set<string>()
+
+    for (const mid of ids) {
+      const pages = loadMissionPages(root, mid)
+      for (const art of pages) {
+        const gate = shouldIngestPage(art.page, Boolean(args.includeThin))
+        if (!gate.ingest) {
+          skippedNonFull += 1
+          continue
+        }
+        const content = art.page.content
+        const bytes = Buffer.from(content, 'utf8')
+        const blob = this.blobs.putBlob(bytes, 'md')
+        const normalizedUrl = art.page.normalized_url || art.page.finalUrl || art.page.url
+        const sourceId = sourceIdFor('web-mission', blob.sha256, normalizedUrl)
+        const chunks = chunkTextIntoPassages(content, {
+          maxPassageChars: this.maxPassageChars,
+          locatorPrefix: art.page.artifact_id,
+        })
+        const result = this.upsertSourcePassages({
+          sourceId,
+          kind: 'web-mission',
+          title: art.page.title || art.page.artifact_id,
+          meta: {
+            originUrl: art.page.finalUrl || art.page.url,
+            missionId: art.missionId,
+            artifactId: art.page.artifact_id,
+            license: args.license,
+            tags: args.tags,
+            publishedDate: art.page.fetchedAt?.slice(0, 10),
+            citation: art.page.finalUrl || art.page.url,
+          },
+          blob,
+          tags: normalizeTags(args.tags),
+          passages: chunks.map((c) => ({
+            sectionHeading: c.sectionHeading,
+            locator: c.locator,
+            body: c.body,
+          })),
+        })
+        sourceIds.push(sourceId)
+        importedSources += 1
+        importedPassages += result.passageCount
+        importedMissions.add(art.missionId)
+      }
+    }
+
+    return {
+      ok: true,
+      importedMissions: importedMissions.size,
+      importedSources,
+      importedPassages,
+      skippedNonFull,
+      sourceIds,
+    }
+  }
+
+  tagMedia(args: {
+    filePath?: string
+    sourceId?: string
+    title: string
+    caption: string
+    tags?: string[]
+    license?: string
+    attribution?: string
+    originUrl?: string
+    language?: string
+  }): Record<string, unknown> {
+    if (args.sourceId) {
+      const existing = this.db
+        .prepare('SELECT * FROM sources WHERE source_id = ?')
+        .get(args.sourceId) as Record<string, unknown> | undefined
+      if (!existing) {
+        return { ok: false, code: 'NOT_FOUND', message: `Unknown source ${args.sourceId}` }
+      }
+      const media = this.db
+        .prepare('SELECT * FROM media_meta WHERE source_id = ?')
+        .get(args.sourceId) as Record<string, unknown> | undefined
+      if (!media) {
+        return { ok: false, code: 'NOT_MEDIA', message: `Source ${args.sourceId} is not media` }
+      }
+      const blobRel = String(existing.blob_rel_path)
+      const bytes = this.blobs.readBlob(blobRel)
+      if (!bytes) {
+        return { ok: false, code: 'BLOB_MISSING', message: 'Blob missing on disk' }
+      }
+      const sniff = sniffMedia(bytes)
+      if (!sniff.ok) return sniff as unknown as Record<string, unknown>
+      const result = this.upsertSourcePassages({
+        sourceId: args.sourceId,
+        kind: 'media',
+        title: args.title,
+        meta: {
+          license: args.license,
+          originUrl: args.originUrl,
+          language: args.language,
+          tags: args.tags,
+        },
+        blob: {
+          sha256: String(existing.blob_sha256),
+          relPath: blobRel,
+          sizeBytes: Number(existing.byte_length),
+        },
+        tags: normalizeTags(args.tags),
+        passages: [],
+        media: {
+          mimeType: sniff.mimeType,
+          widthPx: sniff.widthPx,
+          heightPx: sniff.heightPx,
+          caption: args.caption,
+          attribution: args.attribution ?? '',
+        },
+      })
+      return {
+        ok: true,
+        sourceId: args.sourceId,
+        sha256: String(existing.blob_sha256),
+        mimeType: sniff.mimeType,
+        widthPx: sniff.widthPx,
+        heightPx: sniff.heightPx,
+        deduplicated: true,
+        updated: true,
+        passageCount: result.passageCount,
+      }
+    }
+
+    if (!args.filePath) {
+      return {
+        ok: false,
+        code: 'MISSING_FILE',
+        message: 'filePath is required unless updating sourceId',
+      }
+    }
+    const abs = resolve(args.filePath)
+    if (!existsSync(abs)) {
+      return { ok: false, code: 'FILE_NOT_FOUND', message: `File not found: ${args.filePath}` }
+    }
+    const bytes = readFileSync(abs)
+    const sniff = sniffMedia(bytes)
+    if (!sniff.ok) return sniff as unknown as Record<string, unknown>
+    const blob = this.blobs.putBlob(bytes, sniff.ext)
+    const sourceId = sourceIdFor('media', blob.sha256)
+    this.upsertSourcePassages({
+      sourceId,
+      kind: 'media',
+      title: args.title,
+      meta: {
+        license: args.license,
+        originUrl: args.originUrl,
+        originPath: abs,
+        language: args.language,
+        tags: args.tags,
+      },
+      blob,
+      tags: normalizeTags(args.tags),
+      passages: [],
+      media: {
+        mimeType: sniff.mimeType,
+        widthPx: sniff.widthPx,
+        heightPx: sniff.heightPx,
+        caption: args.caption,
+        attribution: args.attribution ?? '',
+      },
+    })
+    return {
+      ok: true,
+      sourceId,
+      sha256: blob.sha256,
+      mimeType: sniff.mimeType,
+      widthPx: sniff.widthPx,
+      heightPx: sniff.heightPx,
+      deduplicated: blob.deduplicated,
+    }
+  }
+
+  deleteSource(sourceId: string): Record<string, unknown> {
+    const row = this.db
+      .prepare('SELECT blob_sha256, blob_rel_path FROM sources WHERE source_id = ?')
+      .get(sourceId) as { blob_sha256: string; blob_rel_path: string } | undefined
+    if (!row) {
+      return { ok: false, code: 'NOT_FOUND', message: `Unknown source ${sourceId}` }
+    }
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db.prepare('DELETE FROM fundus_fts WHERE source_id = ?').run(sourceId)
+      this.db.prepare('DELETE FROM sources WHERE source_id = ?').run(sourceId)
+      const remaining = (
+        this.db
+          .prepare('SELECT COUNT(*) AS c FROM sources WHERE blob_sha256 = ?')
+          .get(row.blob_sha256) as { c: number }
+      ).c
+      this.db.exec('COMMIT')
+      if (remaining === 0) {
+        this.blobs.deleteBlob(row.blob_rel_path)
+      }
+      return { ok: true, sourceId, blobDeleted: remaining === 0 }
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        /* ignore */
+      }
+      throw err
+    }
+  }
+
+  search(input: {
+    query: string
+    kind?: FundusSearchKind
+    tag?: string
+    language?: string
+    limit?: number
+  }): Record<string, unknown> {
+    const limit = Math.min(25, Math.max(1, Number(input.limit ?? 8) || 8))
+    const kind = input.kind ?? 'all'
+    const tag = input.tag?.trim().toLowerCase()
+    const language = input.language?.trim()
+
+    const filters: string[] = []
+    const params: Array<string | number | null> = []
+
+    if (kind === 'passage' || kind === 'source') {
+      filters.push(`f.entry_kind = 'passage'`)
+    } else if (kind === 'media') {
+      filters.push(`f.entry_kind = 'media'`)
+    }
+
+    if (tag) {
+      filters.push(`EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) = ?)`)
+      params.push(tag)
+    }
+    if (language) {
+      filters.push(`s.language = ?`)
+      params.push(language)
+    }
+
+    const filterSql = filters.length ? `AND ${filters.join(' AND ')}` : ''
+
+    type HitRow = {
+      entry_id: string
+      entry_kind: string
+      source_id: string
+      title: string
+      citation: string
+      license: string
+      tags_json: string
+      locator?: string
+      quote_sha256?: string
+      snippet?: string
+      mime_type?: string
+      width_px?: number | null
+      height_px?: number | null
+      caption?: string
+      rank?: number
+    }
+
+    const mapHits = (rows: HitRow[]) => {
+      const hits: Record<string, unknown>[] = []
+      for (const r of rows) {
+        const tags = normalizeTags(JSON.parse(r.tags_json || '[]'))
+        if (r.entry_kind === 'media') {
+          hits.push({
+            kind: 'media',
+            id: r.source_id,
+            sourceId: r.source_id,
+            title: r.title,
+            mimeType: r.mime_type ?? 'application/octet-stream',
+            widthPx: r.width_px ?? null,
+            heightPx: r.height_px ?? null,
+            caption: r.caption ?? '',
+            license: r.license,
+            tags,
+          })
+        } else {
+          hits.push({
+            kind: 'passage',
+            id: r.entry_id,
+            sourceId: r.source_id,
+            title: r.title,
+            citation: r.citation,
+            locator: r.locator ?? '',
+            quoteSha256: r.quote_sha256 ?? '',
+            license: r.license,
+            tags,
+            snippet: (r.snippet ?? '').slice(0, 240),
+          })
+        }
+      }
+      return hits
+    }
+
+    if (isBrowseQuery(input.query)) {
+      const sql = `
+        SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
+               p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
+               m.mime_type, m.width_px, m.height_px, m.caption, s.updated_at
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        LEFT JOIN passages p ON p.passage_id = f.entry_id
+        LEFT JOIN media_meta m ON m.source_id = f.source_id
+        WHERE 1=1 ${filterSql}
+        ORDER BY s.updated_at DESC, f.entry_id ASC
+        LIMIT ?
+      `
+      const rows = this.db.prepare(sql).all(...params, limit) as HitRow[]
+      return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+    }
+
+    const { andExpr, orExpr, tokens } = sanitizeFts5Query(input.query)
+    if (!tokens.length) {
+      return { ok: true, query: input.query, totalMatches: 0, hits: [] }
+    }
+
+    const runMatch = (expr: string) => {
+      const sql = `
+        SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
+               p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
+               m.mime_type, m.width_px, m.height_px, m.caption,
+               bm25(fundus_fts, 0, 0, 0, 5.0, 4.0, 3.0, 1.0) AS rank
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        LEFT JOIN passages p ON p.passage_id = f.entry_id
+        LEFT JOIN media_meta m ON m.source_id = f.source_id
+        WHERE fundus_fts MATCH ? ${filterSql}
+        ORDER BY rank ASC, f.entry_id ASC
+        LIMIT ?
+      `
+      return this.db.prepare(sql).all(expr, ...params, limit) as HitRow[]
+    }
+
+    let rows = runMatch(andExpr)
+    if (rows.length === 0 && tokens.length > 1) {
+      rows = runMatch(orExpr)
+    }
+    return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+  }
+
+  read(input: { id: string; includePassages?: boolean }): Record<string, unknown> {
+    const id = String(input.id ?? '').trim()
+    if (!ID_RE.test(id)) {
+      return { ok: false, code: 'INVALID_ID', message: `Invalid id ${id}` }
+    }
+
+    if (id.startsWith('pas-')) {
+      const row = this.db
+        .prepare(
+          `SELECT p.*, s.title, s.author, s.published_date, s.language, s.license, s.origin_url, s.citation
+           FROM passages p JOIN sources s ON s.source_id = p.source_id
+           WHERE p.passage_id = ?`,
+        )
+        .get(id) as Record<string, unknown> | undefined
+      if (!row) return { ok: false, code: 'NOT_FOUND', message: `Passage ${id} not found` }
+      return {
+        ok: true,
+        kind: 'passage',
+        id,
+        sourceId: row.source_id,
+        title: row.title,
+        author: row.author,
+        publishedDate: row.published_date,
+        language: row.language,
+        license: row.license,
+        originUrl: row.origin_url,
+        locator: row.locator,
+        text: row.body,
+        quoteSha256: row.quote_sha256,
+        provenance: {
+          sourceId: id,
+          quoteSha256: row.quote_sha256,
+          citation: row.citation,
+          locator: row.locator,
+        },
+      }
+    }
+
+    const src = this.db
+      .prepare('SELECT * FROM sources WHERE source_id = ?')
+      .get(id) as Record<string, unknown> | undefined
+    if (!src) return { ok: false, code: 'NOT_FOUND', message: `Source ${id} not found` }
+    const media = this.db
+      .prepare('SELECT * FROM media_meta WHERE source_id = ?')
+      .get(id) as Record<string, unknown> | undefined
+    const blobPath = this.blobs.absolutePath(String(src.blob_rel_path))
+    const base: Record<string, unknown> = {
+      ok: true,
+      kind: media ? 'media' : 'source',
+      id,
+      sourceId: id,
+      sourceKind: src.source_kind,
+      title: src.title,
+      author: src.author,
+      publishedDate: src.published_date,
+      language: src.language,
+      license: src.license,
+      originUrl: src.origin_url,
+      citation: src.citation,
+      tags: normalizeTags(JSON.parse(String(src.tags_json || '[]'))),
+      blobPath,
+      passageCount: src.passage_count,
+      sha256: src.blob_sha256,
+    }
+    if (media) {
+      Object.assign(base, {
+        mimeType: media.mime_type,
+        widthPx: media.width_px,
+        heightPx: media.height_px,
+        caption: media.caption,
+        attribution: media.attribution,
+        visionStatus: media.vision_status,
+        visionDescription: media.vision_description,
+        ocrText: media.ocr_text,
+      })
+    }
+    if (input.includePassages) {
+      const passages = this.db
+        .prepare(
+          `SELECT passage_id, ordinal, section_heading, locator, body, quote_sha256
+           FROM passages WHERE source_id = ? ORDER BY ordinal ASC LIMIT 50`,
+        )
+        .all(id) as Array<Record<string, unknown>>
+      base.passages = passages.map((p) => ({
+        id: p.passage_id,
+        ordinal: p.ordinal,
+        sectionHeading: p.section_heading,
+        locator: p.locator,
+        text: p.body,
+        quoteSha256: p.quote_sha256,
+      }))
+    }
+    return base
+  }
+
+  listTailTools(): readonly StudioTailToolDescriptor[] {
+    const self = this
+    return [
+      {
+        name: 'fundus_ingest',
+        owner: PLUGIN,
+        category: 'archive-intake',
+        description: 'Ingest a local file, directory, JSON source pack, or inline text into Fundus.',
+        searchTerms: ['ingest', 'import', 'archive', 'markdown', 'source pack'],
+        parametersSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: [],
+          properties: {
+            filePath: { type: 'string', description: 'Local .md/.txt/.json/media path or directory' },
+            content: { type: 'string', description: 'Inline text content' },
+            title: { type: 'string', description: 'Title for inline content' },
+            citation: { type: 'string', description: 'Bibliographic citation' },
+            author: { type: 'string', description: 'Author' },
+            publishedDate: { type: 'string', description: 'Published date' },
+            language: { type: 'string', description: 'ISO language code' },
+            license: { type: 'string', description: 'License label' },
+            originUrl: { type: 'string', description: 'Origin URL' },
+            tags: {
+              type: 'array',
+              description: 'Tags',
+              items: { type: 'string' },
+            },
+          },
+        },
+        execute(args, exec) {
+          return self.executeTailTool('fundus_ingest', args, exec)
+        },
+      },
+      {
+        name: 'fundus_import_mission',
+        owner: PLUGIN,
+        category: 'archive-intake',
+        description: 'Import quality=full dsh-web-missions page artifacts into Fundus.',
+        searchTerms: ['web-missions', 'mission', 'research', 'import'],
+        parametersSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: [],
+          properties: {
+            missionId: { type: 'string', description: 'Mission id m-<8hex>' },
+            missionsDir: { type: 'string', description: 'Custom missions root' },
+            tags: { type: 'array', description: 'Tags', items: { type: 'string' } },
+            license: { type: 'string', description: 'License' },
+            includeThin: { type: 'boolean', description: 'Also import thin/blocked pages' },
+            importAll: { type: 'boolean', description: 'Import all missions when no missionId' },
+          },
+        },
+        execute(args, exec) {
+          return self.executeTailTool('fundus_import_mission', args, exec)
+        },
+      },
+      {
+        name: 'fundus_tag_media',
+        owner: PLUGIN,
+        category: 'archive-intake',
+        description: 'Ingest or retag media (PNG/JPEG/GIF/WebP/SVG) in the Fundus archive.',
+        searchTerms: ['media', 'image', 'caption', 'tag'],
+        parametersSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['title', 'caption'],
+          properties: {
+            filePath: { type: 'string', description: 'Media file path' },
+            sourceId: { type: 'string', description: 'Existing media source id' },
+            title: { type: 'string', description: 'Title' },
+            caption: { type: 'string', description: 'Caption' },
+            tags: { type: 'array', description: 'Tags', items: { type: 'string' } },
+            license: { type: 'string', description: 'License' },
+            attribution: { type: 'string', description: 'Attribution' },
+            originUrl: { type: 'string', description: 'Origin URL' },
+            language: { type: 'string', description: 'Language' },
+          },
+        },
+        execute(args, exec) {
+          return self.executeTailTool('fundus_tag_media', args, exec)
+        },
+      },
+      {
+        name: 'fundus_delete',
+        owner: PLUGIN,
+        category: 'archive-admin',
+        description: 'Delete a source and GC its blob when unreferenced.',
+        searchTerms: ['delete', 'remove', 'gc'],
+        parametersSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['sourceId'],
+          properties: {
+            sourceId: { type: 'string', description: 'src-<12hex>' },
+          },
+        },
+        execute(args, exec) {
+          return self.executeTailTool('fundus_delete', args, exec)
+        },
+      },
+    ]
+  }
+
+  async executeTailTool(
+    name: string,
+    args: Record<string, unknown>,
+    exec?: StudioTailToolExecContext,
+  ): Promise<Record<string, unknown>> {
+    switch (name) {
+      case 'fundus_ingest': {
+        if (typeof args.filePath === 'string' && args.filePath) {
+          return this.ingestFile(args.filePath, {
+            title: typeof args.title === 'string' ? args.title : undefined,
+            citation: typeof args.citation === 'string' ? args.citation : undefined,
+            author: typeof args.author === 'string' ? args.author : undefined,
+            publishedDate: typeof args.publishedDate === 'string' ? args.publishedDate : undefined,
+            language: typeof args.language === 'string' ? args.language : undefined,
+            license: typeof args.license === 'string' ? args.license : undefined,
+            originUrl: typeof args.originUrl === 'string' ? args.originUrl : undefined,
+            tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          })
+        }
+        if (typeof args.content === 'string') {
+          const title = typeof args.title === 'string' && args.title ? args.title : 'Untitled'
+          return this.ingestText(args.content, {
+            title,
+            citation: typeof args.citation === 'string' ? args.citation : undefined,
+            author: typeof args.author === 'string' ? args.author : undefined,
+            publishedDate: typeof args.publishedDate === 'string' ? args.publishedDate : undefined,
+            language: typeof args.language === 'string' ? args.language : undefined,
+            license: typeof args.license === 'string' ? args.license : undefined,
+            originUrl: typeof args.originUrl === 'string' ? args.originUrl : undefined,
+            tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          }, 'text')
+        }
+        return {
+          ok: false,
+          code: 'MISSING_INPUT',
+          message: 'Provide filePath or content (+ title)',
+        }
+      }
+      case 'fundus_import_mission':
+        return this.importMission({
+          missionId: typeof args.missionId === 'string' ? args.missionId : undefined,
+          missionsDir: typeof args.missionsDir === 'string' ? args.missionsDir : undefined,
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          license: typeof args.license === 'string' ? args.license : undefined,
+          includeThin: Boolean(args.includeThin),
+          importAll: args.importAll === undefined ? undefined : Boolean(args.importAll),
+          cwd: exec?.cwd,
+        })
+      case 'fundus_tag_media': {
+        if (typeof args.title !== 'string' || typeof args.caption !== 'string') {
+          return {
+            ok: false,
+            code: 'MISSING_FIELDS',
+            message: 'title and caption are required',
+          }
+        }
+        return this.tagMedia({
+          filePath: typeof args.filePath === 'string' ? args.filePath : undefined,
+          sourceId: typeof args.sourceId === 'string' ? args.sourceId : undefined,
+          title: args.title,
+          caption: args.caption,
+          tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
+          license: typeof args.license === 'string' ? args.license : undefined,
+          attribution: typeof args.attribution === 'string' ? args.attribution : undefined,
+          originUrl: typeof args.originUrl === 'string' ? args.originUrl : undefined,
+          language: typeof args.language === 'string' ? args.language : undefined,
+        })
+      }
+      case 'fundus_delete': {
+        if (typeof args.sourceId !== 'string') {
+          return { ok: false, code: 'MISSING_FIELDS', message: 'sourceId is required' }
+        }
+        return this.deleteSource(args.sourceId)
+      }
+      default:
+        return { ok: false, code: 'UNKNOWN_TOOL', message: `Unknown tail tool ${name}` }
+    }
+  }
+}
+
+export function openFundusVault(config: ResolvedFundusConfig): FundusVault {
+  return new FundusVault(config)
+}

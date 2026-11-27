@@ -1,6 +1,9 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.0.1";
+var VERSION = "0.1.0";
+
+// src/core/vault.ts
+import { DatabaseSync } from "node:sqlite";
 
 // src/core/index.ts
 function probeHealth() {
