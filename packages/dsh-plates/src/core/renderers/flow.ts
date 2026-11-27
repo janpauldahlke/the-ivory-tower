@@ -64,9 +64,16 @@ function drawNode(box: NodeBox, labelLines: string[], subLines: string[]): strin
   return parts.join('')
 }
 
+/** Horizontal S-curve (LR): control points share mid-x. */
 function sCurve(x1: number, y1: number, x2: number, y2: number): string {
   const mx = (x1 + x2) / 2
   return `M ${round2(x1)} ${round2(y1)} C ${round2(mx)} ${round2(y1)}, ${round2(mx)} ${round2(y2)}, ${round2(x2)} ${round2(y2)}`
+}
+
+/** Vertical S-curve (TB): control points share mid-y. */
+function sCurveV(x1: number, y1: number, x2: number, y2: number): string {
+  const my = (y1 + y2) / 2
+  return `M ${round2(x1)} ${round2(y1)} C ${round2(x1)} ${round2(my)}, ${round2(x2)} ${round2(my)}, ${round2(x2)} ${round2(y2)}`
 }
 
 function edgePath(
@@ -75,9 +82,11 @@ function edgePath(
   dashed: boolean,
   midX?: number,
   midY?: number,
+  bidirectional = false,
 ): string {
   let s =
     `<path d="${d}" fill="none" stroke="#1C1917" stroke-width="1.4" marker-end="url(#plt-arrow)"` +
+    (bidirectional ? ` marker-start="url(#plt-arrow)"` : '') +
     (dashed ? ` stroke-dasharray="5,4"` : '') +
     `/>`
   if (label && midX !== undefined && midY !== undefined) {
@@ -284,8 +293,16 @@ function renderLinear(
       const a = boxes[i]!
       const b = boxes[i + 1]!
       const x = a.x + a.w / 2
+      const e = edges[i]
       parts.push(
-        edgePath(`M ${round2(x)} ${round2(a.y + a.h)} L ${round2(x)} ${round2(b.y)}`, edges[i]?.label, edges[i]?.kind === 'dashed', x, (a.y + a.h + b.y) / 2),
+        edgePath(
+          `M ${round2(x)} ${round2(a.y + a.h)} L ${round2(x)} ${round2(b.y)}`,
+          e?.label,
+          e?.kind === 'dashed',
+          x,
+          (a.y + a.h + b.y) / 2,
+          e?.kind === 'bidirectional',
+        ),
       )
     }
     const foot = chrome.measureFooter(y)
@@ -301,6 +318,7 @@ function renderLinear(
   const alley = 48
   let y = chrome.headerBottom
   let i = 0
+  let edgeIdx = 0
   while (i < measured.length) {
     const row = measured.slice(i, i + perRow)
     const rowH = Math.max(...row.map((m) => m.h))
@@ -325,16 +343,20 @@ function renderLinear(
       parts.push(drawNode(box, m.labelLines, m.subLines))
       x += m.w + alley
     }
-    // horizontal arrows in row
+    // horizontal arrows in row — preserve edge labels / dash / bidirectional
     for (let j = 0; j < rowBoxes.length - 1; j++) {
       const a = rowBoxes[j]!
       const b = rowBoxes[j + 1]!
       const yMid = a.y + a.h / 2
+      const e = edges[edgeIdx++]
       parts.push(
         edgePath(
           `M ${round2(a.x + a.w)} ${round2(yMid)} L ${round2(b.x)} ${round2(yMid)}`,
-          undefined,
-          false,
+          e?.label,
+          e?.kind === 'dashed',
+          (a.x + a.w + b.x) / 2,
+          yMid,
+          e?.kind === 'bidirectional',
         ),
       )
     }
@@ -395,16 +417,20 @@ function renderLayered(
   const parts: string[] = [chrome.headerSvg]
   let contentBottom = chrome.headerBottom
 
+  const longSpanCount = edges.filter((e) => {
+    const ra = ranks.get(e.fromId) ?? 0
+    const rb = ranks.get(e.toId) ?? 0
+    return rb > ra + 1
+  }).length
+  const topLaneH = longSpanCount > 0 ? 22 + longSpanCount * 10 : 0
+
   if (direction === 'LR') {
     let x = pad
-    let minNodeY = Infinity
+    const nodeStartY = chrome.headerBottom + 8 + topLaneH
     for (const r of rankKeys) {
       const ids = byRank.get(r)!
       const colW = Math.max(...ids.map((id) => measured.get(id)!.w))
-      const totalH = ids.reduce((s, id) => s + measured.get(id)!.h, 0) + 16 * (ids.length - 1)
-      let y = chrome.headerBottom + 8
-      // center column vertically relative to max
-      void totalH
+      let y = nodeStartY
       for (const id of ids) {
         const m = measured.get(id)!
         const box: NodeBox = {
@@ -421,18 +447,17 @@ function renderLayered(
         }
         boxes.set(id, box)
         parts.push(drawNode(box, m.labelLines, m.subLines))
-        minNodeY = Math.min(minNodeY, y)
         contentBottom = Math.max(contentBottom, y + m.h)
         y += m.h + 16
       }
       x += colW + alleyGap
     }
 
-    // edges
+    // edges — bypass lanes live in reserved topLaneH above nodes
     const outCount = new Map<string, number>()
     for (const e of edges) outCount.set(e.fromId, (outCount.get(e.fromId) ?? 0) + 1)
     const outIdx = new Map<string, number>()
-    let bypassLaneY = (minNodeY === Infinity ? chrome.headerBottom : minNodeY) - 26
+    let bypassLaneY = nodeStartY - 18
 
     for (const e of edges) {
       const a = boxes.get(e.fromId)!
@@ -444,26 +469,27 @@ function renderLayered(
       const y1 = a.y + a.h / 2 + stagger
       const x2 = b.x
       const y2 = b.y + b.h / 2
+      const bi = e.kind === 'bidirectional'
 
       if (b.rank === a.rank + 1) {
         const d = sCurve(x1, y1, x2, y2)
         const mx = (x1 + x2) / 2
-        parts.push(edgePath(d, e.label, e.kind === 'dashed', mx, (y1 + y2) / 2))
+        parts.push(edgePath(d, e.label, e.kind === 'dashed', mx, (y1 + y2) / 2, bi))
       } else if (b.rank > a.rank + 1) {
         const topPortY = a.y
-        const laneY = bypassLaneY
-        bypassLaneY -= 8
+        const laneY = Math.max(chrome.headerBottom + 6, bypassLaneY)
+        bypassLaneY -= 10
         const d = `M ${round2(x1)} ${round2(topPortY)} C ${round2(x1)} ${round2(laneY)}, ${round2(x2)} ${round2(laneY)}, ${round2(x2)} ${round2(b.y)}`
-        parts.push(edgePath(d, e.label, e.kind === 'dashed', (x1 + x2) / 2, laneY))
+        parts.push(edgePath(d, e.label, e.kind === 'dashed', (x1 + x2) / 2, laneY, bi))
         contentBottom = Math.max(contentBottom, a.y + a.h)
       } else {
         const d = sCurve(x1, y1, x2, y2)
-        parts.push(edgePath(d, e.label, e.kind === 'dashed', (x1 + x2) / 2, (y1 + y2) / 2))
+        parts.push(edgePath(d, e.label, e.kind === 'dashed', (x1 + x2) / 2, (y1 + y2) / 2, bi))
       }
     }
   } else {
-    // TB
-    let y = chrome.headerBottom
+    // TB — vertical S-curves; reserve topLaneH for long-span bypasses when needed
+    let y = chrome.headerBottom + topLaneH
     for (const r of rankKeys) {
       const ids = byRank.get(r)!
       const rowH = Math.max(...ids.map((id) => measured.get(id)!.h))
@@ -498,8 +524,17 @@ function renderLayered(
       const y1 = a.y + a.h
       const x2 = b.x + b.w / 2
       const y2 = b.y
-      const d = sCurve(x1, y1, x2, y2)
-      parts.push(edgePath(d, e.label, e.kind === 'dashed', (x1 + x2) / 2, (y1 + y2) / 2))
+      const d = sCurveV(x1, y1, x2, y2)
+      parts.push(
+        edgePath(
+          d,
+          e.label,
+          e.kind === 'dashed',
+          (x1 + x2) / 2,
+          (y1 + y2) / 2,
+          e.kind === 'bidirectional',
+        ),
+      )
     }
   }
 
@@ -705,6 +740,7 @@ function renderCycle(
         e?.kind === 'dashed',
         qx,
         qy,
+        e?.kind === 'bidirectional',
       ),
     )
   }

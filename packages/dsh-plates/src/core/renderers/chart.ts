@@ -3,7 +3,7 @@ import { PlateCompileError } from '../../shared/types.ts'
 import { assertChartType, assertTitle, parseChartSeries } from '../dsl.ts'
 import { canvasWidth, measureTextPx, wrapTextLines } from '../metrics.ts'
 import { assertSafeSvgMarkup, hatchPatternDefs, SERIES_STYLES } from '../palette.ts'
-import { bgRect, buildSvgRoot, round2, textEl } from '../xml.ts'
+import { bgRect, buildSvgRoot, escapeXml, round2, textEl } from '../xml.ts'
 import { layoutChrome } from './_chrome.ts'
 
 export interface NiceScale {
@@ -278,7 +278,7 @@ export function renderChart(spec: ChartSpec): CompiledPlate {
 
   if (spec.yLabel) {
     parts.push(
-      `<text x="${pad + 10}" y="${round2((plotTopY + plotBottom) / 2)}" font-family="'Liberation Sans', Arial, Helvetica, sans-serif" font-size="10" fill="#57534E" text-anchor="middle" transform="rotate(-90 ${pad + 10} ${(plotTopY + plotBottom) / 2})">${spec.yLabel.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`,
+      `<text x="${pad + 10}" y="${round2((plotTopY + plotBottom) / 2)}" font-family="'Liberation Sans', Arial, Helvetica, sans-serif" font-size="10" fill="#57534E" text-anchor="middle" transform="rotate(-90 ${pad + 10} ${(plotTopY + plotBottom) / 2})">${escapeXml(spec.yLabel)}</text>`,
     )
   }
 
@@ -394,7 +394,7 @@ export function renderChart(spec: ChartSpec): CompiledPlate {
     if (rotateX) {
       const lines = wrapTextLines(lab, 80, 9, { maxLines: 2 })
       parts.push(
-        `<text x="${round2(x)}" y="${round2(plotBottom + 12)}" font-family="'Liberation Sans', Arial, Helvetica, sans-serif" font-size="9" fill="#57534E" text-anchor="end" transform="rotate(-30 ${round2(x)} ${round2(plotBottom + 12)})">${lines.map((l) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join(' ')}</text>`,
+        `<text x="${round2(x)}" y="${round2(plotBottom + 12)}" font-family="'Liberation Sans', Arial, Helvetica, sans-serif" font-size="9" fill="#57534E" text-anchor="end" transform="rotate(-30 ${round2(x)} ${round2(plotBottom + 12)})">${escapeXml(lines.join(' '))}</text>`,
       )
     } else {
       const lines = wrapTextLines(lab, catW - 2, 9, { maxLines: 2 })

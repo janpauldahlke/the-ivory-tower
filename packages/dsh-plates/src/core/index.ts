@@ -70,5 +70,6 @@ export type {
   GalleyServiceLike,
   GalleyStoreLike,
   GalleyPacketLike,
+  IvoryShellServiceLike,
 } from '../shared/types.ts'
 export { PlateCompileError, PlateCompileError as PlateError, PLATE_ID_RE } from '../shared/types.ts'

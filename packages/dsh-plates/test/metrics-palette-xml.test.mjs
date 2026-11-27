@@ -104,4 +104,29 @@ describe('adversarial compile escape', () => {
     assert.equal(compiled.svg.includes('font-weight="700"') && compiled.svg.includes('Liberation Serif') && /Liberation Serif[^<]*font-weight="700"/.test(compiled.svg), false)
     assertSafeSvgMarkup(compiled.svg)
   })
+
+  it('fully escapeXmls chart yLabel and rotated xLabels (>, quotes, amp)', () => {
+    const compiled = compilePlate({
+      kind: 'chart',
+      title: 'Esc',
+      chartType: 'bar',
+      yLabel: `A&B<"'>`,
+      xLabels: ['LongLabel_AAAAAAAA', 'B&C<"'],
+      series: ['S: 1, 2'],
+    })
+    assert.equal(compiled.svg.includes('A&B'), false)
+    assert.ok(compiled.svg.includes('&amp;') || compiled.svg.includes('&lt;') || compiled.svg.includes('&gt;') || compiled.svg.includes('&quot;'))
+    assert.equal(/yLabel|A&B<"/.test(compiled.svg.replace(/&(?:amp|lt|gt|quot|apos);/g, '')), false)
+    assertSafeSvgMarkup(compiled.svg)
+  })
+})
+
+describe('resolvePlatesConfig', () => {
+  it('rejects non-objects and non-boolean enabled', async () => {
+    const { resolvePlatesConfig } = await import('../lib/core.mjs')
+    assert.throws(() => resolvePlatesConfig('bad'), /plain object/)
+    assert.throws(() => resolvePlatesConfig(['x']), /plain object/)
+    assert.throws(() => resolvePlatesConfig({ enabled: 'false' }), /boolean/)
+    assert.equal(resolvePlatesConfig({ enabled: false }).enabled, false)
+  })
 })

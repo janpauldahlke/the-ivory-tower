@@ -179,33 +179,49 @@ function renderSequence(
   let i = 0
   while (i < items.length) {
     const row = items.slice(i, i + perRow)
-    for (let j = 0; j < row.length; j++) {
-      const it = row[j]!
-      const x = pad + j * (boxW + gap)
+    // Per-row height accounts for wrapped labels
+    let rowBoxH = boxH
+    const rowMeta = row.map((it, j) => {
       const num = i + j + 1
+      const labelLines = wrapTextLines(`${num}. ${it.label}`, boxW - 20, 11, {
+        bold: true,
+        maxLines: 3,
+      })
+      const labelBlock = Math.max(18, labelLines.length * 14)
+      const h = Math.max(boxH, 10 + labelBlock + writeLines * lineGap + 8)
+      rowBoxH = Math.max(rowBoxH, h)
+      return { it, num, labelLines, h }
+    })
+    for (let j = 0; j < rowMeta.length; j++) {
+      const meta = rowMeta[j]!
+      const x = pad + j * (boxW + gap)
+      const h = rowBoxH
       parts.push(
-        `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="6" fill="#FFFFFF" stroke="#1C1917" stroke-width="1.3"/>`,
+        `<rect x="${x}" y="${y}" width="${boxW}" height="${h}" rx="6" fill="#FFFFFF" stroke="#1C1917" stroke-width="1.3"/>`,
       )
-      parts.push(
-        textEl(x + 10, y + 18, `${num}. ${it.label}`, { size: 11, bold: true, fill: '#1C1917' }),
-      )
+      let ty = y + 16
+      for (const line of meta.labelLines) {
+        parts.push(textEl(x + 10, ty, line, { size: 11, bold: true, fill: '#1C1917' }))
+        ty += 14
+      }
+      const rulesStart = Math.max(ty + 4, y + 28)
       for (let li = 0; li < writeLines; li++) {
-        const ly = y + 32 + li * lineGap
+        const ly = rulesStart + li * lineGap
         parts.push(
           `<line x1="${x + 10}" y1="${ly}" x2="${x + boxW - 10}" y2="${ly}" stroke="#CFC6B8" stroke-width="1"/>`,
         )
       }
-      if (spec.showSolution && it.solution) {
-        const solLines = wrapTextLines(it.solution, boxW - 20, 11, { maxLines: writeLines })
+      if (spec.showSolution && meta.it.solution) {
+        const solLines = wrapTextLines(meta.it.solution, boxW - 20, 11, { maxLines: writeLines })
         solLines.forEach((line, li) => {
           parts.push(
-            textEl(x + 12, y + 28 + li * lineGap, line, { size: 11, fill: '#3D6B4F' }),
+            textEl(x + 12, rulesStart - 4 + li * lineGap, line, { size: 11, fill: '#3D6B4F' }),
           )
         })
       }
-      if (j < row.length - 1) {
+      if (j < rowMeta.length - 1) {
         const ax = x + boxW
-        const ay = y + boxH / 2
+        const ay = y + h / 2
         parts.push(
           `<line x1="${ax}" y1="${ay}" x2="${ax + gap}" y2="${ay}" stroke="#1C1917" stroke-width="1.4" marker-end="url(#plt-arrow)"/>`,
         )
@@ -214,10 +230,10 @@ function renderSequence(
     if (i + perRow < items.length && perRow === 1) {
       const midX = pad + boxW / 2
       parts.push(
-        `<line x1="${midX}" y1="${y + boxH}" x2="${midX}" y2="${y + boxH + 20}" stroke="#1C1917" stroke-width="1.4" marker-end="url(#plt-arrow)"/>`,
+        `<line x1="${midX}" y1="${y + rowBoxH}" x2="${midX}" y2="${y + rowBoxH + 20}" stroke="#1C1917" stroke-width="1.4" marker-end="url(#plt-arrow)"/>`,
       )
     }
-    y += boxH + (perRow === 1 ? 28 : 20)
+    y += rowBoxH + (perRow === 1 ? 28 : 20)
     i += perRow
   }
 
@@ -279,6 +295,34 @@ function renderVenn(
           `<line x1="${cx - 40}" y1="${cy2 - 10 + i * 14}" x2="${cx + 40}" y2="${cy2 - 10 + i * 14}" stroke="#CFC6B8"/>`,
         )
       }
+    } else if (showItems) {
+      const left = items.filter((it) => it.zone === 'left')
+      const right = items.filter((it) => it.zone === 'right')
+      const both = items.filter((it) => it.zone === 'both')
+      left.forEach((it, i) => {
+        const lines = wrapTextLines(`• ${it.text}`, r * 1.4, 9, { maxLines: 2 })
+        lines.forEach((line, li) => {
+          parts.push(textEl(cx, cy1 - 20 + i * 18 + li * 11, line, { size: 9, fill: '#1C1917', anchor: 'middle' }))
+        })
+      })
+      both.forEach((it, i) => {
+        const lines = wrapTextLines(`• ${it.text}`, r * 1.2, 9, { maxLines: 2 })
+        lines.forEach((line, li) => {
+          parts.push(
+            textEl(cx, (cy1 + cy2) / 2 - 6 + i * 14 + li * 11, line, {
+              size: 9,
+              fill: '#1C1917',
+              anchor: 'middle',
+            }),
+          )
+        })
+      })
+      right.forEach((it, i) => {
+        const lines = wrapTextLines(`• ${it.text}`, r * 1.4, 9, { maxLines: 2 })
+        lines.forEach((line, li) => {
+          parts.push(textEl(cx, cy2 - 20 + i * 18 + li * 11, line, { size: 9, fill: '#1C1917', anchor: 'middle' }))
+        })
+      })
     }
     const contentBottom = cy2 + r + 12
     const foot = chrome.measureFooter(contentBottom)
@@ -367,24 +411,29 @@ function renderWordBank(
 
   const pad = chrome.pad
   const innerW = widthPx - pad * 2
+  const maxChipW = Math.max(48, innerW - 24)
   let x = pad + 12
   let y = startY + 16
   const rowH = 28
-  const chips: string[] = []
   const chipSvgs: string[] = []
 
   for (const term of terms) {
-    const label = `☐ ${term}`
-    const tw = measureTextPx(label, 11) + 16
+    // Liberation Sans lacks U+2610 ☐ — draw a 9×9 SVG rect checkbox instead
+    const labelLines = wrapTextLines(term, maxChipW - 28, 11, { maxLines: 2 })
+    const label = labelLines.join(' ')
+    const textW = measureTextPx(label, 11)
+    const tw = Math.min(maxChipW, textW + 28)
     if (x + tw > pad + innerW - 12) {
       x = pad + 12
       y += rowH
     }
     chipSvgs.push(
-      `<rect x="${x}" y="${y - 14}" width="${round2(tw)}" height="22" rx="11" fill="#FFFFFF" stroke="#1C1917" stroke-width="1"/>`,
+      `<rect x="${x}" y="${y - 14}" width="${round2(tw)}" height="22" rx="6" fill="#FFFFFF" stroke="#1C1917" stroke-width="1"/>`,
     )
-    chipSvgs.push(textEl(x + 8, y + 2, label, { size: 11, fill: '#1C1917' }))
-    chips.push(label)
+    chipSvgs.push(
+      `<rect x="${round2(x + 6)}" y="${round2(y - 8)}" width="9" height="9" fill="none" stroke="#1C1917" stroke-width="1.2"/>`,
+    )
+    chipSvgs.push(textEl(x + 20, y + 2, label, { size: 11, fill: '#1C1917' }))
     x += tw + 8
   }
 

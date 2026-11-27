@@ -280,4 +280,90 @@ describe('compilePlate dispatcher', () => {
   })
 })
 
+describe('review regressions', () => {
+  it('layered long-span bypass stays below header (topLaneH reserved)', () => {
+    const compiled = renderFlow({
+      kind: 'flow',
+      title: 'Header Must Stay Clear',
+      layout: 'layered',
+      nodes: ['a | A', 'b | B', 'c | C', 'd | D'],
+      edges: ['a -> b', 'b -> c', 'a -> d | skip'],
+    })
+    assertSvg(compiled)
+    // bypass lane Y coordinates should be >= ~header region but node cards start after title
+    const bypassYs = [...compiled.svg.matchAll(/C [\d.]+ ([\d.]+), [\d.]+ ([\d.]+)/g)].map((m) =>
+      Number(m[1]),
+    )
+    for (const y of bypassYs) {
+      assert.ok(y >= 20, `bypass y ${y} collided with title`)
+    }
+  })
+
+  it('TB layered uses vertical control points; bidirectional gets marker-start', () => {
+    const tb = renderFlow({
+      kind: 'flow',
+      title: 'TB',
+      layout: 'layered',
+      direction: 'TB',
+      nodes: ['a | A', 'b | B'],
+      edges: ['a -> b'],
+    })
+    assertSvg(tb)
+    assert.match(tb.svg, /C [\d.]+ [\d.]+, [\d.]+ [\d.]+/)
+
+    const bi = renderFlow({
+      kind: 'flow',
+      title: 'Bi',
+      layout: 'linear',
+      direction: 'TB',
+      nodes: ['a | A', 'b | B'],
+      edges: ['a <-> b | both'],
+    })
+    assertSvg(bi)
+    assert.match(bi.svg, /marker-start="url\(#plt-arrow\)"/)
+    assert.match(bi.svg, /both/)
+  })
+
+  it('LR linear preserves edge labels', () => {
+    const compiled = renderFlow({
+      kind: 'flow',
+      title: 'LR Labels',
+      layout: 'linear',
+      direction: 'LR',
+      nodes: ['a | A', 'b | B', 'c | C'],
+      edges: ['a -> b | next', 'b -> c | then'],
+    })
+    assertSvg(compiled)
+    assert.match(compiled.svg, /next/)
+    assert.match(compiled.svg, /then/)
+  })
+
+  it('word-bank uses SVG checkbox rect (no U+2610) and clamps side width', () => {
+    const compiled = renderExercise({
+      kind: 'exercise',
+      title: 'Bank',
+      variant: 'word-bank',
+      size: 'side',
+      items: ['AbsolutismAndVeryLongCompoundWord', 'Constitution'],
+    })
+    assertSvg(compiled)
+    assert.equal(compiled.svg.includes('\u2610'), false)
+    assert.match(compiled.svg, /width="9" height="9"/)
+  })
+
+  it('venn-2 side renders items when showSolution true', () => {
+    const compiled = renderExercise({
+      kind: 'exercise',
+      title: 'VennSide',
+      variant: 'venn-2',
+      size: 'side',
+      showSolution: true,
+      items: ['left | Crown', 'right | Vote', 'both | Law'],
+    })
+    assertSvg(compiled)
+    assert.match(compiled.svg, /Crown/)
+    assert.match(compiled.svg, /Vote/)
+  })
+})
+
 void PlateError

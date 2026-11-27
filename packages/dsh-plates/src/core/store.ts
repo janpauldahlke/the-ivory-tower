@@ -198,11 +198,15 @@ export class PlateStore {
       }
     }
 
-    // Re-push to all existing mounts on update
+    // Re-push to other existing mounts on update (skip packet already staged above)
     if (existing && existing.mountedIn.length > 0 && galley) {
       const store = galley.getStore(this.cwd)
       const kept: PlateMountLink[] = []
       for (const link of mountedIn) {
+        if (staged && link.packetId === staged.packetId) {
+          kept.push(link)
+          continue
+        }
         const pkt = store.load(link.packetId)
         if (!pkt?.assets?.[link.assetId]) continue
         store.addAsset?.(
@@ -221,7 +225,6 @@ export class PlateStore {
         kept.push(link)
       }
       mountedIn = kept
-      // ensure staged reflects primary target if set
       if (staged) {
         const s = staged
         if (!mountedIn.some((m) => m.packetId === s.packetId && m.assetId === s.assetId)) {

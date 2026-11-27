@@ -1,5 +1,5 @@
 /**
- * Minimal ambient declarations for DeepSeek Harness host types.
+ * Minimal ambient declarations for DeepSeek Harness host + client types.
  * Never value-import @deepseek-ai/* in out-of-tree bundles unless guaranteed by profile resolution.
  */
 declare module '@deepseek-ai/cordis' {
@@ -10,12 +10,71 @@ declare module '@deepseek-ai/cordis' {
     error?: (...args: unknown[]) => void
   }
   export interface Context {
-    effect(disposer: () => unknown, label?: string): void
+    effect(fn: () => unknown, label?: string): void
     inject(names: string[], fn: (ctx: Context) => void): void
     provide?(name: string, value: unknown): () => void
     get?(name: string): unknown
     on?(event: string, listener: (...args: any[]) => unknown): () => void
     logger?: (plugin: string) => Logger
+    webServer?: {
+      register(route: {
+        kind: 'exact' | 'prefix'
+        path: string
+        method?: string | string[]
+        handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => unknown
+      }): () => void
+    }
+    galley?: unknown
+    ivoryShell?: unknown
+    plates?: unknown
     [key: string]: unknown
+  }
+}
+
+declare module 'react' {
+  export type ReactNode = unknown
+  export type FC<P = {}> = (props: P) => ReactNode
+  export function useState<T>(init: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void]
+  export function useEffect(effect: () => void | (() => void), deps?: unknown[]): void
+  export function useCallback<T extends (...args: any[]) => any>(fn: T, deps: unknown[]): T
+  const React: { createElement: (...args: any[]) => any; Fragment: symbol }
+  export default React
+}
+
+declare namespace JSX {
+  interface IntrinsicElements {
+    [elemName: string]: any
+  }
+  type Element = any
+}
+
+declare const fetch: (
+  input: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
+) => Promise<{ json(): Promise<unknown> }>
+
+
+declare module 'react/jsx-runtime' {
+  export const jsx: (...args: any[]) => any
+  export const jsxs: (...args: any[]) => any
+  export const Fragment: unique symbol
+}
+
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right' {
+  export interface SidebarRightTabs {
+    register(tab: {
+      id: string
+      order?: number
+      label: string | { en: string; de?: string }
+      icon?: unknown
+      render: (props: Record<string, unknown>) => unknown
+    }): () => void
+  }
+}
+
+declare module '@deepseek-ai/dsh-client-locale' {
+  export interface LocaleService {
+    t?(key: string): string
+    locale?: string
   }
 }

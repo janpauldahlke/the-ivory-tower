@@ -102,6 +102,59 @@ describe('PlateStore upsert & Galley in-place overwrite', () => {
     assert.deepEqual(assets, ['a1'])
     assert.equal(r2.record.title, 'First Updated')
   })
+
+  it('update of mounted plate only addAsset once for staged packet (no double rev bump)', () => {
+    const cwd = makeTempCwd()
+    try {
+      let addCalls = 0
+      const packet = {
+        id: 'p-rev0001',
+        title: 'Unit',
+        rev: 1,
+        sheetOrder: ['s1'],
+        sheets: { s1: { id: 's1', title: 'S', blocks: [] } },
+        assets: {},
+        nextAssetSeq: 1,
+      }
+      const packets = new Map([[packet.id, structuredClone(packet)]])
+      const galley = {
+        getSessionPacketId: () => packet.id,
+        getStore: () => ({
+          load(id) {
+            return packets.get(id) ?? null
+          },
+          addAsset(packetId, meta, bytes) {
+            addCalls++
+            const pkt = packets.get(packetId)
+            pkt.assets = { ...pkt.assets, [meta.id]: { ...meta } }
+            pkt.rev = (pkt.rev ?? 1) + 1
+            packets.set(packetId, pkt)
+            void bytes
+            return meta
+          },
+        }),
+      }
+      const store = createPlateStore(cwd)
+      const r1 = store.upsertPlate({
+        spec: { kind: 'timeline', title: 'R', events: ['1 | A', '2 | B'] },
+        stageToGalley: true,
+        sessionId: 's',
+        galley,
+      })
+      const callsAfterCreate = addCalls
+      store.upsertPlate({
+        spec: { kind: 'timeline', title: 'R2', events: ['1 | A', '2 | B', '3 | C'] },
+        plateId: r1.record.id,
+        stageToGalley: true,
+        sessionId: 's',
+        galley,
+      })
+      // Exactly one additional addAsset for the staged packet (not doubled by remount loop)
+      assert.equal(addCalls - callsAfterCreate, 1)
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('PlateStore GC TTL/cap & safe delete', () => {
