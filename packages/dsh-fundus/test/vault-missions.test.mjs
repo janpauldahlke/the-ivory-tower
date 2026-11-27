@@ -123,4 +123,73 @@ describe('vault FTS5 + missions', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('skips .dsh/junk in messy directories, resolves exec.cwd, parses frontmatter, auto-tags folders/courses, and deduplicates kind=source', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fundus-messy-'))
+    const courseDir = join(dir, 'course-g9b')
+    const subDir = join(courseDir, 'Geschichte 9b - Industrialisierung & Soziale Frage')
+    const hiddenMissionChunkDir = join(courseDir, '.dsh', 'web-missions', 'm-12345678', 'pages', 'p-11112222', 'chunks')
+    mkdirSync(subDir, { recursive: true })
+    mkdirSync(hiddenMissionChunkDir, { recursive: true })
+
+    writeFileSync(
+      join(courseDir, '.ivory-course.json'),
+      JSON.stringify({ version: 1, slug: 'geschichte-9b', title: 'Geschichte 9b' }),
+    )
+    writeFileSync(join(courseDir, 'AGENTS.md'), '# internal rules — must be skipped\n')
+    writeFileSync(join(courseDir, 'STATUS.md'), '# status — must be skipped\n')
+    writeFileSync(join(courseDir, '~$Entwurf.docx.tmp'), 'lock stub')
+    writeFileSync(join(courseDir, 'leer.txt'), '   \n  ')
+    writeFileSync(join(hiddenMissionChunkDir, '032.md'), 'Internal mission chunk that must NOT leak via directory walk!')
+
+    const longSource = [
+      '---',
+      'title: "Preußisches Regulativ (1839)"',
+      'author: "Friedrich Wilhelm III."',
+      'license: "PD"',
+      'tags: [kinderarbeit, preussen]',
+      '---',
+      '# § 1 Altersgrenze',
+      'Vor zurückgelegtem neunten Lebensjahre darf niemand in einer Fabrik oder bei Berg-, Hütten- und Pochwerken zu einer regelmäßigen Beschäftigung angenommen werden.',
+      '',
+      '# § 2 Schulpflicht und Arbeitszeit',
+      'Junge Leute, welche das sechzehnte Lebensjahr noch nicht zurückgelegt haben, dürfen in diesen Anstalten nicht über zehn Stunden täglich beschäftigt werden.',
+    ].join('\n')
+    writeFileSync(join(subDir, 'regulativ_1839.md'), `${longSource}\n${longSource}\n${longSource}`)
+
+    const vault = openFundusVault({ enabled: true, vaultDir: join(dir, 'vault'), maxPassageChars: 260 })
+    try {
+      // Relative filePath "." resolved against exec.cwd = courseDir!
+      const ingestRes = await vault.executeTailTool(
+        'fundus_ingest',
+        { filePath: '.' },
+        { cwd: courseDir },
+      )
+      assert.equal(ingestRes.ok, true)
+      assert.equal(ingestRes.ingestedSources, 1)
+      assert.ok(ingestRes.totalPassages >= 2)
+      assert.ok(ingestRes.skippedFiles >= 4)
+
+      // Hidden .dsh chunk and AGENTS.md never leaked into vault
+      const leakCheck = vault.search({ query: 'Internal mission chunk', limit: 5 })
+      assert.equal(leakCheck.hits.length, 0)
+
+      // Frontmatter title + course tag + subfolder tag applied automatically
+      const byCourseTag = vault.search({ query: 'Fabrik Beschäftigung', tag: 'course:geschichte-9b', limit: 10 })
+      assert.ok(byCourseTag.hits.length >= 2)
+      assert.equal(byCourseTag.hits[0].title, 'Preußisches Regulativ (1839)')
+      assert.equal(byCourseTag.hits[0].license, 'PD')
+      assert.ok(byCourseTag.hits[0].tags.includes('kinderarbeit'))
+      assert.ok(byCourseTag.hits[0].tags.includes('geschichte-9b'))
+
+      // kind: 'source' deduplicates multi-passage document into 1 source hit
+      const sourceHits = vault.search({ query: 'Fabrik Beschäftigung', kind: 'source', limit: 10 })
+      assert.equal(sourceHits.hits.length, 1)
+      assert.equal(sourceHits.hits[0].kind, 'source')
+      assert.ok(sourceHits.hits[0].passageCount >= 2)
+    } finally {
+      vault.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

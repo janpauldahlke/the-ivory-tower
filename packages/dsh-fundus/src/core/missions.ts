@@ -1,6 +1,15 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { WebMissionPageJson } from '../shared/types.ts'
+
+export function resolveUserPath(rawPath: string, cwd?: string): string {
+  const trimmed = rawPath.trim()
+  if (trimmed === '~') return homedir()
+  if (trimmed.startsWith('~/')) return resolve(homedir(), trimmed.slice(2))
+  if (isAbsolute(trimmed)) return resolve(trimmed)
+  return resolve(cwd || process.cwd(), trimmed)
+}
 
 export interface MissionIndexEntry {
   readonly mission_id: string
@@ -17,8 +26,9 @@ export interface MissionPageArtifact {
 }
 
 export function resolveMissionsRoot(cwd: string | undefined, missionsDir?: string): string {
-  if (missionsDir && missionsDir.trim()) return missionsDir.trim()
-  return join(cwd || process.cwd(), '.dsh', 'web-missions')
+  if (missionsDir && missionsDir.trim()) return resolveUserPath(missionsDir, cwd)
+  const base = cwd && cwd.trim() ? resolveUserPath(cwd) : process.cwd()
+  return join(base, '.dsh', 'web-missions')
 }
 
 export function listMissionIds(missionsRoot: string, missionId?: string, importAll = false): string[] {

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatStats, t, type LocaleCode } from '../shared/i18n.ts'
 
 type Hit = {
-  kind: 'passage' | 'media'
+  kind: 'passage' | 'source' | 'media'
   id: string
   sourceId: string
   title: string
   locator?: string
+  passageCount?: number
   snippet?: string
   license: string
   tags: string[]
@@ -18,8 +19,18 @@ type Hit = {
 }
 type Filter = 'all' | 'passage' | 'source' | 'media'
 
-export function FundusPane(props: { ctx?: { locale?: { lang?: string }; get?: (k: string) => unknown } }) {
-  const locale: LocaleCode = props.ctx?.locale?.lang === 'de' ? 'de' : 'en'
+function resolvePaneLocale(ctx?: { get?: (k: string) => unknown }): LocaleCode {
+  try {
+    const loc =
+      typeof ctx?.get === 'function' ? (ctx.get('locale') as { lang?: string } | undefined) : undefined
+    return loc?.lang === 'de' ? 'de' : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
+  const locale: LocaleCode = resolvePaneLocale(props.ctx)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [hits, setHits] = useState<Hit[]>([])
@@ -55,16 +66,20 @@ export function FundusPane(props: { ctx?: { locale?: { lang?: string }; get?: (k
     }
     setExpanded(hit.id)
     try {
-      const json = (await (await fetch(`/api/fundus/item?id=${encodeURIComponent(hit.id)}`)).json()) as {
+      const extra = hit.kind === 'source' ? '&includePassages=1' : ''
+      const json = (await (await fetch(`/api/fundus/item?id=${encodeURIComponent(hit.id)}${extra}`)).json()) as {
         text?: string
         quoteSha256?: string
         caption?: string
+        passages?: Array<{ id: string; locator: string; text: string }>
       }
-      setDetail(
-        hit.kind === 'passage'
-          ? `${json.text ?? ''}\n\nsha256: ${json.quoteSha256 ?? ''}`
-          : String(json.caption ?? hit.caption ?? ''),
-      )
+      if (hit.kind === 'passage') {
+        setDetail(`${json.text ?? ''}\n\nsha256: ${json.quoteSha256 ?? ''}`)
+      } else if (hit.kind === 'source') {
+        setDetail((json.passages ?? []).map((p) => `[${p.id} · ${p.locator}] ${p.text}`).join('\n\n'))
+      } else {
+        setDetail(String(json.caption ?? hit.caption ?? ''))
+      }
     } catch {
       setDetail('')
     }
@@ -122,9 +137,11 @@ export function FundusPane(props: { ctx?: { locale?: { lang?: string }; get?: (k
               <div className="dsh-fundus-meta">
                 {hit.kind === 'passage'
                   ? hit.locator
-                  : `${hit.widthPx ?? '?'}×${hit.heightPx ?? '?'} · ${hit.mimeType}`}
+                  : hit.kind === 'source'
+                    ? `${hit.passageCount ?? 0} passages`
+                    : `${hit.widthPx ?? '?'}×${hit.heightPx ?? '?'} · ${hit.mimeType}`}
               </div>
-              <p>{hit.kind === 'passage' ? hit.snippet : hit.caption}</p>
+              <p>{hit.kind === 'media' ? hit.caption : hit.snippet}</p>
               <footer>
                 {hit.license}
                 {hit.tags?.length ? ` · ${hit.tags.join(', ')}` : ''}

@@ -19,11 +19,58 @@ export const name = PLUGIN
 export const inject: string[] = []
 export { PLUGIN, VERSION, probeHealth }
 
+type ToolsServiceLike = {
+  register(tool: Record<string, unknown>): () => void
+}
+
+type WebServerServiceLike = {
+  register(route: {
+    kind: 'exact'
+    path: string
+    handler: (
+      req: import('node:http').IncomingMessage,
+      res: import('node:http').ServerResponse,
+    ) => void | Promise<void>
+  }): () => void
+}
+
+function safeGet<T>(ctx: Context, key: string): T | undefined {
+  if (typeof ctx.get === 'function') {
+    try {
+      return ctx.get(key) as T | undefined
+    } catch {
+      return undefined
+    }
+  }
+  if (typeof ctx.inject !== 'function') {
+    return (ctx as Record<string, unknown>)[key] as T | undefined
+  }
+  return undefined
+}
+
+function withOptionalService<T>(
+  ctx: Context,
+  serviceName: string,
+  fn: (innerCtx: Context, svc: T) => void,
+): void {
+  if (typeof ctx.inject === 'function') {
+    ctx.inject([serviceName], (innerCtx) => {
+      const svc =
+        ((innerCtx as Record<string, unknown>)[serviceName] as T | undefined) ??
+        safeGet<T>(innerCtx, serviceName)
+      if (svc) fn(innerCtx, svc)
+    })
+  } else {
+    const svc = safeGet<T>(ctx, serviceName)
+    if (svc) fn(ctx, svc)
+  }
+}
+
 function renderJson(_args: unknown, value: unknown) {
   return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }]
 }
 
-function createFundusService(vault: FundusVault): FundusServiceLike {
+function createFundusService(vault: FundusVault, onMutate: () => void): FundusServiceLike {
   return {
     getVaultDir: () => vault.vaultDir,
     getStats: () => vault.getStats(),
@@ -32,15 +79,17 @@ function createFundusService(vault: FundusVault): FundusServiceLike {
     verifyQuote: (input: { text: string; provenance: SourceProvenanceLike }) =>
       vault.verifyQuote(input),
     listTailTools: () => vault.listTailTools(),
-    executeTailTool: (name, args, exec?: StudioTailToolExecContext) =>
-      vault.executeTailTool(name, args, exec),
+    executeTailTool: async (toolName, args, exec?: StudioTailToolExecContext) => {
+      const res = await vault.executeTailTool(toolName, args, exec)
+      if (res.ok) onMutate()
+      return res
+    },
     registerVisionAdapter: (adapter: FundusVisionAdapter) => vault.registerVisionAdapter(adapter),
   }
 }
 
-function registerPrimeTools(ctx: Context, vault: FundusVault): void {
-  const tools = ctx.tools
-  if (!tools?.register) return
+function registerPrimeTools(innerCtx: Context, tools: ToolsServiceLike, vault: FundusVault): void {
+  if (!tools.register) return
 
   const disposeSearch = tools.register({
     name: 'fundus_search',
@@ -72,7 +121,7 @@ function registerPrimeTools(ctx: Context, vault: FundusVault): void {
       })
     },
   })
-  ctx.effect(() => disposeSearch, 'fundus: tool fundus_search')
+  innerCtx.effect(() => disposeSearch, 'fundus: tool fundus_search')
 
   const disposeRead = tools.register({
     name: 'fundus_read',
@@ -97,42 +146,40 @@ function registerPrimeTools(ctx: Context, vault: FundusVault): void {
       })
     },
   })
-  ctx.effect(() => disposeRead, 'fundus: tool fundus_read')
+  innerCtx.effect(() => disposeRead, 'fundus: tool fundus_read')
 }
 
 function attachGalley(ctx: Context, vault: FundusVault): void {
-  const run = (innerCtx: Context) => {
-    const galley = (innerCtx.galley ??
-      (typeof innerCtx.get === 'function' ? innerCtx.get('galley') : undefined)) as
-      | GalleyServiceLike
-      | undefined
-    if (!galley?.registerPreflight) return
-    const dispose = galley.registerPreflight('fundus-quotes', (packet: GalleyPacketLike, cwd: string) =>
-      vault.checkQuotes(packet, cwd),
+  withOptionalService<GalleyServiceLike>(ctx, 'galley', (innerCtx, galley) => {
+    if (!galley.registerPreflight) return
+    const dispose = galley.registerPreflight(
+      'fundus-quotes',
+      (packet: GalleyPacketLike, cwd: string) => {
+        let annotations:
+          | ReturnType<NonNullable<ReturnType<GalleyServiceLike['getStore']>['listAnnotations']>>
+          | undefined
+        try {
+          annotations = galley.getStore?.(cwd)?.listAnnotations?.(packet.id)
+        } catch {
+          annotations = undefined
+        }
+        return vault.checkQuotes(packet, cwd, annotations)
+      },
     )
     innerCtx.effect(() => dispose, 'fundus: galley quote preflight')
-  }
-
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['galley'], run)
-  } else if (ctx.galley) {
-    run(ctx)
-  }
+  })
 }
 
 function attachIvoryShell(ctx: Context, vault: FundusVault): () => void {
+  let activeShell: IvoryShellServiceLike | undefined
   let disposeShelf: (() => void) | undefined
 
   const refreshShelfBadge = () => {
-    const shell = (ctx.ivoryShell ??
-      (typeof ctx.get === 'function' ? ctx.get('ivoryShell') : undefined)) as
-      | IvoryShellServiceLike
-      | undefined
-    if (!shell?.registerShelfItem) return
+    if (!activeShell?.registerShelfItem) return
     disposeShelf?.()
     const stats = vault.getStats()
-    const badge = stats.sources + stats.media
-    disposeShelf = shell.registerShelfItem({
+    const badge = stats.sources
+    disposeShelf = activeShell.registerShelfItem({
       id: 'fundus-sources',
       section: 'sources',
       label: { en: 'Sources & Media', de: 'Quellen & Medien' },
@@ -141,72 +188,31 @@ function attachIvoryShell(ctx: Context, vault: FundusVault): () => void {
     })
   }
 
-  const run = (innerCtx: Context) => {
-    const shell = (innerCtx.ivoryShell ??
-      (typeof innerCtx.get === 'function' ? innerCtx.get('ivoryShell') : undefined)) as
-      | IvoryShellServiceLike
-      | undefined
-    if (!shell?.registerShelfItem) return
-    const localRefresh = () => {
-      disposeShelf?.()
-      const stats = vault.getStats()
-      const badge = stats.sources + stats.media
-      disposeShelf = shell.registerShelfItem({
-        id: 'fundus-sources',
-        section: 'sources',
-        label: { en: 'Sources & Media', de: 'Quellen & Medien' },
-        rightTabKind: 'fundus',
-        ...(badge > 0 ? { badge } : {}),
-      })
-    }
-    localRefresh()
+  withOptionalService<IvoryShellServiceLike>(ctx, 'ivoryShell', (innerCtx, shell) => {
+    if (!shell.registerShelfItem) return
+    activeShell = shell
+    refreshShelfBadge()
     innerCtx.effect(
       () => () => {
         disposeShelf?.()
         disposeShelf = undefined
+        activeShell = undefined
       },
       'fundus: ivoryShell shelf',
     )
-    // expose refresh via closure for HTTP mutate hook by assigning on ctx
-    ;(innerCtx as { __fundusRefreshShelf?: () => void }).__fundusRefreshShelf = localRefresh
-  }
-
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['ivoryShell'], run)
-  } else if (ctx.ivoryShell) {
-    run(ctx)
-  }
+  })
 
   return refreshShelfBadge
 }
 
 function attachHttp(ctx: Context, vault: FundusVault, onMutate: () => void): void {
-  const run = (innerCtx: Context) => {
-    const webServer = innerCtx.webServer as
-      | {
-          register: (route: {
-            kind: 'exact'
-            path: string
-            handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void | Promise<void>
-          }) => () => void
-        }
-      | undefined
-    if (!webServer?.register) return
+  withOptionalService<WebServerServiceLike>(ctx, 'webServer', (innerCtx, webServer) => {
+    if (!webServer.register) return
     const unregister = attachFundusRoutes(webServer.register.bind(webServer), vault, {
-      onMutate: () => {
-        const refresh =
-          (innerCtx as { __fundusRefreshShelf?: () => void }).__fundusRefreshShelf || onMutate
-        refresh()
-      },
+      onMutate,
     })
     innerCtx.effect(() => unregister, 'fundus: /api/fundus/*')
-  }
-
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['webServer'], run)
-  } else if (ctx.webServer) {
-    run(ctx)
-  }
+  })
 }
 
 export function apply(ctx: Context): void {
@@ -220,7 +226,8 @@ export function apply(ctx: Context): void {
     if (!config.enabled) return
 
     const vault = openFundusVault(config)
-    const service = createFundusService(vault)
+    const refreshShelf = attachIvoryShell(ctx, vault)
+    const service = createFundusService(vault, refreshShelf)
 
     if (typeof ctx.provide === 'function') {
       const withdraw = ctx.provide('fundus', service)
@@ -229,14 +236,10 @@ export function apply(ctx: Context): void {
       ;(ctx as { fundus?: FundusServiceLike }).fundus = service
     }
 
-    // Unit-test / headless fallback: tools present directly on ctx
-    if (ctx.tools?.register) {
-      registerPrimeTools(ctx, vault)
-    } else if (typeof ctx.inject === 'function') {
-      ctx.inject(['tools'], (inner) => registerPrimeTools(inner, vault))
-    }
+    withOptionalService<ToolsServiceLike>(ctx, 'tools', (inner, tools) => {
+      registerPrimeTools(inner, tools, vault)
+    })
 
-    const refreshShelf = attachIvoryShell(ctx, vault)
     attachGalley(ctx, vault)
     attachHttp(ctx, vault, refreshShelf)
 
@@ -258,7 +261,9 @@ export function apply(ctx: Context): void {
     }
   } catch (err) {
     try {
-      ctx.logger?.(PLUGIN)?.error?.('fundus apply failed: %s', err instanceof Error ? err.message : err)
+      ctx
+        .logger?.(PLUGIN)
+        ?.error?.('fundus apply failed: %s', err instanceof Error ? err.message : err)
     } catch {
       /* ignore */
     }

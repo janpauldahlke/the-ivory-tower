@@ -93,8 +93,16 @@ function FundusIcon(props) {
 // src/client/FundusPane.tsx
 var import_react = require("react");
 var import_jsx_runtime2 = require("react/jsx-runtime");
+function resolvePaneLocale(ctx) {
+  try {
+    const loc = typeof ctx?.get === "function" ? ctx.get("locale") : void 0;
+    return loc?.lang === "de" ? "de" : "en";
+  } catch {
+    return "en";
+  }
+}
 function FundusPane(props) {
-  const locale = props.ctx?.locale?.lang === "de" ? "de" : "en";
+  const locale = resolvePaneLocale(props.ctx);
   const [query, setQuery] = (0, import_react.useState)("");
   const [filter, setFilter] = (0, import_react.useState)("all");
   const [hits, setHits] = (0, import_react.useState)([]);
@@ -127,12 +135,17 @@ function FundusPane(props) {
     }
     setExpanded(hit.id);
     try {
-      const json = await (await fetch(`/api/fundus/item?id=${encodeURIComponent(hit.id)}`)).json();
-      setDetail(
-        hit.kind === "passage" ? `${json.text ?? ""}
+      const extra = hit.kind === "source" ? "&includePassages=1" : "";
+      const json = await (await fetch(`/api/fundus/item?id=${encodeURIComponent(hit.id)}${extra}`)).json();
+      if (hit.kind === "passage") {
+        setDetail(`${json.text ?? ""}
 
-sha256: ${json.quoteSha256 ?? ""}` : String(json.caption ?? hit.caption ?? "")
-      );
+sha256: ${json.quoteSha256 ?? ""}`);
+      } else if (hit.kind === "source") {
+        setDetail((json.passages ?? []).map((p) => `[${p.id} \xB7 ${p.locator}] ${p.text}`).join("\n\n"));
+      } else {
+        setDetail(String(json.caption ?? hit.caption ?? ""));
+      }
     } catch {
       setDetail("");
     }
@@ -178,8 +191,8 @@ sha256: ${json.quoteSha256 ?? ""}` : String(json.caption ?? hit.caption ?? "")
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-meta", children: hit.kind === "passage" ? hit.locator : `${hit.widthPx ?? "?"}\xD7${hit.heightPx ?? "?"} \xB7 ${hit.mimeType}` }),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: hit.kind === "passage" ? hit.snippet : hit.caption }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-meta", children: hit.kind === "passage" ? hit.locator : hit.kind === "source" ? `${hit.passageCount ?? 0} passages` : `${hit.widthPx ?? "?"}\xD7${hit.heightPx ?? "?"} \xB7 ${hit.mimeType}` }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: hit.kind === "media" ? hit.caption : hit.snippet }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("footer", { children: [
             hit.license,
             hit.tags?.length ? ` \xB7 ${hit.tags.join(", ")}` : ""
@@ -195,9 +208,16 @@ sha256: ${json.quoteSha256 ?? ""}` : String(json.caption ?? hit.caption ?? "")
 var name = PLUGIN;
 var inject = ["slots", "sidebarRightTabs"];
 var STYLE = `[data-dsh-fundus],.dsh-fundus-pane{--f-paper:var(--ivory-paper,#FAF7F2);--f-desk:var(--ivory-desk,#EFE9DF);--f-ink:var(--ivory-ink,#1C1917);--f-muted:var(--ivory-ink-muted,#57534E);--f-line:var(--ivory-line,#E3DCD0);--f-ok:var(--ivory-verified,#3D6B4F);color:var(--f-ink);font:13px/1.45 ui-sans-serif,system-ui,sans-serif}.dsh-fundus-pane{display:flex;flex-direction:column;gap:8px;height:100%;padding:8px;background:var(--f-paper)}.dsh-fundus-head{display:flex;justify-content:space-between;align-items:center;color:var(--f-muted);font-size:12px}.dsh-fundus-refresh,.dsh-fundus-pills button,.dsh-fundus-id{border:1px solid var(--f-line);background:var(--f-desk);color:var(--f-ink);border-radius:4px;cursor:pointer;padding:2px 8px}.dsh-fundus-search{width:100%;border:1px solid var(--f-line);border-radius:4px;padding:6px 8px;background:#fff;color:var(--f-ink)}.dsh-fundus-pills{display:flex;gap:4px;flex-wrap:wrap}.dsh-fundus-pills button.is-active{background:var(--f-ok);color:#fff;border-color:var(--f-ok)}.dsh-fundus-list{overflow:auto;display:flex;flex-direction:column;gap:8px}.dsh-fundus-card{display:flex;gap:8px;border-top:1px solid var(--f-line);padding-top:8px;cursor:pointer}.dsh-fundus-thumb{width:48px;height:48px;object-fit:cover;background:var(--f-desk);flex:none}.dsh-fundus-card-body{min-width:0;flex:1}.dsh-fundus-card header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.dsh-fundus-meta,.dsh-fundus-card footer,.dsh-fundus-empty{color:var(--f-muted);font-size:12px}.dsh-fundus-detail{white-space:pre-wrap;background:var(--f-desk);padding:8px;border-radius:4px;font-size:12px}.dsh-fundus-id{font-family:ui-monospace,monospace;font-size:11px}`;
+function resolveLocale(ctx) {
+  try {
+    const loc = typeof ctx.get === "function" ? ctx.get("locale") : void 0;
+    return loc?.lang === "de" ? "de" : "en";
+  } catch {
+    return "en";
+  }
+}
 function label(ctx, key) {
-  const loc = ctx.locale?.lang === "de" ? "de" : "en";
-  return t(loc, key);
+  return t(resolveLocale(ctx), key);
 }
 function apply(ctx) {
   if (typeof document !== "undefined" && !document.querySelector("style[data-dsh-fundus]")) {

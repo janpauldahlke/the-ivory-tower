@@ -38,7 +38,7 @@ function resolveFundusConfig(rawConfig, env = process.env) {
 
 // src/core/vault.ts
 import { mkdirSync as mkdirSync2, readFileSync as readFileSync3, readdirSync as readdirSync3, statSync, existsSync as existsSync3 } from "node:fs";
-import { basename, extname, join as join3, resolve as resolve3 } from "node:path";
+import { basename, dirname, extname, join as join3 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/core/blobs.ts
@@ -369,10 +369,19 @@ function sniffMedia(buf) {
 
 // src/core/missions.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync as readdirSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { homedir as homedir2 } from "node:os";
+import { isAbsolute as isAbsolute2, join as join2, resolve as resolve3 } from "node:path";
+function resolveUserPath(rawPath, cwd) {
+  const trimmed = rawPath.trim();
+  if (trimmed === "~") return homedir2();
+  if (trimmed.startsWith("~/")) return resolve3(homedir2(), trimmed.slice(2));
+  if (isAbsolute2(trimmed)) return resolve3(trimmed);
+  return resolve3(cwd || process.cwd(), trimmed);
+}
 function resolveMissionsRoot(cwd, missionsDir) {
-  if (missionsDir && missionsDir.trim()) return missionsDir.trim();
-  return join2(cwd || process.cwd(), ".dsh", "web-missions");
+  if (missionsDir && missionsDir.trim()) return resolveUserPath(missionsDir, cwd);
+  const base = cwd && cwd.trim() ? resolveUserPath(cwd) : process.cwd();
+  return join2(base, ".dsh", "web-missions");
 }
 function listMissionIds(missionsRoot, missionId, importAll = false) {
   if (missionId) return [missionId];
@@ -624,10 +633,111 @@ function extOf(filePath) {
 }
 function kindFromExt(ext) {
   if (ext === "md") return "markdown";
-  if (ext === "txt") return "text";
+  if (ext === "txt" || ext === "wiki") return "text";
   if (ext === "json") return "json-pack";
   if (["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(ext)) return "media-file";
   return null;
+}
+var SKIPPED_DIR_NAMES = /* @__PURE__ */ new Set(["node_modules", "galley-exports", "almanac", "dist", "out"]);
+var SKIPPED_FILE_NAMES = /* @__PURE__ */ new Set([
+  "agents.md",
+  "status.md",
+  "package.json",
+  "package-lock.json",
+  "tsconfig.json",
+  "cordis.patch.yml"
+]);
+function shouldSkipEntryName(name, isDir) {
+  if (!name || name.startsWith(".") || name.startsWith("~$")) return true;
+  const lower = name.toLowerCase();
+  if (isDir) return SKIPPED_DIR_NAMES.has(lower);
+  if (lower.endsWith(".tmp") || lower.endsWith(".swp")) return true;
+  return SKIPPED_FILE_NAMES.has(lower);
+}
+function slugifyTagPart(raw) {
+  return raw.replace(/ä/gi, "ae").replace(/ö/gi, "oe").replace(/ü/gi, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+}
+function deriveFolderTags(segment) {
+  const parts = segment.split(/\s+[-–—]\s+/).map(slugifyTagPart).filter((s) => s.length >= 2 && !/^\d+$/.test(s));
+  const full = slugifyTagPart(segment);
+  const out = new Set(parts);
+  if (full.length >= 2 && !/^\d+$/.test(full)) out.add(full);
+  return [...out];
+}
+function detectCourseTag(startDir) {
+  let cur = startDir;
+  for (let depth = 0; depth < 4; depth += 1) {
+    const marker = join3(cur, ".ivory-course.json");
+    if (existsSync3(marker)) {
+      try {
+        const parsed = JSON.parse(readFileSync3(marker, "utf8"));
+        if (typeof parsed?.slug === "string" && parsed.slug.trim()) {
+          return `course:${parsed.slug.trim().toLowerCase()}`;
+        }
+      } catch {
+      }
+    }
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+function unquoteYamlScalar(raw) {
+  const t = raw.trim();
+  if (t.startsWith('"') && t.endsWith('"') || t.startsWith("'") && t.endsWith("'")) {
+    return t.slice(1, -1).trim();
+  }
+  return t;
+}
+function parseYamlFrontmatter(rawText) {
+  if (!rawText.startsWith("---\n") && !rawText.startsWith("---\r\n")) return {};
+  const end = rawText.indexOf("\n---", 4);
+  if (end < 0) return {};
+  const block = rawText.slice(4, end).replace(/\r\n/g, "\n");
+  const meta = {};
+  const tags = [];
+  let inTagsList = false;
+  for (const line of block.split("\n")) {
+    if (inTagsList) {
+      const itemMatch = /^\s*-\s+(.+)$/.exec(line);
+      if (itemMatch) {
+        const v = unquoteYamlScalar(itemMatch[1]);
+        if (v) tags.push(v);
+        continue;
+      }
+      if (/^\S/.test(line)) inTagsList = false;
+    }
+    const kv = /^([A-Za-z0-9_]+)\s*:\s*(.*)$/.exec(line);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const rawVal = kv[2].trim();
+    if (key === "tags") {
+      if (!rawVal) {
+        inTagsList = true;
+      } else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+        for (const p of rawVal.slice(1, -1).split(",")) {
+          const v = unquoteYamlScalar(p);
+          if (v) tags.push(v);
+        }
+      } else {
+        const v = unquoteYamlScalar(rawVal);
+        if (v) tags.push(v);
+      }
+      continue;
+    }
+    const val = unquoteYamlScalar(rawVal);
+    if (!val) continue;
+    if (key === "title") meta.title = val;
+    else if (key === "author") meta.author = val;
+    else if (key === "citation") meta.citation = val;
+    else if (key === "publisheddate" || key === "published_date" || key === "date") meta.publishedDate = val;
+    else if (key === "language" || key === "lang") meta.language = val;
+    else if (key === "license") meta.license = val;
+    else if (key === "originurl" || key === "origin_url" || key === "url") meta.originUrl = val;
+  }
+  if (tags.length > 0) meta.tags = normalizeTags(tags);
+  return meta;
 }
 var FundusVault = class {
   db;
@@ -746,12 +856,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       lookupSourceBodies: (id) => this.lookupSourceBodies(id)
     });
   }
-  checkQuotes(packet, _cwd) {
+  checkQuotes(packet, _cwd, annotations) {
     const warnings = [];
+    const blockSheetMap = /* @__PURE__ */ new Map();
     for (const sheetId of packet.sheetOrder) {
       const sheet = packet.sheets[sheetId];
       if (!sheet) continue;
       for (const block of sheet.blocks) {
+        blockSheetMap.set(block.id, sheetId);
         if (!block.provenance) continue;
         const text = galleyInlinesToText(block.body);
         const res = this.verifyQuote({ text, provenance: block.provenance });
@@ -762,6 +874,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             sheetId,
             blockId: block.id,
             message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`
+          });
+        }
+      }
+    }
+    if (annotations?.length) {
+      for (const ann of annotations) {
+        if (ann.resolved || !ann.provenance) continue;
+        const text = galleyInlinesToText(ann.body);
+        const res = this.verifyQuote({ text, provenance: ann.provenance });
+        if (!res.ok) {
+          warnings.push({
+            code: res.code,
+            severity: "error",
+            sheetId: blockSheetMap.get(ann.blockId),
+            blockId: ann.blockId,
+            message: `Annotation ${ann.id} (block ${ann.blockId}) provenance ${ann.provenance.sourceId}: ${res.message ?? res.code}`
           });
         }
       }
@@ -990,8 +1118,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       sourceIds
     };
   }
-  ingestFile(filePath, meta = {}) {
-    const abs = resolve3(filePath);
+  ingestFile(filePath, meta = {}, cwd) {
+    const abs = resolveUserPath(filePath, cwd);
     if (!existsSync3(abs)) {
       return { ok: false, code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` };
     }
@@ -999,6 +1127,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     if (st.isDirectory()) {
       return this.ingestDirectory(abs, meta);
     }
+    const courseTag = detectCourseTag(dirname(abs));
+    const baseTags = courseTag ? mergeTags(meta.tags ?? [], [courseTag]) : normalizeTags(meta.tags);
+    const effectiveMeta = { ...meta, tags: baseTags };
     const ext = extOf(abs);
     const kind = kindFromExt(ext);
     if (!kind) {
@@ -1011,24 +1142,39 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     if (kind === "media-file") {
       return this.tagMedia({
         filePath: abs,
-        title: meta.title || basename(abs),
-        caption: meta.citation || meta.title || basename(abs),
-        tags: meta.tags,
-        license: meta.license,
-        originUrl: meta.originUrl,
-        language: meta.language
+        title: effectiveMeta.title || basename(abs),
+        caption: effectiveMeta.citation || effectiveMeta.title || basename(abs),
+        tags: effectiveMeta.tags,
+        license: effectiveMeta.license,
+        originUrl: effectiveMeta.originUrl,
+        language: effectiveMeta.language
       });
     }
     const raw = readFileSync3(abs, "utf8");
-    if (kind === "json-pack") {
-      return this.ingestJsonPack(raw, { ...meta, originPath: abs });
+    if (!raw.trim()) {
+      return {
+        ok: false,
+        code: "EMPTY_CONTENT",
+        message: `File is empty: ${basename(abs)}`
+      };
     }
+    if (kind === "json-pack") {
+      return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: abs });
+    }
+    const fm = kind === "markdown" ? parseYamlFrontmatter(raw) : {};
+    const mergedTags = mergeTags(effectiveMeta.tags ?? [], fm.tags ?? []);
     return this.ingestText(
       raw,
       {
-        ...meta,
-        title: meta.title || basename(abs, extname(abs)),
-        originPath: abs
+        title: effectiveMeta.title || fm.title || basename(abs, extname(abs)),
+        citation: effectiveMeta.citation || fm.citation,
+        author: effectiveMeta.author || fm.author,
+        publishedDate: effectiveMeta.publishedDate || fm.publishedDate,
+        language: effectiveMeta.language || fm.language,
+        license: effectiveMeta.license || fm.license,
+        originUrl: effectiveMeta.originUrl || fm.originUrl,
+        originPath: abs,
+        tags: mergedTags
       },
       kind
     );
@@ -1038,17 +1184,34 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     let totalPassages = 0;
     let deduplicatedBlobs = 0;
     let ingestedSources = 0;
-    const walk = (dir) => {
-      for (const name of readdirSync3(dir)) {
-        const p = join3(dir, name);
-        const st = statSync(p);
-        if (st.isDirectory()) {
-          walk(p);
+    let skippedFiles = 0;
+    const rootCourseTag = detectCourseTag(dirPath);
+    const rootTags = rootCourseTag ? mergeTags(meta.tags ?? [], [rootCourseTag]) : normalizeTags(meta.tags);
+    const walk = (dir, folderTags) => {
+      for (const entry of readdirSync3(dir, { withFileTypes: true })) {
+        const name = entry.name;
+        const isDir = entry.isDirectory();
+        if (shouldSkipEntryName(name, isDir)) {
+          if (!isDir) skippedFiles += 1;
           continue;
         }
+        const p = join3(dir, name);
+        if (isDir) {
+          walk(p, mergeTags(folderTags, deriveFolderTags(name)));
+          continue;
+        }
+        if (!entry.isFile()) continue;
         const kind = kindFromExt(extOf(p));
-        if (!kind) continue;
-        const res = this.ingestFile(p, meta);
+        if (!kind) {
+          skippedFiles += 1;
+          continue;
+        }
+        const res = this.ingestFile(p, {
+          ...meta,
+          // Never reuse a single-file title across every file in a directory walk
+          title: void 0,
+          tags: folderTags
+        });
         if (res.ok) {
           if (Array.isArray(res.sourceIds)) {
             sourceIds.push(...res.sourceIds);
@@ -1061,11 +1224,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             totalPassages += Number(res.passageCount ?? 0);
             if (res.deduplicated) deduplicatedBlobs += 1;
           }
+        } else {
+          skippedFiles += 1;
         }
       }
     };
-    walk(dirPath);
-    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, sourceIds };
+    walk(dirPath, rootTags);
+    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, skippedFiles, sourceIds };
   }
   importMission(args) {
     const root = resolveMissionsRoot(args.cwd, args.missionsDir);
@@ -1189,7 +1354,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         message: "filePath is required unless updating sourceId"
       };
     }
-    const abs = resolve3(args.filePath);
+    const abs = resolveUserPath(args.filePath, args.cwd);
     if (!existsSync3(abs)) {
       return { ok: false, code: "FILE_NOT_FOUND", message: `File not found: ${args.filePath}` };
     }
@@ -1260,8 +1425,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const language = input.language?.trim();
     const filters = [];
     const params = [];
-    if (kind === "passage" || kind === "source") {
+    if (kind === "passage") {
       filters.push(`f.entry_kind = 'passage'`);
+    } else if (kind === "source") {
+      filters.push(`s.source_kind != 'media'`);
     } else if (kind === "media") {
       filters.push(`f.entry_kind = 'media'`);
     }
@@ -1291,6 +1458,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             license: r.license,
             tags
           });
+        } else if (r.entry_kind === "source") {
+          hits.push({
+            kind: "source",
+            id: r.source_id,
+            sourceId: r.source_id,
+            title: r.title,
+            citation: r.citation,
+            passageCount: r.passage_count ?? 0,
+            license: r.license,
+            tags,
+            snippet: (r.snippet ?? "").slice(0, 240)
+          });
         } else {
           hits.push({
             kind: "passage",
@@ -1308,6 +1487,54 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
       return hits;
     };
+    if (kind === "source") {
+      if (isBrowseQuery(input.query)) {
+        const sql = `
+          SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
+                 s.license, s.tags_json, s.passage_count,
+                 (SELECT substr(p.body, 1, 240) FROM passages p WHERE p.source_id = s.source_id ORDER BY p.ordinal ASC LIMIT 1) AS snippet
+          FROM sources s
+          WHERE 1=1 ${filterSql}
+          ORDER BY s.updated_at DESC, s.source_id ASC
+          LIMIT ?
+        `;
+        const rows3 = this.db.prepare(sql).all(...params, limit);
+        return { ok: true, query: input.query, totalMatches: rows3.length, hits: mapHits(rows3) };
+      }
+      const { andExpr: andExpr2, orExpr: orExpr2, tokens: tokens2 } = sanitizeFts5Query(input.query);
+      if (!tokens2.length) {
+        return { ok: true, query: input.query, totalMatches: 0, hits: [] };
+      }
+      const runSourceMatch = (expr) => {
+        const sql = `
+          SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
+                 s.license, s.tags_json, s.passage_count,
+                 substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
+                 bm25(fundus_fts, 0, 0, 0, 5.0, 4.0, 3.0, 1.0) AS rank
+          FROM fundus_fts f
+          JOIN sources s ON s.source_id = f.source_id
+          LEFT JOIN passages p ON p.passage_id = f.entry_id
+          WHERE fundus_fts MATCH ? ${filterSql}
+          ORDER BY rank ASC, s.source_id ASC
+          LIMIT ?
+        `;
+        const rawRows = this.db.prepare(sql).all(expr, ...params, limit * 8);
+        const seen = /* @__PURE__ */ new Set();
+        const deduped = [];
+        for (const r of rawRows) {
+          if (seen.has(r.source_id)) continue;
+          seen.add(r.source_id);
+          deduped.push(r);
+          if (deduped.length >= limit) break;
+        }
+        return deduped;
+      };
+      let rows2 = runSourceMatch(andExpr2);
+      if (rows2.length === 0 && tokens2.length > 1) {
+        rows2 = runSourceMatch(orExpr2);
+      }
+      return { ok: true, query: input.query, totalMatches: rows2.length, hits: mapHits(rows2) };
+    }
     if (isBrowseQuery(input.query)) {
       const sql = `
         SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
@@ -1541,16 +1768,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     switch (name) {
       case "fundus_ingest": {
         if (typeof args.filePath === "string" && args.filePath) {
-          return this.ingestFile(args.filePath, {
-            title: typeof args.title === "string" ? args.title : void 0,
-            citation: typeof args.citation === "string" ? args.citation : void 0,
-            author: typeof args.author === "string" ? args.author : void 0,
-            publishedDate: typeof args.publishedDate === "string" ? args.publishedDate : void 0,
-            language: typeof args.language === "string" ? args.language : void 0,
-            license: typeof args.license === "string" ? args.license : void 0,
-            originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
-            tags: Array.isArray(args.tags) ? args.tags : void 0
-          });
+          return this.ingestFile(
+            args.filePath,
+            {
+              title: typeof args.title === "string" ? args.title : void 0,
+              citation: typeof args.citation === "string" ? args.citation : void 0,
+              author: typeof args.author === "string" ? args.author : void 0,
+              publishedDate: typeof args.publishedDate === "string" ? args.publishedDate : void 0,
+              language: typeof args.language === "string" ? args.language : void 0,
+              license: typeof args.license === "string" ? args.license : void 0,
+              originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
+              tags: Array.isArray(args.tags) ? args.tags : void 0
+            },
+            exec?.cwd
+          );
         }
         if (typeof args.content === "string") {
           const title = typeof args.title === "string" && args.title ? args.title : "Untitled";
@@ -1598,7 +1829,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           license: typeof args.license === "string" ? args.license : void 0,
           attribution: typeof args.attribution === "string" ? args.attribution : void 0,
           originUrl: typeof args.originUrl === "string" ? args.originUrl : void 0,
-          language: typeof args.language === "string" ? args.language : void 0
+          language: typeof args.language === "string" ? args.language : void 0,
+          cwd: exec?.cwd
         });
       }
       case "fundus_delete": {

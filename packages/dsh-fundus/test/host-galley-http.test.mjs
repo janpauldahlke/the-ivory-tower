@@ -8,11 +8,12 @@ import { apply, name, inject } from '../lib/index.js'
 import { computeQuoteSha256 } from '../lib/core.mjs'
 
 function createMockCtx(opts = {}) {
-  const injected = new Set(opts.injected ?? ['tools', 'galley', 'webServer', 'ivoryShell'])
+  const available = new Set(opts.injected ?? ['tools', 'galley', 'webServer', 'ivoryShell'])
   const effects = []
   const tools = []
   const routes = new Map()
   const shelf = []
+  const annotations = opts.annotations ?? []
   let preflight = null
   let provided = null
 
@@ -34,7 +35,7 @@ function createMockCtx(opts = {}) {
         }
       },
       getStore() {
-        return { listAnnotations: () => [] }
+        return { listAnnotations: () => annotations }
       },
     },
     ivoryShell: {
@@ -63,53 +64,55 @@ function createMockCtx(opts = {}) {
     },
     inject(names, fn) {
       for (const n of names) {
-        if (!injected.has(n)) return
+        if (!available.has(n)) return
       }
-      fn(proxy)
+      fn(makeScopedProxy(new Set(names)))
     },
     effect(fn, label) {
       const disposer = fn()
       effects.push({ label, disposer })
     },
     get(n) {
-      return target[n]
+      return available.has(n) ? target[n] : undefined
     },
     logger() {
       return { debug() {}, error() {} }
     },
   }
 
-  const proxy = new Proxy(target, {
-    get(t, prop, receiver) {
-      if (typeof prop === 'symbol') return Reflect.get(t, prop, receiver)
-      if (
-        prop === 'effect' ||
-        prop === 'inject' ||
-        prop === 'provide' ||
-        prop === 'get' ||
-        prop === 'config' ||
-        prop === 'logger' ||
-        prop === 'tools' ||
-        prop === 'fundus' ||
-        prop === '__fundusRefreshShelf'
-      ) {
-        return Reflect.get(t, prop, receiver)
-      }
-      if (!injected.has(prop) && !(prop in t && typeof t[prop] === 'function')) {
-        // Cordis Proxy Trap simulation for optional services
-        if (['galley', 'ivoryShell', 'webServer'].includes(prop) && !injected.has(prop)) {
-          throw new Error(`cannot get property "${prop}" without inject`)
+  function makeScopedProxy(allowedServices) {
+    return new Proxy(target, {
+      get(t, prop, receiver) {
+        if (typeof prop === 'symbol') return Reflect.get(t, prop, receiver)
+        if (
+          prop === 'effect' ||
+          prop === 'inject' ||
+          prop === 'provide' ||
+          prop === 'get' ||
+          prop === 'config' ||
+          prop === 'logger' ||
+          prop === 'fundus'
+        ) {
+          return Reflect.get(t, prop, receiver)
         }
-      }
-      return Reflect.get(t, prop, receiver)
-    },
-    set(t, prop, value) {
-      t[prop] = value
-      return true
-    },
-  })
+        if (['tools', 'galley', 'ivoryShell', 'webServer', 'locale'].includes(prop)) {
+          if (!allowedServices.has(prop)) {
+            throw new Error(`cannot get property "${prop}" without inject`)
+          }
+        }
+        return Reflect.get(t, prop, receiver)
+      },
+      set(t, prop, value) {
+        t[prop] = value
+        return true
+      },
+    })
+  }
 
-  return { ctx: proxy, tools, routes, shelf, effects, getPreflight: () => preflight, getProvided: () => provided }
+  // Root context has inject: [] -> zero services allowed via direct property access!
+  const rootProxy = makeScopedProxy(new Set())
+
+  return { ctx: rootProxy, tools, routes, shelf, effects, getPreflight: () => preflight, getProvided: () => provided }
 }
 
 async function withServer(routes, fn) {
@@ -135,8 +138,10 @@ async function withServer(routes, fn) {
 describe('host face — tools, galley, http', () => {
   it('registers only 2 Prime-11 tools and 4 tail tools; sync preflight; HTTP routes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fundus-host-'))
-    const { ctx, tools, routes, effects, getPreflight, getProvided } = createMockCtx({
+    const annotations = []
+    const { ctx, tools, routes, shelf, effects, getPreflight, getProvided } = createMockCtx({
       vaultDir: dir,
+      annotations,
     })
     try {
       assert.equal(name, 'dsh-fundus')
@@ -189,10 +194,19 @@ describe('host face — tools, galley, http', () => {
           },
         },
       }
+      annotations.push({
+        id: 'ann-1',
+        blockId: 'b1',
+        body: [{ t: 'text', v: 'Fabricated quote inside an unresolved annotation body.' }],
+        provenance: { sourceId: pasId, quoteSha256: goodSha },
+        resolved: false,
+      })
       const warnings = pf.check(packet, dir)
       assert.equal(Array.isArray(warnings), true)
       assert.notEqual(typeof warnings?.then, 'function')
-      assert.ok(warnings.some((w) => w.code === 'FUNDUS_QUOTE_DRIFT' && w.severity === 'error'))
+      assert.equal(warnings.length, 2)
+      assert.ok(warnings.every((w) => w.code === 'FUNDUS_QUOTE_DRIFT' && w.severity === 'error'))
+      assert.ok(shelf.some((s) => s.id === 'fundus-sources' && s.badge === 1))
 
       assert.ok(routes.has('/api/fundus/health'))
       assert.ok(routes.has('/api/fundus/blob'))
