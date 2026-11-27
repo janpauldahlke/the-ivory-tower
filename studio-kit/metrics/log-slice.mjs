@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * Append one structured engineering telemetry row to metrics/ledger.jsonl
- * (for budget tracking + company tech-talk data).
+ * Ivory Tower — Engineering & Tech-Talk Telemetry CLI (`metrics/ledger.jsonl`).
  *
- * Example:
- *   node studio-kit/metrics/log-slice.mjs \
- *     --brick dsh-fundus --slice m1-fts5 --engine cursor-auto \
- *     --wall-min 14 --turns 3 --steps 28 --tok-s 58.4 \
- *     --usd 0.00 --tests 18 --defects 1 --notes "Caught missing WAL pragma in review"
+ * Modes:
+ * 1. Append one slice row (NOTE: `--tests` is INCREMENTAL new tests added in this slice, not cumulative suite size!):
+ *    node studio-kit/metrics/log-slice.mjs \
+ *      --brick dsh-plates --slice m1 --engine cursor-auto \
+ *      --wall-min 55 --usd 0.00 --tests 24 --defects 6 --notes "..."
+ *
+ * 2. Print curated Markdown summary tables (by Engine Lane + by Brick) for tech-talk slides:
+ *    node studio-kit/metrics/log-slice.mjs --summary
  */
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,9 +30,76 @@ function parseArgs(argv) {
   return out
 }
 
+function readLedger() {
+  if (!existsSync(ledgerPath)) return []
+  return readFileSync(ledgerPath, 'utf8')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+}
+
+function printSummary() {
+  const rows = readLedger()
+  if (rows.length === 0) {
+    console.log('[ivory-metrics] ledger is empty.')
+    return
+  }
+
+  const byEngine = new Map()
+  const byBrick = new Map()
+
+  for (const r of rows) {
+    const eng = byEngine.get(r.engine) ?? { slices: 0, wallMin: 0, usd: 0, tests: 0, defects: 0 }
+    eng.slices += 1
+    eng.wallMin += Number(r.wall_min ?? 0)
+    eng.usd += Number(r.est_usd ?? 0)
+    eng.tests += Number(r.tests_added ?? 0)
+    eng.defects += Number(r.review_defects_found ?? 0)
+    byEngine.set(r.engine, eng)
+
+    const br = byBrick.get(r.brick) ?? { slices: 0, wallMin: 0, usd: 0, tests: 0, defects: 0, engines: new Set() }
+    br.slices += 1
+    br.wallMin += Number(r.wall_min ?? 0)
+    br.usd += Number(r.est_usd ?? 0)
+    br.tests += Number(r.tests_added ?? 0)
+    br.defects += Number(r.review_defects_found ?? 0)
+    br.engines.add(r.engine)
+    byBrick.set(r.brick, br)
+  }
+
+  console.log('### Ivory Tower — Multi-Engine Division of Labor (Tech-Talk Summary)\n')
+  console.log('| Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Est. USD |')
+  console.log('|---|---:|---:|---:|---:|---:|')
+  for (const [engine, s] of byEngine.entries()) {
+    console.log(
+      `| \`${engine}\` | ${s.slices} | ${s.wallMin.toFixed(1)} | ${s.tests} | ${s.defects} | $${s.usd.toFixed(2)} |`,
+    )
+  }
+
+  console.log('\n### Per-Brick Breakdown\n')
+  console.log('| Brick | Engines | Slices | Wall Min | Tests | Defects Caught | Est. USD |')
+  console.log('|---|---|---:|---:|---:|---:|---:|')
+  for (const [brick, b] of byBrick.entries()) {
+    console.log(
+      `| \`${brick}\` | ${[...b.engines].join(' + ')} | ${b.slices} | ${b.wallMin.toFixed(1)} | ${b.tests} | ${b.defects} | $${b.usd.toFixed(2)} |`,
+    )
+  }
+}
+
 const args = parseArgs(process.argv)
+
+if (args.summary === 'true' || args.report === 'true') {
+  printSummary()
+  process.exit(0)
+}
+
 if (!args.brick || !args.slice || !args.engine) {
-  console.error('Usage: log-slice.mjs --brick <name> --slice <id> --engine <carbon|cursor-auto|qwen38-local|openrouter> [--wall-min N] [--turns N] [--steps N] [--tok-s N] [--usd N] [--tests N] [--defects N] [--notes "..."]')
+  console.error(
+    'Usage:\n' +
+      '  log-slice.mjs --brick <name> --slice <id> --engine <carbon|cursor-auto|qwen38-local|openrouter> [--wall-min N] [--turns N] [--steps N] [--tok-s N] [--usd N] [--tests <incremental-N>] [--defects N] [--notes "..."]\n' +
+      '  log-slice.mjs --summary',
+  )
   process.exit(1)
 }
 
