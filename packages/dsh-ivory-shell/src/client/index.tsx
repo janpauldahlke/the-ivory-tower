@@ -12,7 +12,7 @@ import type { ClientConfigFormsServiceLike, Context } from '@deepseek-ai/cordis'
 import { PLUGIN, VERSION } from '../shared/types.ts'
 import { DE_MESSAGES, EN_MESSAGES } from '../shared/i18n.ts'
 import { IVORY_THEME_TOKENS, buildIvoryStylesheet } from '../core/theme.ts'
-import { createIvoryDeskStore } from './deskClient.ts'
+import { createIvoryDeskStore, safeClientGet } from './deskClient.ts'
 import { IvoryBrandMark, IvoryHeroBrandMark, createIvoryBrandName } from './Brand.tsx'
 import { createStudioShelf } from './StudioShelf.tsx'
 import { createStartDeskFrame } from './StartDesk.tsx'
@@ -23,9 +23,7 @@ export const name = PLUGIN
 export const inject = ['slots', 'theme', 'locale']
 
 function seedCompactTranscriptOnce(ctx: Context): () => void {
-  const formsSvc = (ctx.get?.('configForms') ?? ctx.configForms) as
-    | ClientConfigFormsServiceLike
-    | undefined
+  const formsSvc = safeClientGet<ClientConfigFormsServiceLike>(ctx, 'configForms')
   const chatForm = formsSvc?.get?.('ui-chat')
   if (!chatForm || typeof chatForm.getSnapshot !== 'function') {
     return () => {}

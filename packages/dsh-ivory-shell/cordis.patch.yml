@@ -21,9 +21,6 @@
 - id: ui-settings-shell
   disabled: true
 
-- id: workspace-changes
-  disabled: true
-
 - id: harness-dev-context
   disabled: true
 

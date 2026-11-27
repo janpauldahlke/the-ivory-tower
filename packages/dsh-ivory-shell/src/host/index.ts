@@ -78,12 +78,20 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
   let workspaceRegistryRef: WorkspaceRegistryLike | undefined
   let syncChain: Promise<void> = Promise.resolve()
 
+  const safeGet = <T>(c: Context, key: string): T | undefined => {
+    try {
+      if (typeof c.get === 'function') return c.get<T>(key)
+      return (c as Record<string, unknown>)[key] as T | undefined
+    } catch {
+      return undefined
+    }
+  }
+
   const getGalley = (): GalleyServiceLike | undefined =>
-    galleyRef ?? ((ctx as Record<string, unknown>).galley as GalleyServiceLike | undefined)
+    galleyRef ?? safeGet<GalleyServiceLike>(ctx, 'galley')
 
   const getWorkspaceRegistry = (): WorkspaceRegistryLike | undefined =>
-    workspaceRegistryRef ??
-    ((ctx as Record<string, unknown>).workspaceRegistry as WorkspaceRegistryLike | undefined)
+    workspaceRegistryRef ?? safeGet<WorkspaceRegistryLike>(ctx, 'workspaceRegistry')
 
   const enqueueSync = <T>(task: () => Promise<T>): Promise<T> => {
     const next = syncChain.then(task, task)
@@ -138,7 +146,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
   // 1. Optional peer attachment: `galley`
   if (typeof ctx.inject === 'function') {
     ctx.inject(['galley'], (gCtx) => {
-      const g = (gCtx as Record<string, unknown>).galley as GalleyServiceLike | undefined
+      const g = safeGet<GalleyServiceLike>(gCtx, 'galley')
       if (!g) return
       galleyRef = g
       gCtx.effect?.(
@@ -154,9 +162,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
   let registrySyncedViaInject = false
   if (typeof ctx.inject === 'function') {
     ctx.inject(['workspaceRegistry'], (wCtx) => {
-      const reg = (wCtx as Record<string, unknown>).workspaceRegistry as
-        | WorkspaceRegistryLike
-        | undefined
+      const reg = safeGet<WorkspaceRegistryLike>(wCtx, 'workspaceRegistry')
       if (!reg) return
       workspaceRegistryRef = reg
       registrySyncedViaInject = true
@@ -169,9 +175,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
       triggerStartupSync(reg)
     })
   }
-  const directRegistry = (ctx as Record<string, unknown>).workspaceRegistry as
-    | WorkspaceRegistryLike
-    | undefined
+  const directRegistry = safeGet<WorkspaceRegistryLike>(ctx, 'workspaceRegistry')
   if (directRegistry && !registrySyncedViaInject) {
     workspaceRegistryRef = directRegistry
     triggerStartupSync(directRegistry)
@@ -255,11 +259,12 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (webCtx) => {
-      mountRoutes(webCtx, webCtx.webServer)
+      mountRoutes(webCtx, safeGet<WebServerServiceLike>(webCtx, 'webServer'))
     })
   }
-  if (ctx.webServer) {
-    mountRoutes(ctx, ctx.webServer)
+  const directWebServer = safeGet<WebServerServiceLike>(ctx, 'webServer')
+  if (directWebServer) {
+    mountRoutes(ctx, directWebServer)
   }
 
   try {

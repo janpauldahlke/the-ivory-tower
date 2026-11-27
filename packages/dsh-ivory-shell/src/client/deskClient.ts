@@ -291,8 +291,17 @@ export function useDeskSnapshot(
   return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd)
 }
 
+export function safeClientGet<T>(ctx: Context, key: string): T | undefined {
+  try {
+    if (typeof ctx.get === 'function') return ctx.get<T>(key)
+    return (ctx as Record<string, unknown>)[key] as T | undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function readCurrentLocale(ctx: Context): IvoryLocale {
-  const locSvc = (ctx.get?.('locale') ?? ctx.locale) as Context['locale']
+  const locSvc = safeClientGet<Context['locale']>(ctx, 'locale')
   const raw =
     locSvc?.current ??
     locSvc?.locale ??
@@ -305,7 +314,7 @@ export function useIvoryLocale(ctx: Context): IvoryLocale {
   const [locale, setLocale] = useState<IvoryLocale>(() => readCurrentLocale(ctx))
   useEffect(() => {
     setLocale(readCurrentLocale(ctx))
-    const locSvc = (ctx.get?.('locale') ?? ctx.locale) as Context['locale']
+    const locSvc = safeClientGet<Context['locale']>(ctx, 'locale')
     if (locSvc && typeof locSvc.subscribe === 'function') {
       return locSvc.subscribe(() => {
         setLocale(readCurrentLocale(ctx))
@@ -412,17 +421,15 @@ export function computeSlotRuntimeState(
 // ── Defensive Client UI Service Actions ──
 
 function getUiWorkspace(ctx: Context): ClientUiWorkspaceServiceLike | undefined {
-  return (ctx.get?.('uiWorkspace') ?? ctx.uiWorkspace) as ClientUiWorkspaceServiceLike | undefined
+  return safeClientGet<ClientUiWorkspaceServiceLike>(ctx, 'uiWorkspace')
 }
 
 function getWorkspacesService(ctx: Context): ClientWorkspacesServiceLike | undefined {
-  return (ctx.get?.('workspaces') ?? ctx.workspaces) as ClientWorkspacesServiceLike | undefined
+  return safeClientGet<ClientWorkspacesServiceLike>(ctx, 'workspaces')
 }
 
 function getSidebarRight(ctx: Context): ClientSidebarRightServiceLike | undefined {
-  return (ctx.get?.('sidebarRight') ?? ctx.sidebarRight) as
-    | ClientSidebarRightServiceLike
-    | undefined
+  return safeClientGet<ClientSidebarRightServiceLike>(ctx, 'sidebarRight')
 }
 
 export function openRightTabSafe(ctx: Context, tabKind = 'galley'): void {

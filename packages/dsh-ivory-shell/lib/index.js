@@ -1006,8 +1006,16 @@ function apply(ctx, rawConfig) {
   let galleyRef;
   let workspaceRegistryRef;
   let syncChain = Promise.resolve();
-  const getGalley = () => galleyRef ?? ctx.galley;
-  const getWorkspaceRegistry = () => workspaceRegistryRef ?? ctx.workspaceRegistry;
+  const safeGet = (c, key) => {
+    try {
+      if (typeof c.get === "function") return c.get(key);
+      return c[key];
+    } catch {
+      return void 0;
+    }
+  };
+  const getGalley = () => galleyRef ?? safeGet(ctx, "galley");
+  const getWorkspaceRegistry = () => workspaceRegistryRef ?? safeGet(ctx, "workspaceRegistry");
   const enqueueSync = (task) => {
     const next = syncChain.then(task, task);
     syncChain = next.then(
@@ -1050,7 +1058,7 @@ function apply(ctx, rawConfig) {
   };
   if (typeof ctx.inject === "function") {
     ctx.inject(["galley"], (gCtx) => {
-      const g = gCtx.galley;
+      const g = safeGet(gCtx, "galley");
       if (!g) return;
       galleyRef = g;
       gCtx.effect?.(
@@ -1064,7 +1072,7 @@ function apply(ctx, rawConfig) {
   let registrySyncedViaInject = false;
   if (typeof ctx.inject === "function") {
     ctx.inject(["workspaceRegistry"], (wCtx) => {
-      const reg = wCtx.workspaceRegistry;
+      const reg = safeGet(wCtx, "workspaceRegistry");
       if (!reg) return;
       workspaceRegistryRef = reg;
       registrySyncedViaInject = true;
@@ -1077,7 +1085,7 @@ function apply(ctx, rawConfig) {
       triggerStartupSync(reg);
     });
   }
-  const directRegistry = ctx.workspaceRegistry;
+  const directRegistry = safeGet(ctx, "workspaceRegistry");
   if (directRegistry && !registrySyncedViaInject) {
     workspaceRegistryRef = directRegistry;
     triggerStartupSync(directRegistry);
@@ -1151,11 +1159,12 @@ function apply(ctx, rawConfig) {
   };
   if (typeof ctx.inject === "function") {
     ctx.inject(["webServer"], (webCtx) => {
-      mountRoutes(webCtx, webCtx.webServer);
+      mountRoutes(webCtx, safeGet(webCtx, "webServer"));
     });
   }
-  if (ctx.webServer) {
-    mountRoutes(ctx, ctx.webServer);
+  const directWebServer = safeGet(ctx, "webServer");
+  if (directWebServer) {
+    mountRoutes(ctx, directWebServer);
   }
   try {
     ctx.logger?.(PLUGIN)?.debug?.("%s@%s mounted (coursesRoot=%s)", PLUGIN, VERSION, config.coursesRoot);

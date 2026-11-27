@@ -886,8 +886,16 @@ function useDeskSnapshot(store, cwd, sessionId, isTurnBusy) {
   }, [store, cwd, sessionId, isTurnBusy]);
   return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd);
 }
+function safeClientGet(ctx, key) {
+  try {
+    if (typeof ctx.get === "function") return ctx.get(key);
+    return ctx[key];
+  } catch {
+    return void 0;
+  }
+}
 function readCurrentLocale(ctx) {
-  const locSvc = ctx.get?.("locale") ?? ctx.locale;
+  const locSvc = safeClientGet(ctx, "locale");
   const raw = locSvc?.current ?? locSvc?.locale ?? locSvc?.getLocale?.() ?? (typeof navigator !== "undefined" ? navigator.language : "en");
   return normalizeLocale(raw);
 }
@@ -895,7 +903,7 @@ function useIvoryLocale(ctx) {
   const [locale, setLocale] = (0, import_react.useState)(() => readCurrentLocale(ctx));
   (0, import_react.useEffect)(() => {
     setLocale(readCurrentLocale(ctx));
-    const locSvc = ctx.get?.("locale") ?? ctx.locale;
+    const locSvc = safeClientGet(ctx, "locale");
     if (locSvc && typeof locSvc.subscribe === "function") {
       return locSvc.subscribe(() => {
         setLocale(readCurrentLocale(ctx));
@@ -966,13 +974,13 @@ function computeSlotRuntimeState(explicitSessionId, workspaces, sessions, status
   };
 }
 function getUiWorkspace(ctx) {
-  return ctx.get?.("uiWorkspace") ?? ctx.uiWorkspace;
+  return safeClientGet(ctx, "uiWorkspace");
 }
 function getWorkspacesService(ctx) {
-  return ctx.get?.("workspaces") ?? ctx.workspaces;
+  return safeClientGet(ctx, "workspaces");
 }
 function getSidebarRight(ctx) {
-  return ctx.get?.("sidebarRight") ?? ctx.sidebarRight;
+  return safeClientGet(ctx, "sidebarRight");
 }
 function openRightTabSafe(ctx, tabKind = "galley") {
   try {
@@ -1653,7 +1661,7 @@ function createStatusBar(ctx, deskStore) {
 var name = PLUGIN;
 var inject = ["slots", "theme", "locale"];
 function seedCompactTranscriptOnce(ctx) {
-  const formsSvc = ctx.get?.("configForms") ?? ctx.configForms;
+  const formsSvc = safeClientGet(ctx, "configForms");
   const chatForm = formsSvc?.get?.("ui-chat");
   if (!chatForm || typeof chatForm.getSnapshot !== "function") {
     return () => {
