@@ -16,7 +16,7 @@ Three engines, all optional (D-M7.2 / P_08):
 
 | Engine | Transport | Config |
 | --- | --- | --- |
-| **Serper.dev** | HTTP JSON — `POST https://google.serper.dev/search` → `organic[{title,link,snippet}]` | `serperApiKey` (config first) / `SERPER_API_KEY` (env bootstrap); optional `serperEndpoint` / `SERPER_ENDPOINT` |
+| **Serper.dev** | HTTP JSON — `POST https://google.serper.dev/search` → `organic[{title,link,snippet}]` | `SERPER_API_KEY` in profile/process env (`~/.dsh/.env`); optional cwd `serperApiKey` override; optional `serperEndpoint` / `SERPER_ENDPOINT` |
 | **`browser39 search`** | CLI — npm `@aquintanar/browser39@2.0.0` `bin.js` (not PATH cargo) | `browser39Bin` / `BROWSER39_BIN` (default auto) |
 | **SearXNG** | HTTP JSON — `GET {endpoint}/search?q=…&format=json` → `results[{url,title,content}]` | `searxngEndpoint` / `SEARXNG_ENDPOINT` (default `http://127.0.0.1:8888/searxng` — not :8080, that port is llama) |
 
@@ -65,7 +65,7 @@ the first tool (no auto-search on `mission_start`).
 
 | Knob | Default | Env |
 | --- | --- | --- |
-| `serperApiKey` | `""` (off) | `SERPER_API_KEY` (fill-in when config empty; **config wins**) |
+| `serperApiKey` | `""` | optional cwd override; prefer **`SERPER_API_KEY`** in `~/.dsh/.env` (profile — all plugins see it) |
 | `serperEndpoint` | `https://google.serper.dev/search` | `SERPER_ENDPOINT` |
 | `searxngEndpoint` | `http://127.0.0.1:8888/searxng` | `SEARXNG_ENDPOINT` |
 | `browser39Bin` | `browser39` (npm resolve) | `BROWSER39_BIN` |
@@ -76,8 +76,10 @@ the first tool (no auto-search on `mission_start`).
 | `categorizerTimeoutMs` | `5000` | `CATEGORIZER_TIMEOUT_MS` |
 | `aliasWebSearch` | `false` | `ALIAS_WEB_SEARCH` |
 
-Empty string on an engine knob disables that engine. Never commit or log a real
-Serper key.
+Empty string on an engine knob disables that engine. Put the Serper key in
+**`~/.dsh/.env`** as `SERPER_API_KEY=…` (DSH `loadLayeredEnv` — shared by every
+plugin in the profile). Never commit or log a real key; do not put it in a
+workspace repo.
 
 ## LLM categorizer (opt-in, P_04)
 

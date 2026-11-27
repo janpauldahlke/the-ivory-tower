@@ -261,9 +261,9 @@ function readDiscoveryConfig(cwd, env = process.env) {
   return config;
 }
 function resolveSerperApiKey(config, env = process.env) {
-  const fromConfig = config.serperApiKey.trim();
-  if (fromConfig) return fromConfig;
-  return (env.SERPER_API_KEY ?? "").trim();
+  const fromEnv = (env.SERPER_API_KEY ?? "").trim();
+  if (fromEnv) return fromEnv;
+  return config.serperApiKey.trim();
 }
 function llmConfigFrom(config) {
   if (!config.categorizerEndpoint.trim()) return null;

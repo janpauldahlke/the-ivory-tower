@@ -10,8 +10,9 @@
  *   3. env overrides: SEARXNG_ENDPOINT, BROWSER39_BIN, RECEIPT_CHAR_BUDGET,
  *      SERPER_ENDPOINT, …
  *
- * Serper API key (P_08): **config.serperApiKey first**, else env
- * `SERPER_API_KEY` as bootstrap fill-in. Never log or echo the key.
+ * Serper API key (P_08): **profile/process `SERPER_API_KEY` first**
+ * (`~/.dsh/.env` via DSH loadLayeredEnv — shared by all plugins). Optional
+ * cwd `config.serperApiKey` only as override. Never log or echo the key.
  *
  * A knob set to the EMPTY STRING disables that engine (the tool layer then
  * reports it as absent → no_engine).
@@ -29,8 +30,8 @@ import type { DiscoveryEngineKind } from './discovery-port.ts'
 
 export interface DiscoveryConfig {
   /**
-   * Serper.dev API key (P_08). Empty = try `SERPER_API_KEY` env at resolve time.
-   * Never log. Prefer config.json for lasting ops; env is bootstrap.
+   * Optional Serper.dev API key override (P_08). Prefer profile/process
+   * `SERPER_API_KEY` (`~/.dsh/.env`). Never log.
    */
   serperApiKey: string
   /** Serper POST URL (proxies / mirrors). Default google.serper.dev/search. */
@@ -231,7 +232,7 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
     }
   }
   // env overrides win over the file for non-secret knobs (operator can redirect
-  // without touching disk). Serper *key* is config-first; see resolveSerperApiKey.
+  // without touching disk). Serper *key*: env/profile first — see resolveSerperApiKey.
   const serperEndpoint = env.SERPER_ENDPOINT
   if (serperEndpoint !== undefined) config.serperEndpoint = serperEndpoint
   const endpoint = env.SEARXNG_ENDPOINT
@@ -264,16 +265,17 @@ export function readDiscoveryConfig(cwd: string, env: NodeJS.ProcessEnv = proces
 }
 
 /**
- * Serper key resolve (P_08): non-empty `config.serperApiKey` → else
- * `SERPER_API_KEY` env → else absent. Never log the return value.
+ * Serper key resolve (P_08): non-empty `SERPER_API_KEY` (profile/process,
+ * typically `~/.dsh/.env`) → else optional cwd `config.serperApiKey` → else
+ * absent. Never log the return value.
  */
 export function resolveSerperApiKey(
   config: DiscoveryConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const fromConfig = config.serperApiKey.trim()
-  if (fromConfig) return fromConfig
-  return (env.SERPER_API_KEY ?? '').trim()
+  const fromEnv = (env.SERPER_API_KEY ?? '').trim()
+  if (fromEnv) return fromEnv
+  return config.serperApiKey.trim()
 }
 
 export function llmConfigFrom(config: DiscoveryConfig): {
