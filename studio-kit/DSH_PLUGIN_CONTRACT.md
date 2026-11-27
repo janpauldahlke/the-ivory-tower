@@ -1,5 +1,7 @@
 # DeepSeek Harness (`dsh`) Out-of-Tree Plugin Contract
 
+**Pinned & Verified Upstream Target:** `@deepseek-ai/deepseek-harness` `0.2.2-rc.5` (`commit 9c2670d3bc`, `2026-11-18`).
+
 Self-contained reference for all Ivory Tower `dsh-*` plugins. **Do not grep `../` sibling repos** — everything needed to build, typecheck, register tools/routes/slots, and test a dual-face `dsh` plugin is documented below.
 
 ---
@@ -67,15 +69,21 @@ ctx.inject(['galley'], (innerCtx) => {
 
 ## 3. Registering Model Tools (`ctx.tools.register`)
 
+- **CRITICAL JSON SCHEMA RULE:** `ctx.tools.register` passes `parameters` **raw onto the LLM wire** (unlike internal `defineTool`, it does **NOT** compile flat `{ key: { type: 'string', required: true } }` shorthands!). `parameters` **MUST** be a valid root JSON Schema object (`{ type: 'object', additionalProperties: false, properties: { ... }, required: [...] }`), or OpenRouter / `llama-server` grammar builders will reject the request with HTTP 400!
 - Note `output.render` takes **`(args, value)`** (2 parameters — value is second!):
 ```ts
 const disposeTool = ctx.tools.register({
   name: 'fundus_search',
-  description: 'Search indexed documents, verbatim source passages, and tagged media.',
+  description: 'Search indexed sources, verbatim source passages, and tagged media.',
   parameters: {
-    query: { type: 'string', required: true, description: 'FTS5 / keyword query' },
-    kind: { type: 'string', enum: ['all', 'passage', 'document', 'media'] },
-    limit: { type: 'integer', description: 'Max hits (1..25, default 8)' },
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      query: { type: 'string', description: 'FTS5 / keyword query' },
+      kind: { type: 'string', enum: ['all', 'passage', 'source', 'media'] },
+      limit: { type: 'integer', minimum: 1, maximum: 25, description: 'Max hits (1..25, default 8)' },
+    },
+    required: ['query'],
   },
   output: {
     schema: { type: 'object' },
@@ -93,7 +101,7 @@ ctx.effect(() => disposeTool, 'fundus: tool fundus_search')
 ```
 
 ### Strict Per-`op` Schema Discipline (`eris` Pattern)
-When consolidating multiple operations behind one tool (`op: 'add' | 'remove' | ...`), avoid flat optional parameter soup where possible, and validate exact per-`op` required fields deterministically at the top of `execute()` returning structured `{ ok: false, code, message }` error receipts (never throwing uncaught exceptions that abort an agent turn). For gateway dispatchers (`studio_call_tool`), pass `argsJson: { type: 'string', required: true }` rather than free-form `{ type: 'object' }` so OpenAI/OpenRouter `strict: true` never rejects the tool catalog with HTTP 400.
+When consolidating multiple operations behind one tool (`op: 'add' | 'remove' | ...`), validate exact per-`op` required fields deterministically at the top of `execute()` returning structured `{ ok: false, code, message }` error receipts (never throwing uncaught exceptions that abort an agent turn). For gateway dispatchers (`studio_call_tool`), `dsh` supports `args: { type: 'object', additionalProperties: true }` directly on `ctx.tools.register` (eliminating double-escaped JSON strings on local models; accept an optional JSON-string fallback if a model passes a string, and validate against the target tool's closed `StudioTailToolSchema` inside `execute()`).
 
 ---
 
