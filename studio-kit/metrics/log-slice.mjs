@@ -68,14 +68,21 @@ function printSummary() {
     byBrick.set(r.brick, br)
   }
 
+  const RESERVE_USD = 200.0
+  let totalUsd = 0
+
   console.log('### Ivory Tower — Multi-Engine Division of Labor (Tech-Talk Summary)\n')
-  console.log('| Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Est. USD |')
+  console.log('| Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Actual / Est. USD |')
   console.log('|---|---:|---:|---:|---:|---:|')
   for (const [engine, s] of byEngine.entries()) {
+    totalUsd += s.usd
     console.log(
       `| \`${engine}\` | ${s.slices} | ${s.wallMin.toFixed(1)} | ${s.tests} | ${s.defects} | $${s.usd.toFixed(2)} |`,
     )
   }
+  console.log(
+    `\n**Reserve Tracker:** \`$${totalUsd.toFixed(2)} / $${RESERVE_USD.toFixed(2)}\` spent (\`${((totalUsd / RESERVE_USD) * 100).toFixed(1)}%\` — \`$${(RESERVE_USD - totalUsd).toFixed(2)}\` remaining; \`cursor-auto\` <20% monthly pool used; \`qwen38-local\` $0.00 marginal).`,
+  )
 
   console.log('\n### Per-Brick Breakdown\n')
   console.log('| Brick | Engines | Slices | Wall Min | Tests | Defects Caught | Est. USD |')
