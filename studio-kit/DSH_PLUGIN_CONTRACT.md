@@ -97,9 +97,9 @@ When consolidating multiple operations behind one tool (`op: 'add' | 'remove' | 
 
 ---
 
-## 4. KV-Cache-Safe `agent/pre-step` Delta Injection & `ctx.tools.guard`
+## 4. KV-Cache-Safe `agent/pre-step`, `ctx.tools.guard` & Bounded `agent/turn-stopping`
 
-- **Tail Delta Rule:** Splice **zero** messages when state hasn't changed since `lastInjectedRev` for that `sessionId` (keeps prefix byte-identical for `llama-server` and cloud prompt caches).
+- **Append-Only Tail Delta Rule (`agent/pre-step`):** Messages spliced into `decision.messages` are committed to the durable `Session` log as `user/message` events. **Never rewrite or remove an earlier delta message** (doing so busts the KV prefix cache from that earlier turn onward). Splice **zero** messages when state hasn't changed since `lastInjectedDigest` for that `sessionId`, and append **one** new attributed `UserMessage` at the tail only when `(gear, unitGoalRev, galleyDigest)` transitions:
 ```ts
 const disposePreStep = ctx.on(
   'agent/pre-step',
@@ -113,7 +113,7 @@ const disposePreStep = ctx.on(
 )
 ctx.effect(() => disposePreStep, 'plugin: agent/pre-step')
 ```
-- **Deterministic Tool Gate (`ctx.tools.guard`):** Enforce Functional Gear blocks here (`0 ms`, zero KV-cache invalidation) rather than adding/removing tools mid-session:
+- **Deterministic Tool Gate (`ctx.tools.guard`):** Enforce Functional Gear blocks here (`0 ms`, zero KV-cache invalidation). Returning a non-empty string short-circuits `tools` *before* `execute()` runs and returns a denied tool result to the model:
 ```ts
 const disposeGuard = ctx.tools.guard((call: { name: string; agent?: unknown }) => {
   if (isBlockedInCurrentGear(call.agent, call.name)) {
@@ -122,6 +122,26 @@ const disposeGuard = ctx.tools.guard((call: { name: string; agent?: unknown }) =
   return undefined // allow
 })
 ctx.effect(() => disposeGuard, 'regisseur: gear guard')
+```
+- **Bounded Self-Repair Gate (`agent/turn-stopping`):** `dsh` runs `agent/turn-stopping` serially (`Promise<void> | void`) right before closing a turn, and **has no built-in turn budget** if a listener calls `agent.steer(...)`. Always cap automatic self-repair at **`maxRepairsPerTurn = 1`** per `(sessionId, turn)`; if preflight is still red after `1` repair, hold the packet in `🔒 Review` / attach a warning and return `void` so the turn stops cleanly:
+```ts
+const repairsByTurn = new Map<string, number>() // key: `${sessionId}:${turn}`
+const disposeStop = ctx.on(
+  'agent/turn-stopping',
+  async ({ agent, turn }: { agent: { session: { header: { id: string } }; steer: (msg: unknown) => void }; turn: number }) => {
+    const issues = await checkPreflight(agent)
+    if (issues.length === 0) return
+    const key = `${agent.session.header.id}:${turn}`
+    const used = repairsByTurn.get(key) ?? 0
+    if (used >= 1) {
+      await markPacketReviewHold(agent, issues) // never loop infinitely!
+      return
+    }
+    repairsByTurn.set(key, used + 1)
+    agent.steer(buildFrozenRepairUserMessage(issues))
+  },
+)
+ctx.effect(() => disposeStop, 'regisseur: turn-stopping gate')
 ```
 
 ---

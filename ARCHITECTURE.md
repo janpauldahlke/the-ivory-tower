@@ -13,11 +13,11 @@ Every package in **The Ivory Tower** is a standalone, single-responsibility Cord
 flowchart TB
     subgraph Shell["Presentation & Profile Layer (Zero-Fork dsh Bundle)"]
         IS["dsh-ivory-shell<br/>(Brand, Studio Start Desk, Strips Bash/Terminal UI)"]
-        CS["dsh-compaction-studio<br/>(Language-Preserving Editorial Checkpoints)"]
     end
 
-    subgraph Control["Single-Agent Control Plane"]
+    subgraph Control["Single-Agent Control & Context Pipeline"]
         REG["dsh-regisseur<br/>(4 Functional Gears · Tail Compass · Exit Gates · BM25 Tool Gateway)"]
+        CS["dsh-compaction-studio<br/>(Language-Preserving DE/EN Editorial Checkpoints)"]
     end
 
     subgraph Knowledge["Research, Archive & Planning Organs"]
@@ -33,20 +33,24 @@ flowchart TB
         ATE["dsh-plates<br/>(Declarative Timelines, Charts & Schemas → Print SVG)"]
     end
 
-    WD -->|"URLs in / URLs out"| WM
-    WM -->|"Ingest vetted receipts"| FUN
-    GT -->|"ctx.galley.registerTemplate / registerPreflight"| GAL
-    FUN -->|"ctx.galley.registerPreflight (Quote-Hash Check)"| GAL
-    ATE -->|"Vector SVG assets"| GAL
-    CHR -->|"Lesson ↔ packetId links"| GAL
+    WD -->|"Writes {mission}/discovery.json (one-way URL supply)"| WM
+    WM -->|"Ingests vetted receipts"| FUN
+    GT -->|"registerTemplate + registerPreflight"| GAL
+    FUN -->|"registerPreflight (Quote-Hash Check)"| GAL
+    FUN -->|"Reverse Intake (DOCX / MD → Packet Blocks)"| GAL
+    ATE -->|"Writes vector SVG assets"| GAL
+    CHR -->|"Links lesson ↔ packetId"| GAL
+    CHR -->|"Pins vetted fundusIds"| FUN
 
-    IS -.->|"Profile composition"| REG
-    IS -.->|"Replaces compaction-basic"| CS
-    REG -->|"Pre-step Compass + Turn-Stopping Gates"| GAL
-    REG -->|"BM25 Long-Tail Tool Dispatch"| CHR
-    REG -->|"BM25 Long-Tail Tool Dispatch"| ATE
-    REG -->|"Source & Media Lookup"| FUN
+    IS -.->|"Bundle composition + /api/* Start Desk"| REG
+    IS -.->|"Bundle replaces compaction-basic"| CS
+    REG -->|"Pre-step Compass + Turn-Stopping Gate"| GAL
+    REG -->|"BM25 Tail Dispatch (Planning)"| CHR
+    REG -->|"BM25 Tail Dispatch (Vector Plates)"| ATE
+    REG -->|"BM25 Tail Dispatch (Intake / Admin only)"| FUN
 ```
+
+> **Core vs Long-Tail Execution Rule:** Prime-11 core tools (`galley_*`, `fundus_search`, `fundus_read`, `discovery_search`) register directly on `ctx.tools` and execute straight in the `dsh` Agent Loop — `dsh-regisseur` **never** proxies their execution; it only guards them synchronously via `ctx.tools.guard` (`0 ms`) and dispatches BM25 long-tail tools (`studio_call_tool`).
 
 ---
 
@@ -77,8 +81,14 @@ In `llama-server` as well as Anthropic/OpenRouter prompt caching, `systemPrompt 
    - **`recherche` (Source & Media Hunter):** `discovery_search`, `web-missions`, `fundus_*` active; `galley_edit_block` blocked.
    - **`werkstatt` (*Setzer* / Author):** Full `galley_*` + `plates` + read-only `fundus_*` active.
    - **`lektorat` (Strict Reviewer):** `galley_read_block` + `galley_annotate` + rubric checks active; **`galley_edit_block` deterministically denied** by `ctx.tools.guard` (`"In Lektorat gear: attach a Randnotiz via galley_annotate instead of overwriting blocks"`).
-3. **`agent/turn-stopping` Deterministic Quality Gate:**
-   - Before a `werkstatt` turn closes, `Regisseur` inspects host state (`overflowLinesOnLastPage > 0`, unresolved `stale` `dependsOn` answer blocks, or broken `quoteSha256` provenance). If red, it steers **one** bounded self-repair step automatically.
+3. **Append-Only Tail Deltas (`agent/pre-step`) & Compaction Boundary:**
+   - In `dsh`, messages spliced into `agent/pre-step` commit to the durable `Session` log as `user/message` events. `Regisseur` **never** mutates or deletes an earlier delta message (which would invalidate the KV cache from that historical turn onward). If `(gear, unitGoalRev, galleyDigest)` is unchanged, it splices **`0` messages**; on a transition, it appends **one** new `≤180`-token `UserMessage` at the current tail.
+   - During context compaction (`dsh-compaction-studio`), **Token `0..H` (`System + Subject Lens + Prime-11 Tools`) still stays 100% untouched**; only older `Session.surface` message spans (`Token H+1..`) are shadowed and replaced by a DE/EN Editorial Checkpoint `UserMessage`.
+4. **`agent/turn-stopping` Bounded Self-Repair (`max = 1` per Turn):**
+   - `dsh` has no built-in turn budget on `agent.steer(...)`. Before a `werkstatt` turn closes, `Regisseur` runs preflight (`overflowLinesOnLastPage > 0`, unresolved `stale` `dependsOn` blocks, or broken `quoteSha256` provenance):
+     - **Clean:** returns `void` and closes the turn.
+     - **Red (`repairsAttemptedInTurn === 0`):** increments counter to `1` and calls `agent.steer(repairMsg)` to loop back into one bounded self-repair step.
+     - **Still Red (`repairsAttemptedInTurn === 1`):** **never steers a second time** — holds pending changes in **`🔒 Review`** with a diagnostic warning banner (blocking clean export until resolved) and closes the turn cleanly to the human.
 
 ```mermaid
 sequenceDiagram
@@ -90,58 +100,93 @@ sequenceDiagram
     participant Tools as ctx.tools + Organ Stores
 
     H->>Loop: Prompt / Gear Pill [Sprechstunde | Recherche | Werkstatt | Lektorat]
-    Note over Loop,LLM: Header [System + Subject Lens + Prime-11 Tools] stays 100% FROZEN (KV Cache Warm)
-    Loop->>Reg: agent/pre-step
-    Reg-->>Loop: 0 msgs if unchanged; else <180-tok Tail Delta (Gear + Unit Goal + Galley Delta)
-    Loop->>LLM: Request (Warm Prefix + Tail Delta)
-    LLM-->>Loop: <think> + Prose / Tool Call (Lazy GBNF / Strict Schema)
+    Note over Loop,LLM: Token 0..H Header [System + Subject Lens + Prime-11 Tools] NEVER mutates
 
-    alt Core Tool (e.g. galley_edit_block)
-        Loop->>Reg: ctx.tools.guard (Gear Gatekeeper)
-        Reg-->>Loop: Allow in Werkstatt / Deny in Lektorat
-        Loop->>Tools: Execute Core Tool
-    else Long-Tail Tool (studio_find_tool → studio_call_tool)
-        Loop->>Reg: BM25 Search / Validate args_json vs Target Schema
-        Reg->>Tools: Dispatch to Almanac / Plates / Fundus Admin / Budget
+    opt Context Window Pressure (dsh-compaction-studio)
+        Loop->>Loop: Shadow older Session.surface spans → append DE/EN Editorial Checkpoint (Token 0..H stays warm)
     end
 
-    Tools-->>Loop: Deterministic Receipt (pages, overflow, stale, quoteHash)
-    Loop->>Reg: agent/turn-stopping
-    Reg-->>Loop: Pass if clean; else 1 bounded steer to fix overflow/staleness
+    loop Turn Steps (continues on tool calls or 1 bounded turn-stopping steer)
+        Loop->>Reg: agent/pre-step
+        Reg-->>Loop: 0 msgs if unchanged; else append-only ≤180-tok Tail UserMessage (prior history untouched)
+        Loop->>LLM: Request (Frozen Header + Append-Only Surface + New Tail Delta)
+        LLM-->>Loop: [think] + Prose / Optional Tool Call(s)
+
+        alt Model Emitted Prime-11 Core Tool (galley_*, fundus_search/read, discovery_search)
+            Loop->>Reg: ctx.tools.guard (Synchronous Gear Gate)
+            alt Allowed in Current Gear (e.g. galley_edit_block in Werkstatt)
+                Reg-->>Loop: undefined (Allow)
+                Loop->>Tools: Execute Core Tool directly
+                Tools-->>Loop: Deterministic Receipt (pages, overflow, stale, quoteHash)
+            else Denied in Current Gear (e.g. galley_edit_block in Lektorat)
+                Reg-->>Loop: Deny reason ("Use galley_annotate instead")
+                Loop->>Loop: Record Denied ToolResult (Tools.execute NEVER runs → next step)
+            end
+        else Model Emitted BM25 Long-Tail Tool (studio_find_tool → studio_call_tool)
+            Loop->>Reg: Execute Gateway Tool (BM25 Search / Validate argsJson vs Strict Schema)
+            Reg->>Tools: Dispatch to Almanac / Plates / Fundus Intake (if gear permits)
+            Tools-->>Loop: Structured Receipt or Schema Repair Error
+        else Model Emitted Final Prose (No Tool Calls — Attempting to Close Turn)
+            Loop->>Reg: agent/turn-stopping (serial check before turn closes)
+            alt Preflight Clean (overflow=0, stale=0, quoteSha256 valid)
+                Reg-->>Loop: void (Turn closes cleanly)
+            else Preflight Red AND repairsAttemptedInTurn == 0
+                Reg->>Loop: agent.steer(Repair UserMessage) [repairsAttemptedInTurn = 1 → next step]
+            else Preflight Still Red AND repairsAttemptedInTurn == 1 (Hard Cap)
+                Reg->>Tools: Hold Mappe in Review Lock + attach warning (export blocked)
+                Reg-->>Loop: void (Stop turn — hand control to Human, zero infinite loop)
+            end
+        end
+    end
 ```
 
 ---
 
-## 3. Three-Tier Storage & Pointer Architecture (Solving `<cwd>` Collisions)
+## 3. Three-Tier Storage & Pointer Architecture (Solving `{cwd}` Collisions)
 
 Non-engineers do not think in git repositories. They expect their source library and media archive to exist **everywhere**, their courses/projects to stay neatly separated, and multiple open chats inside one course never to overwrite each other's active document.
 
 ```mermaid
 flowchart LR
+    INTAKE["User Uploads (.docx / .pdf / Images)<br/>+ dsh-web-missions Receipts"]
+
     subgraph T1["Tier 1 · Global Studio Vault (~/.ivory-tower/fundus/)"]
         DB[("SQLite FTS5 + Metadata<br/>(Documents, Passages, Media Tags)")]
         VEC[("Optional Vector Index<br/>(Local nomic / Cloud Embeddings)")]
         BLOBS["Content-Addressed Blobs<br/>(sha256 PDFs, DOCX, Images)"]
     end
 
-    subgraph T2["Tier 2 · Course Workspace (~/IvoryTower/Courses/<slug>/)"]
-        REIHE["almanac/reihe-<id>.json<br/>(Unit Spine + Holiday Calendar)"]
-        PACKETS[".dsh/galley/packets/<packetId>/<br/>(Independent Mappen)"]
+    subgraph T2["Tier 2 · Course Workspace (~/IvoryTower/Courses/{slug}/)"]
+        REIHE["almanac/reihe-{id}.json<br/>(Unit Spine + Holiday Calendar)"]
+        SESSMAP[".dsh/galley/sessions.json<br/>(sessionId → activePacketId)"]
+        subgraph PACKETS[".dsh/galley/packets/ (Isolated Mappen)"]
+            P1["ab-industrialisierung/<br/>(Session A Workbench)"]
+            P2["klausur-q1/<br/>(Session B Workbench)"]
+        end
         EXPORTS["galley-exports/<br/>(Deliverable .pdf / .docx)"]
     end
 
     subgraph T3["Tier 3 · Session Runtime (dsh Session Log)"]
-        S1["Chat Session A<br/>(boundPacketId: 'ab-industrialisierung')"]
-        S2["Chat Session B<br/>(boundPacketId: 'klausur-q1')"]
+        S1["Chat Session A<br/>(sessionId: sess-01)"]
+        S2["Chat Session B<br/>(sessionId: sess-02)"]
     end
 
-    S1 -->|"Reads/Writes only its bound Mappe"| PACKETS
-    S2 -->|"Concurrent isolation"| PACKETS
-    S1 -->|"Links lesson slot"| REIHE
-    S1 -->|"Queries global archive"| DB
-    S2 -->|"Queries global archive"| DB
+    INTAKE -->|"SHA-256 + FTS5 Chunks + Media Tagger"| DB
+    INTAKE -->|"Write immutable blobs"| BLOBS
     DB --- BLOBS
     DB -.->|"Optional hybrid rank"| VEC
+
+    S1 -.->|"Resolves bound packetId"| SESSMAP
+    S2 -.->|"Resolves bound packetId"| SESSMAP
+    S1 -->|"Reads / Writes ONLY P1"| P1
+    S2 -->|"Reads / Writes ONLY P2"| P2
+    P1 -->|"galley_export"| EXPORTS
+    P2 -->|"galley_export"| EXPORTS
+
+    S1 -->|"Links lesson ↔ packetId"| REIHE
+    REIHE -->|"Pins vetted fundusIds"| DB
+    S1 -->|"fundus_search / fundus_read"| DB
+    S2 -->|"fundus_search / fundus_read"| DB
 ```
 
 > **Testing Mandate:** Tier-3 `sessionId → activePacketId` isolation MUST be hammered with multi-session concurrency tests (two sessions in the same Course editing two Mappen + resuming from session history after server restart) before shipping `dsh-ivory-shell`.
