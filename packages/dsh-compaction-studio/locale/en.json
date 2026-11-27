@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Studio compaction",
+    "description": "Language-preserving editorial, research, and curriculum conversation compaction overlay with warm KV-cache prefix reuse."
+  }
+}
