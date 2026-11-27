@@ -13,6 +13,7 @@ declare module '@deepseek-ai/cordis' {
     effect(disposer: () => unknown, label?: string): void
     inject(names: string[], fn: (ctx: Context) => void): void
     provide?(name: string, value: unknown): () => void
+    get?(name: string): unknown
     on?(event: string, listener: (...args: any[]) => unknown): () => void
     logger?: (plugin: string) => Logger
     [key: string]: unknown
