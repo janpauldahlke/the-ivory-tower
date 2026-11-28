@@ -489,7 +489,8 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
             op: {
               type: 'string',
               enum: ['read', 'update', 'clear', 'set_mode'],
-              description: 'Operation',
+              description:
+                'Operation ("read" | "update" | "clear" | "set_mode"). Optional: defaults to "update" when brief/mode fields are supplied, or "read" when omitted.',
             },
             mode: {
               type: 'string',
@@ -519,11 +520,29 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
               description: 'Open questions awaiting clarification',
             },
           },
-          required: ['op'],
+          required: [],
         },
         output: { schema: { type: 'object' }, render: renderJson },
         async execute(args: Record<string, unknown>, exec?: GuardExecLike) {
-          const op = typeof args.op === 'string' ? args.op : ''
+          let op: string
+          if (args.op === undefined) {
+            const hasBriefField =
+              args.goal !== undefined ||
+              args.audience !== undefined ||
+              args.constraints !== undefined ||
+              args.decisions !== undefined ||
+              args.pinnedRefs !== undefined ||
+              args.openQuestions !== undefined
+            if (hasBriefField) {
+              op = 'update'
+            } else if (args.mode !== undefined) {
+              op = 'set_mode'
+            } else {
+              op = 'read'
+            }
+          } else {
+            op = typeof args.op === 'string' ? args.op : ''
+          }
           const { sessionId, cwd } = extractAgentSessionContext(exec?.agent)
           const sid = sessionId ?? 'default'
           const store = getStoreForCwd(cwd)

@@ -2337,7 +2337,7 @@ function apply(ctx, rawConfig) {
             op: {
               type: "string",
               enum: ["read", "update", "clear", "set_mode"],
-              description: "Operation"
+              description: 'Operation ("read" | "update" | "clear" | "set_mode"). Optional: defaults to "update" when brief/mode fields are supplied, or "read" when omitted.'
             },
             mode: {
               type: "string",
@@ -2367,11 +2367,23 @@ function apply(ctx, rawConfig) {
               description: "Open questions awaiting clarification"
             }
           },
-          required: ["op"]
+          required: []
         },
         output: { schema: { type: "object" }, render: renderJson },
         async execute(args, exec) {
-          const op = typeof args.op === "string" ? args.op : "";
+          let op;
+          if (args.op === void 0) {
+            const hasBriefField = args.goal !== void 0 || args.audience !== void 0 || args.constraints !== void 0 || args.decisions !== void 0 || args.pinnedRefs !== void 0 || args.openQuestions !== void 0;
+            if (hasBriefField) {
+              op = "update";
+            } else if (args.mode !== void 0) {
+              op = "set_mode";
+            } else {
+              op = "read";
+            }
+          } else {
+            op = typeof args.op === "string" ? args.op : "";
+          }
           const { sessionId, cwd } = extractAgentSessionContext(exec?.agent);
           const sid = sessionId ?? "default";
           const store = getStoreForCwd(cwd);
