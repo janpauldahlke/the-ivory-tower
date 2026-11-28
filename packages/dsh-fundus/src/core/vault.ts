@@ -377,7 +377,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       if (!sheet) continue
       for (const block of sheet.blocks) {
         blockSheetMap.set(block.id, sheetId)
-        if (!block.provenance) continue
+        if (!block.provenance) {
+          if (block.type === 'source_text') {
+            warnings.push({
+              code: 'FUNDUS_UNSOURCED_QUOTE_BLOCK',
+              severity: 'warn',
+              sheetId,
+              blockId: block.id,
+              message: `Block ${block.id} (source_text) has no provenance metadata attached.`,
+            })
+          }
+          continue
+        }
         const text = galleyInlinesToText(block.body)
         const res = this.verifyQuote({ text, provenance: block.provenance })
         if (!res.ok) {
@@ -387,6 +398,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             sheetId,
             blockId: block.id,
             message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`,
+          })
+        } else if (res.code === 'NON_FUNDUS_ID') {
+          warnings.push({
+            code: 'FUNDUS_UNVERIFIED_EXTERNAL_ID',
+            severity: 'warn',
+            sheetId,
+            blockId: block.id,
+            message: `Block ${block.id} provenance "${res.sourceId}" is an unverified external reference (not a Fundus pas-*/src-* ID).`,
           })
         }
       }
@@ -403,6 +422,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             sheetId: blockSheetMap.get(ann.blockId),
             blockId: ann.blockId,
             message: `Annotation ${ann.id} (block ${ann.blockId}) provenance ${ann.provenance.sourceId}: ${res.message ?? res.code}`,
+          })
+        } else if (res.code === 'NON_FUNDUS_ID') {
+          warnings.push({
+            code: 'FUNDUS_UNVERIFIED_EXTERNAL_ID',
+            severity: 'warn',
+            sheetId: blockSheetMap.get(ann.blockId),
+            blockId: ann.blockId,
+            message: `Annotation ${ann.id} (block ${ann.blockId}) provenance "${res.sourceId}" is an unverified external reference (not a Fundus pas-*/src-* ID).`,
           })
         }
       }

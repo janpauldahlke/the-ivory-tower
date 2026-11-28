@@ -8,6 +8,6 @@ describe('dsh-fundus — M0 dual-face skeleton smoke', () => {
     assert.equal(res.ok, true)
     assert.equal(res.plugin, 'dsh-fundus')
     assert.equal(PLUGIN, 'dsh-fundus')
-    assert.equal(VERSION, '0.1.1')
+    assert.equal(VERSION, '0.1.2')
   })
 })
