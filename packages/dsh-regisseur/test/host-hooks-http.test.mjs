@@ -162,8 +162,8 @@ describe('M2 — Host Tool JSON Schemas, Gateway Dispatch & Guard', () => {
         assert.equal(rendered[0].type, 'text')
       }
 
-      // All 3 root listeners pass { global: true } for isolated preset-studio scope
-      for (const ev of ['agent/pre-step', 'tools/result', 'agent/turn-stopping']) {
+      // All 4 root listeners pass { global: true } for isolated preset-studio scope
+      for (const ev of ['agent/pre-step', 'tools/execute', 'tools/result', 'agent/turn-stopping']) {
         const list = h.events.get(ev) ?? []
         assert.equal(list.length, 1, `Expected 1 listener on ${ev}`)
         assert.equal(list[0].options?.global, true, `Expected { global: true } on ${ev}`)
@@ -204,21 +204,31 @@ describe('M2 — Host Tool JSON Schemas, Gateway Dispatch & Guard', () => {
       assert.equal(blockedTail.ok, false)
       assert.equal(blockedTail.code, 'REGISSEUR_MODE_DENIED')
 
-      // Direct tools.guard reads exec.arguments (NOT exec.args!)
+      // Direct tools.guard reads exec.arguments (NOT exec.args!) and returns structured { reason, info }
       assert.equal(h.guards.length, 1)
       const guardEdit = h.guards[0]({
         name: 'galley_edit_block',
         arguments: { op: 'patch', blockId: 'b1' },
         agent,
       })
-      assert.match(guardEdit, /Plan mode/)
+      assert.equal(typeof guardEdit, 'object')
+      assert.match(guardEdit.reason, /\[REGISSEUR_PLAN_MODE_DENIED\].*Plan mode/)
+      assert.deepEqual(guardEdit.info, {
+        name: 'RegisseurGuardError',
+        code: 'REGISSEUR_PLAN_MODE_DENIED',
+      })
 
       const guardFs = h.guards[0]({
         name: 'write',
         arguments: { file_path: path.join(dir, '.dsh/galley/p-1/packet.json') },
         agent,
       })
-      assert.match(guardFs, /\.dsh\/\{galley,plates,regisseur\}/)
+      assert.equal(typeof guardFs, 'object')
+      assert.match(guardFs.reason, /\[REGISSEUR_PROTECTED_DSH_PATH\].*\.dsh\/\{galley,plates,regisseur\}/)
+      assert.deepEqual(guardFs.info, {
+        name: 'RegisseurGuardError',
+        code: 'REGISSEUR_PROTECTED_DSH_PATH',
+      })
 
       // Clean disposal on unload
       await h.unload()
@@ -453,7 +463,7 @@ describe('M2 — Real Ephemeral node:http Server Routes', () => {
       const health = await healthRes.json()
       assert.equal(health.ok, true)
       assert.equal(health.plugin, 'dsh-regisseur')
-      assert.equal(health.version, '0.1.0')
+      assert.equal(health.version, '0.1.1')
 
       // 2. GET /state (missing sessionId -> 400; with sessionId -> 200)
       const badState = await fetch(`${base}${API_ROUTES.STATE}`)

@@ -165,6 +165,7 @@ export function createRegisseurHttpHandlers(deps: RegisseurHttpDeps): RegisseurR
         cwd: cwd ?? null,
         session,
         tailToolCount: deps.getTailToolCount(),
+        liveActivity: deps.service.getLiveActivity(sessionId),
       }
       sendJson(res, 200, payload)
     } catch (err) {

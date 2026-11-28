@@ -4,6 +4,8 @@
 import path from 'node:path'
 import type {
   GalleyInlineLike,
+  RegisseurGuardErrorCode,
+  RegisseurLock,
   RegisseurMode,
   SessionRegisseurRecord,
   StudioBrief,
@@ -12,14 +14,51 @@ import type {
 
 export const MAX_COMPASS_CHARS = 560
 
+export const REGISSEUR_PROTECTED_DSH_PATH = 'REGISSEUR_PROTECTED_DSH_PATH' as const
+export const REGISSEUR_PLAN_MODE_DENIED = 'REGISSEUR_PLAN_MODE_DENIED' as const
+export const REGISSEUR_REVIEW_MODE_DENIED = 'REGISSEUR_REVIEW_MODE_DENIED' as const
+
 export const FSHIELD_DENIAL_MESSAGE =
-  'Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.'
+  `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`
 
 export const PLAN_DENIAL_MESSAGE =
-  'Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Switch to Build mode when ready to author blocks or plates.'
+  `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`
 
 export const REVIEW_DENIAL_MESSAGE =
-  'Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content.'
+  `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`
+
+export interface ModeGuardOptions {
+  readonly lockedBy?: RegisseurLock
+  readonly briefRev?: number
+}
+
+export interface StructuredGuardDenial {
+  readonly reason: string
+  readonly info: {
+    readonly name: 'RegisseurGuardError'
+    readonly code: RegisseurGuardErrorCode
+  }
+}
+
+export function buildStructuredGuardDenial(
+  code: RegisseurGuardErrorCode,
+  reason: string,
+): StructuredGuardDenial {
+  return {
+    reason,
+    info: {
+      name: 'RegisseurGuardError',
+      code,
+    },
+  }
+}
+
+function formatModeLockTail(lockedBy?: RegisseurLock): string {
+  if (lockedBy === 'human') {
+    return 'Mode is pinned by the user (🔒 human) — do NOT call set_mode; ask the user to switch the Mode Pill when ready.'
+  }
+  return 'Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.'
+}
 
 const FS_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch'])
 const PROTECTED_DSH_SEGMENTS = ['/.dsh/galley', '/.dsh/plates', '/.dsh/regisseur'] as const
@@ -126,13 +165,19 @@ export function checkFilesystemGuard(
 /**
  * Enforces the 3-Posture permission matrix on direct `ctx.tools` calls.
  */
-export function checkModeGuard(mode: RegisseurMode, toolName: string): string | undefined {
+export function checkModeGuard(
+  mode: RegisseurMode,
+  toolName: string,
+  opts?: ModeGuardOptions,
+): string | undefined {
   if (mode === 'build') return undefined
   if (mode === 'plan') {
-    return PLAN_DENIED_DIRECT_TOOLS.has(toolName) ? PLAN_DENIAL_MESSAGE : undefined
+    if (!PLAN_DENIED_DIRECT_TOOLS.has(toolName)) return undefined
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`
   }
   if (mode === 'review') {
-    return REVIEW_DENIED_DIRECT_TOOLS.has(toolName) ? REVIEW_DENIAL_MESSAGE : undefined
+    if (!REVIEW_DENIED_DIRECT_TOOLS.has(toolName)) return undefined
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`
   }
   return undefined
 }
@@ -143,13 +188,16 @@ export function checkModeGuard(mode: RegisseurMode, toolName: string): string | 
 export function checkTailCategoryGuard(
   mode: RegisseurMode,
   category: StudioToolCategory,
+  opts?: ModeGuardOptions,
 ): string | undefined {
   if (mode === 'build') return undefined
   if (mode === 'plan') {
-    return category === 'plates' ? PLAN_DENIAL_MESSAGE : undefined
+    if (category !== 'plates') return undefined
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`
   }
   if (mode === 'review') {
-    return REVIEW_DENIED_TAIL_CATEGORIES.has(category) ? REVIEW_DENIAL_MESSAGE : undefined
+    if (!REVIEW_DENIED_TAIL_CATEGORIES.has(category)) return undefined
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`
   }
   return undefined
 }
@@ -215,6 +263,9 @@ export function formatStudioCompass(input: FormatCompassInput): string {
     : `[Studio Compass Update | Mode: ${record.mode} (${record.lockedBy}) | Brief rev ${record.briefRev}]`
 
   const extraLines: string[] = []
+  if (isInitialRitual) {
+    extraLines.push("Keep user's prompt language across all steps.")
+  }
   if (record.mode === 'plan') {
     extraLines.push('Posture: Brainstorm & outline first; galley/plate writes are paused.')
   } else if (record.mode === 'review') {

@@ -138,7 +138,8 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       pluginExports.apply(ctx)
 
       assert.equal(appendedStyles.length, 1)
-      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.0')
+      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.1')
+      assert.doesNotMatch(appendedStyles[0].textContent, /position\s*:\s*fixed/i)
       assert.equal(registeredSlots.length, 1)
       assert.deepEqual({ ...registeredSlots[0].options }, {
         name: 'conversation.input.dock',
@@ -218,6 +219,79 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       assert.match(text, /Planen/)
       assert.match(text, /Werkstatt/)
       assert.match(text, /Lektorat/)
+
+      // Verify clickable 📝 Brief inline card when briefRev > 0 and briefOpen === true
+      const statefulCells = [
+        'de', // [0] locale
+        'build', // [1] mode
+        'auto', // [2] lockedBy
+        2, // [3] briefRev
+        {
+          goal: 'Arbeitsblatt Weimarer Republik',
+          audience: 'Klasse 9b',
+          constraints: ['1 Seite A4'],
+          decisions: ['Quellentext Art. 48'],
+          pinnedRefs: ['pas-112233445566'],
+          openQuestions: ['Mit Musterlösung?'],
+        }, // [4] brief
+        false, // [5] briefOpen
+      ]
+      let hookCursor = 0
+      react.useState = (init) => {
+        const idx = hookCursor++
+        if (idx >= statefulCells.length) {
+          statefulCells[idx] = typeof init === 'function' ? init() : init
+        }
+        return [
+          statefulCells[idx],
+          (next) => {
+            statefulCells[idx] = typeof next === 'function' ? next(statefulCells[idx]) : next
+          },
+        ]
+      }
+
+      const findByTestId = (node, targetId) => {
+        if (!node || typeof node !== 'object') return null
+        if (Array.isArray(node)) {
+          for (const child of node) {
+            const hit = findByTestId(child, targetId)
+            if (hit) return hit
+          }
+          return null
+        }
+        if (node.props?.['data-testid'] === targetId) return node
+        return findByTestId(node.props?.children, targetId)
+      }
+
+      hookCursor = 0
+      const closedTree = ModePillBar({
+        sessionId: 'sess-brief',
+        useWorkspaces: (sel) => sel({ items: [], archivedSessionIds: [], phase: 'ready' }),
+        useSessions: (sel) => sel({ ids: ['sess-brief'], byId: {}, phase: 'ready' }),
+        useSessionStatus: (sel) => sel(new Map()),
+      })
+      const toggleBtn = findByTestId(closedTree, 'regisseur-brief-toggle')
+      assert.ok(toggleBtn, 'Expected clickable 📝 Brief toggle button when briefRev > 0')
+      assert.equal(findByTestId(closedTree, 'regisseur-brief-card'), null)
+
+      // Click toggle -> opens inline StudioBrief card showing all 6 structured fields
+      toggleBtn.props.onClick()
+      hookCursor = 0
+      const openTree = ModePillBar({
+        sessionId: 'sess-brief',
+        useWorkspaces: (sel) => sel({ items: [], archivedSessionIds: [], phase: 'ready' }),
+        useSessions: (sel) => sel({ ids: ['sess-brief'], byId: {}, phase: 'ready' }),
+        useSessionStatus: (sel) => sel(new Map()),
+      })
+      const cardNode = findByTestId(openTree, 'regisseur-brief-card')
+      assert.ok(cardNode, 'Expected inline regisseur-brief-card when briefOpen is true')
+      const cardText = collectText(cardNode)
+      assert.match(cardText, /Arbeitsblatt Weimarer Republik/)
+      assert.match(cardText, /Klasse 9b/)
+      assert.match(cardText, /1 Seite A4/)
+      assert.match(cardText, /Quellentext Art\. 48/)
+      assert.match(cardText, /pas-112233445566/)
+      assert.match(cardText, /Mit Musterlösung\?/)
 
       // Clean teardown on plugin unload
       for (const dispose of effects.reverse()) dispose()

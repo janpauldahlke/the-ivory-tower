@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-regisseur'
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.1'
 
 export const API_ROUTES = Object.freeze({
   HEALTH: '/api/regisseur/health',
@@ -67,7 +67,13 @@ export interface SessionRegisseurRecord {
   readonly updatedAt: string
 }
 
+export type RegisseurGuardErrorCode =
+  | 'REGISSEUR_PROTECTED_DSH_PATH'
+  | 'REGISSEUR_PLAN_MODE_DENIED'
+  | 'REGISSEUR_REVIEW_MODE_DENIED'
+
 export type RegisseurErrorCode =
+  | RegisseurGuardErrorCode
   | 'REGISSEUR_INVALID_ARGS_JSON'
   | 'REGISSEUR_INVALID_TOOL_ARGS'
   | 'REGISSEUR_UNKNOWN_TAIL_TOOL'
@@ -80,6 +86,17 @@ export type RegisseurErrorCode =
   | 'REGISSEUR_PAYLOAD_TOO_LARGE'
   | 'REGISSEUR_METHOD_NOT_ALLOWED'
   | 'REGISSEUR_INTERNAL_ERROR'
+
+export type RegisseurOrgan = 'web-missions' | 'fundus' | 'plates' | 'galley'
+
+export interface RegisseurLiveActivity {
+  readonly organ: RegisseurOrgan
+  readonly tool: string
+  readonly label: string
+  readonly targetId?: string
+  readonly stepCount: number
+  readonly updatedAt: string
+}
 
 export interface RegisseurMetrics {
   readonly findCalls: number
@@ -356,6 +373,7 @@ export interface RegisseurService {
   registerTailProvider(id: string, provider: StudioTailToolProvider): () => void
   registerHousekeeper(id: string, fn: RegisseurHousekeeperFn): () => void
   getSessionState(cwd: string | undefined, sessionId: string): SessionRegisseurRecord
+  getLiveActivity(sessionId: string): RegisseurLiveActivity | null
   setSessionMode(
     cwd: string | undefined,
     sessionId: string,
@@ -385,6 +403,7 @@ export interface StatePayload {
   readonly cwd: string | null
   readonly session: SessionRegisseurRecord
   readonly tailToolCount: number
+  readonly liveActivity: RegisseurLiveActivity | null
 }
 
 export interface ModeUpdatePayload {

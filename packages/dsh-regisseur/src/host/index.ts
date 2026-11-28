@@ -19,6 +19,8 @@ import {
   HousekeeperRegistry,
   PLUGIN,
   RegisseurStore,
+  REGISSEUR_PLAN_MODE_DENIED,
+  REGISSEUR_REVIEW_MODE_DENIED,
   VERSION,
   checkTailCategoryGuard,
   probeHealth,
@@ -31,6 +33,7 @@ import {
   type PlatesServiceLike,
   type RegisseurConfig,
   type RegisseurHousekeeperFn,
+  type RegisseurLiveActivity,
   type RegisseurLock,
   type RegisseurMetrics,
   type RegisseurMode,
@@ -40,9 +43,11 @@ import {
   type StudioToolCategory,
 } from '../core/index.ts'
 import {
+  LiveActivityTracker,
   extractAgentSessionContext,
   installAgentLifecycleHooks,
   installToolsGuard,
+  resolveOrganActivity,
 } from './hooks.ts'
 import { REGISSEUR_HTTP_ROUTES, createRegisseurHttpHandlers } from './httpDispatch.ts'
 
@@ -56,9 +61,10 @@ export {
   VERSION,
   createRegisseurHttpHandlers,
   probeHealth,
+  resolveOrganActivity,
   resolveRegisseurConfig,
 }
-export type { RegisseurConfig, RegisseurService }
+export type { RegisseurConfig, RegisseurLiveActivity, RegisseurService }
 
 function safeGet<T>(ctx: Context, key: string): T | undefined {
   try {
@@ -126,6 +132,7 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
 
     const catalog = new Bm25ToolCatalog()
     const housekeepers = new HousekeeperRegistry()
+    const activityTracker = new LiveActivityTracker(config.maxSessions * 2)
     const storesByCwd = new Map<string, RegisseurStore>()
 
     let galleyRef: GalleyServiceLike | undefined
@@ -174,6 +181,9 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       },
       getSessionState(cwd: string | undefined, sessionId: string): SessionRegisseurRecord {
         return getStoreForCwd(cwd).getSession(sessionId)
+      },
+      getLiveActivity(sessionId: string): RegisseurLiveActivity | null {
+        return activityTracker.get(sessionId)
       },
       setSessionMode(
         cwd: string | undefined,
@@ -277,6 +287,7 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
     const hooksDeps = {
       config,
       catalog,
+      activityTracker,
       getStore: getStoreForCwd,
       getGalley,
       getFundus,
@@ -401,13 +412,21 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
           const { sessionId, cwd } = extractAgentSessionContext(exec?.agent)
           if (sessionId) {
             const record = getStoreForCwd(cwd).getSession(sessionId)
-            const catDenial = checkTailCategoryGuard(record.mode, target.descriptor.category)
+            const catDenial = checkTailCategoryGuard(record.mode, target.descriptor.category, {
+              lockedBy: record.lockedBy,
+              briefRev: record.briefRev,
+            })
             if (catDenial) {
               guardDenials += 1
               return {
                 ok: false,
                 code: 'REGISSEUR_MODE_DENIED',
+                guardCode:
+                  record.mode === 'plan'
+                    ? REGISSEUR_PLAN_MODE_DENIED
+                    : REGISSEUR_REVIEW_MODE_DENIED,
                 mode: record.mode,
+                lockedBy: record.lockedBy,
                 category: target.descriptor.category,
                 message: catDenial,
               }
@@ -425,8 +444,11 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
           }
 
           callDispatches += 1
+          if (sessionId) {
+            activityTracker.recordStart(sessionId, target.descriptor.name, validated.value)
+          }
           try {
-            return await target.provider.executeTailTool(
+            const tailRes = await target.provider.executeTailTool(
               target.descriptor.name,
               validated.value,
               {
@@ -435,6 +457,15 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
                 signal: exec?.signal,
               },
             )
+            if (sessionId && tailRes && tailRes.ok !== false) {
+              activityTracker.recordResult(
+                sessionId,
+                target.descriptor.name,
+                validated.value,
+                tailRes,
+              )
+            }
+            return tailRes
           } catch (err) {
             return {
               ok: false,

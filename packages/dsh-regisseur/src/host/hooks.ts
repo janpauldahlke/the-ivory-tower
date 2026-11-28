@@ -7,6 +7,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Context, GuardExecLike, ToolsServiceLike } from '@deepseek-ai/cordis'
 import {
+  REGISSEUR_PLAN_MODE_DENIED,
+  REGISSEUR_PROTECTED_DSH_PATH,
+  REGISSEUR_REVIEW_MODE_DENIED,
+  buildStructuredGuardDenial,
   checkFilesystemGuard,
   checkModeGuard,
   flattenGalleyInlines,
@@ -18,7 +22,9 @@ import {
   type GalleyPreflightWarningLike,
   type GalleyServiceLike,
   type PlatesServiceLike,
+  type RegisseurLiveActivity,
   type RegisseurMode,
+  type RegisseurOrgan,
   type RegisseurStore,
   type RepairIssue,
   type ResolvedRegisseurConfig,
@@ -170,9 +176,171 @@ function registerGlobalEvent(
   }
 }
 
+function asObj(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
+}
+
+function cleanStr(v: unknown, maxLen = 48): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const s = v.trim()
+  if (!s) return undefined
+  return s.length <= maxLen ? s : `${s.slice(0, maxLen - 1)}…`
+}
+
+export function resolveOrganActivity(
+  rawToolName: string,
+  rawArgs: unknown,
+  rawResult?: unknown,
+): { organ: RegisseurOrgan; tool: string; label: string; targetId?: string } | null {
+  let tool = rawToolName.trim()
+  let args = asObj(rawArgs)
+  const res = asObj(rawResult)
+
+  if (tool === 'studio_call_tool') {
+    const innerName = typeof args?.name === 'string' ? args.name.trim() : ''
+    if (!innerName) return null
+    let innerArgs = asObj(args?.args)
+    if (!innerArgs && typeof args?.argsJson === 'string') {
+      try {
+        innerArgs = asObj(JSON.parse(args.argsJson))
+      } catch {
+        innerArgs = undefined
+      }
+    }
+    tool = innerName
+    args = innerArgs
+  }
+
+  if (tool.startsWith('mission_') || tool === 'discovery_search') {
+    const targetId =
+      cleanStr(res?.mission_id, 40) ??
+      cleanStr(res?.missionId, 40) ??
+      cleanStr(args?.mission_id, 40) ??
+      cleanStr(args?.missionId, 40)
+    const label = cleanStr(args?.note) ?? cleanStr(args?.query) ?? 'Web Mission'
+    return { organ: 'web-missions', tool, label, ...(targetId ? { targetId } : {}) }
+  }
+
+  if (tool.startsWith('fundus_')) {
+    const targetId =
+      cleanStr(res?.sourceId, 40) ??
+      cleanStr(res?.id, 40) ??
+      cleanStr(args?.sourceId, 40) ??
+      cleanStr(args?.id, 40)
+    const label = cleanStr(args?.title) ?? cleanStr(args?.query) ?? 'Fundus Archive'
+    return { organ: 'fundus', tool, label, ...(targetId ? { targetId } : {}) }
+  }
+
+  if (tool.startsWith('plates_')) {
+    const targetId = cleanStr(res?.plateId, 40) ?? cleanStr(args?.plateId, 40)
+    const label = cleanStr(res?.title) ?? cleanStr(args?.title) ?? tool
+    return { organ: 'plates', tool, label, ...(targetId ? { targetId } : {}) }
+  }
+
+  if (tool.startsWith('galley_')) {
+    const targetId =
+      cleanStr(res?.packetId, 40) ?? cleanStr(args?.packetId, 40) ?? cleanStr(args?.id, 40)
+    const label =
+      cleanStr(res?.title) ??
+      cleanStr(args?.title) ??
+      cleanStr(res?.sheetId) ??
+      cleanStr(args?.sheetId) ??
+      tool
+    return { organ: 'galley', tool, label, ...(targetId ? { targetId } : {}) }
+  }
+
+  return null
+}
+
+export class LiveActivityTracker {
+  private readonly bySession = new Map<
+    string,
+    { activity: RegisseurLiveActivity; inFlightTool: string | null }
+  >()
+  private readonly maxSessions: number
+
+  constructor(maxSessions = 60) {
+    this.maxSessions = maxSessions
+  }
+
+  recordStart(sessionId: string, toolName: string, rawArgs: unknown): RegisseurLiveActivity | null {
+    const sid = sessionId.trim()
+    if (!sid) return null
+    const mapped = resolveOrganActivity(toolName, rawArgs)
+    if (!mapped) return null
+
+    const prev = this.bySession.get(sid)
+    const stepCount =
+      prev?.inFlightTool === mapped.tool
+        ? prev.activity.stepCount
+        : (prev?.activity.stepCount ?? 0) + 1
+    const targetId = mapped.targetId ?? (prev?.activity.organ === mapped.organ ? prev.activity.targetId : undefined)
+    const activity: RegisseurLiveActivity = {
+      organ: mapped.organ,
+      tool: mapped.tool,
+      label: mapped.label,
+      ...(targetId ? { targetId } : {}),
+      stepCount,
+      updatedAt: new Date().toISOString(),
+    }
+    this.setEntry(sid, { activity, inFlightTool: mapped.tool })
+    return activity
+  }
+
+  recordResult(
+    sessionId: string,
+    toolName: string,
+    rawArgs: unknown,
+    rawResult: unknown,
+  ): RegisseurLiveActivity | null {
+    const sid = sessionId.trim()
+    if (!sid) return null
+    const mapped = resolveOrganActivity(toolName, rawArgs, rawResult)
+    if (!mapped) return null
+
+    const prev = this.bySession.get(sid)
+    const stepCount =
+      prev?.inFlightTool === mapped.tool
+        ? prev.activity.stepCount
+        : (prev?.activity.stepCount ?? 0) + 1
+    const targetId = mapped.targetId ?? (prev?.activity.organ === mapped.organ ? prev.activity.targetId : undefined)
+    const activity: RegisseurLiveActivity = {
+      organ: mapped.organ,
+      tool: mapped.tool,
+      label: mapped.label,
+      ...(targetId ? { targetId } : {}),
+      stepCount,
+      updatedAt: new Date().toISOString(),
+    }
+    this.setEntry(sid, { activity, inFlightTool: null })
+    return activity
+  }
+
+  clear(sessionId: string): void {
+    this.bySession.delete(sessionId.trim())
+  }
+
+  get(sessionId: string): RegisseurLiveActivity | null {
+    return this.bySession.get(sessionId.trim())?.activity ?? null
+  }
+
+  private setEntry(
+    sid: string,
+    entry: { activity: RegisseurLiveActivity; inFlightTool: string | null },
+  ): void {
+    this.bySession.delete(sid)
+    if (this.bySession.size >= this.maxSessions) {
+      const oldest = this.bySession.keys().next().value
+      if (oldest !== undefined) this.bySession.delete(oldest)
+    }
+    this.bySession.set(sid, entry)
+  }
+}
+
 export interface RegisseurHooksDeps {
   readonly config: ResolvedRegisseurConfig
   readonly catalog: Bm25ToolCatalog
+  readonly activityTracker: LiveActivityTracker
   readonly getStore: (cwd?: string) => RegisseurStore
   readonly getGalley: () => GalleyServiceLike | undefined
   readonly getFundus: () => FundusServiceLike | undefined
@@ -194,16 +362,21 @@ export function installToolsGuard(
     const fsDenial = checkFilesystemGuard(exec.name, exec.arguments, cwd)
     if (fsDenial) {
       deps.onGuardDenial()
-      return fsDenial
+      return buildStructuredGuardDenial(REGISSEUR_PROTECTED_DSH_PATH, fsDenial)
     }
 
-    // 2. Session posture permission matrix
+    // 2. Session posture permission matrix (`lockedBy`-aware structured denial)
     if (sessionId) {
       const record = deps.getStore(cwd).getSession(sessionId)
-      const modeDenial = checkModeGuard(record.mode, exec.name)
+      const modeDenial = checkModeGuard(record.mode, exec.name, {
+        lockedBy: record.lockedBy,
+        briefRev: record.briefRev,
+      })
       if (modeDenial) {
         deps.onGuardDenial()
-        return modeDenial
+        const code =
+          record.mode === 'plan' ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED
+        return buildStructuredGuardDenial(code, modeDenial)
       }
     }
 
@@ -477,7 +650,19 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
     },
   )
 
-  // 2. `tools/result` Galley Mutation & Receipt Observer
+  // 2a. `tools/execute` Live Organ Activity Tracker
+  const disposeToolsExecute = registerGlobalEvent(
+    ctx,
+    'tools/execute',
+    (exec: GuardExecLike) => {
+      if (!exec) return
+      const { sessionId } = extractAgentSessionContext(exec.agent)
+      if (!sessionId) return
+      deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments)
+    },
+  )
+
+  // 2b. `tools/result` Live Activity Enrichment + Galley Mutation & Receipt Observer
   const disposeToolsResult = registerGlobalEvent(
     ctx,
     'tools/result',
@@ -485,7 +670,12 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       exec: GuardExecLike,
       result: { readonly isError?: boolean; readonly value?: unknown },
     ) => {
-      if (!exec || result?.isError) return
+      if (!exec) return
+      const { sessionId, cwd } = extractAgentSessionContext(exec.agent)
+      if (sessionId && !result?.isError) {
+        deps.activityTracker.recordResult(sessionId, exec.name, exec.arguments, result?.value)
+      }
+      if (result?.isError) return
       const name = exec.name
       if (
         name !== 'galley_open' &&
@@ -501,7 +691,6 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       const obj = val as Record<string, unknown>
       if (obj.ok !== true) return
 
-      const { sessionId, cwd } = extractAgentSessionContext(exec.agent)
       const packetId =
         typeof obj.packetId === 'string' && obj.packetId
           ? obj.packetId
@@ -565,25 +754,34 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
     async (payload: { agent?: AgentLike; turn: number; signal?: AbortSignal }) => {
       const agent = payload?.agent
       const { sessionId, cwd } = extractAgentSessionContext(agent)
-      if (!sessionId || typeof agent?.steer !== 'function') return
+      if (!sessionId) return
+      if (typeof agent?.steer !== 'function') {
+        deps.activityTracker.clear(sessionId)
+        return
+      }
 
       const turnKey = `${sessionId}:${payload.turn}`
       const record = deps.getStore(cwd).getSession(sessionId)
       if (record.mode !== 'build') {
         dirtyPacketBySession.delete(sessionId)
         pendingRepairPacketByTurn.delete(turnKey)
+        deps.activityTracker.clear(sessionId)
         return
       }
 
       const dirtyPacketId =
         dirtyPacketBySession.get(sessionId) ?? pendingRepairPacketByTurn.get(turnKey) ?? null
       // Never hijack pure Q&A turns where no Galley mutation occurred!
-      if (!dirtyPacketId) return
+      if (!dirtyPacketId) {
+        deps.activityTracker.clear(sessionId)
+        return
+      }
 
       const galley = deps.getGalley()
       if (!galley) {
         dirtyPacketBySession.delete(sessionId)
         pendingRepairPacketByTurn.delete(turnKey)
+        deps.activityTracker.clear(sessionId)
         return
       }
 
@@ -594,6 +792,7 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       if (!pinnedPacketId) {
         dirtyPacketBySession.delete(sessionId)
         pendingRepairPacketByTurn.delete(turnKey)
+        deps.activityTracker.clear(sessionId)
         return
       }
 
@@ -602,6 +801,7 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       if (!packet) {
         dirtyPacketBySession.delete(sessionId)
         pendingRepairPacketByTurn.delete(turnKey)
+        deps.activityTracker.clear(sessionId)
         return
       }
 
@@ -610,6 +810,7 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       if (issues.length === 0) {
         dirtyPacketBySession.delete(sessionId)
         pendingRepairPacketByTurn.delete(turnKey)
+        deps.activityTracker.clear(sessionId)
         return
       }
 
@@ -646,6 +847,7 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       // Hard cap reached (`used >= maxRepairsPerTurn`): hold packet in `🔒 Review` and close turn cleanly
       dirtyPacketBySession.delete(sessionId)
       pendingRepairPacketByTurn.delete(turnKey)
+      deps.activityTracker.clear(sessionId)
       try {
         store.setReviewMode?.(pinnedPacketId, 'review', 'agent')
       } catch {
@@ -657,6 +859,7 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
   return () => {
     disposeTurnStopping()
     disposeToolsResult()
+    disposeToolsExecute()
     disposePreStep()
   }
 }

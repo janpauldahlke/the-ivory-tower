@@ -17,6 +17,14 @@ export const EN_MESSAGES = Object.freeze({
   lockPinnedHint: 'Pinned by you — click to unlock Auto',
   briefBadge: 'Brief',
   briefEmptyGoal: 'Studio Brief saved',
+  briefToggleHint: 'Toggle Studio Brief card',
+  briefGoal: 'Goal',
+  briefAudience: 'Audience',
+  briefConstraints: 'Constraints',
+  briefDecisions: 'Decisions',
+  briefRefs: 'Pinned Refs',
+  briefOpenQuestions: 'Open Questions',
+  briefClose: 'Close brief',
   busyHint: 'Turn in progress — posture locked until turn completes',
 })
 
@@ -35,6 +43,14 @@ export const DE_MESSAGES: Readonly<Record<RegisseurMessageKey, string>> = Object
   lockPinnedHint: 'Manuell fixiert — klicken für Auto-Freigabe',
   briefBadge: 'Notiz',
   briefEmptyGoal: 'Studio-Notiz gespeichert',
+  briefToggleHint: 'Studio-Notiz ein-/ausblenden',
+  briefGoal: 'Ziel',
+  briefAudience: 'Zielgruppe',
+  briefConstraints: 'Vorgaben',
+  briefDecisions: 'Entscheidungen',
+  briefRefs: 'Referenzen',
+  briefOpenQuestions: 'Offene Fragen',
+  briefClose: 'Notiz schließen',
   busyHint: 'Antwort läuft — Modus bis Rundenende gesperrt',
 })
 

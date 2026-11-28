@@ -3,7 +3,7 @@ import path3 from "node:path";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -26,6 +26,14 @@ var EN_MESSAGES = Object.freeze({
   lockPinnedHint: "Pinned by you \u2014 click to unlock Auto",
   briefBadge: "Brief",
   briefEmptyGoal: "Studio Brief saved",
+  briefToggleHint: "Toggle Studio Brief card",
+  briefGoal: "Goal",
+  briefAudience: "Audience",
+  briefConstraints: "Constraints",
+  briefDecisions: "Decisions",
+  briefRefs: "Pinned Refs",
+  briefOpenQuestions: "Open Questions",
+  briefClose: "Close brief",
   busyHint: "Turn in progress \u2014 posture locked until turn completes"
 });
 var DE_MESSAGES = Object.freeze({
@@ -41,6 +49,14 @@ var DE_MESSAGES = Object.freeze({
   lockPinnedHint: "Manuell fixiert \u2014 klicken f\xFCr Auto-Freigabe",
   briefBadge: "Notiz",
   briefEmptyGoal: "Studio-Notiz gespeichert",
+  briefToggleHint: "Studio-Notiz ein-/ausblenden",
+  briefGoal: "Ziel",
+  briefAudience: "Zielgruppe",
+  briefConstraints: "Vorgaben",
+  briefDecisions: "Entscheidungen",
+  briefRefs: "Referenzen",
+  briefOpenQuestions: "Offene Fragen",
+  briefClose: "Notiz schlie\xDFen",
   busyHint: "Antwort l\xE4uft \u2014 Modus bis Rundenende gesperrt"
 });
 
@@ -558,9 +574,27 @@ function validateTailToolArgs(schema, rawArgs, rawArgsJson) {
 // src/core/policy.ts
 import path from "node:path";
 var MAX_COMPASS_CHARS = 560;
-var FSHIELD_DENIAL_MESSAGE = "Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.";
-var PLAN_DENIAL_MESSAGE = "Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Switch to Build mode when ready to author blocks or plates.";
-var REVIEW_DENIAL_MESSAGE = "Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content.";
+var REGISSEUR_PROTECTED_DSH_PATH = "REGISSEUR_PROTECTED_DSH_PATH";
+var REGISSEUR_PLAN_MODE_DENIED = "REGISSEUR_PLAN_MODE_DENIED";
+var REGISSEUR_REVIEW_MODE_DENIED = "REGISSEUR_REVIEW_MODE_DENIED";
+var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
+var PLAN_DENIAL_MESSAGE = `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
+var REVIEW_DENIAL_MESSAGE = `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
+function buildStructuredGuardDenial(code, reason) {
+  return {
+    reason,
+    info: {
+      name: "RegisseurGuardError",
+      code
+    }
+  };
+}
+function formatModeLockTail(lockedBy) {
+  if (lockedBy === "human") {
+    return "Mode is pinned by the user (\u{1F512} human) \u2014 do NOT call set_mode; ask the user to switch the Mode Pill when ready.";
+  }
+  return 'Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.';
+}
 var FS_WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
 var PROTECTED_DSH_SEGMENTS = ["/.dsh/galley", "/.dsh/plates", "/.dsh/regisseur"];
 var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
@@ -636,23 +670,27 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
   }
   return void 0;
 }
-function checkModeGuard(mode, toolName) {
+function checkModeGuard(mode, toolName, opts) {
   if (mode === "build") return void 0;
   if (mode === "plan") {
-    return PLAN_DENIED_DIRECT_TOOLS.has(toolName) ? PLAN_DENIAL_MESSAGE : void 0;
+    if (!PLAN_DENIED_DIRECT_TOOLS.has(toolName)) return void 0;
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`;
   }
   if (mode === "review") {
-    return REVIEW_DENIED_DIRECT_TOOLS.has(toolName) ? REVIEW_DENIAL_MESSAGE : void 0;
+    if (!REVIEW_DENIED_DIRECT_TOOLS.has(toolName)) return void 0;
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`;
   }
   return void 0;
 }
-function checkTailCategoryGuard(mode, category) {
+function checkTailCategoryGuard(mode, category, opts) {
   if (mode === "build") return void 0;
   if (mode === "plan") {
-    return category === "plates" ? PLAN_DENIAL_MESSAGE : void 0;
+    if (category !== "plates") return void 0;
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`;
   }
   if (mode === "review") {
-    return REVIEW_DENIED_TAIL_CATEGORIES.has(category) ? REVIEW_DENIAL_MESSAGE : void 0;
+    if (!REVIEW_DENIED_TAIL_CATEGORIES.has(category)) return void 0;
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`;
   }
   return void 0;
 }
@@ -691,6 +729,9 @@ function formatStudioCompass(input) {
   const tailCount = Math.max(0, Math.trunc(input.tailToolCount));
   const header = isInitialRitual ? `[Studio Compass | Mode: ${record.mode} (${record.lockedBy}) | Course: ${courseName} | Fundus: ${fundusCount} sources | Plates: ${platesCount} | Tail tools: ${tailCount} via studio_find_tool]` : `[Studio Compass Update | Mode: ${record.mode} (${record.lockedBy}) | Brief rev ${record.briefRev}]`;
   const extraLines = [];
+  if (isInitialRitual) {
+    extraLines.push("Keep user's prompt language across all steps.");
+  }
   if (record.mode === "plan") {
     extraLines.push("Posture: Brainstorm & outline first; galley/plate writes are paused.");
   } else if (record.mode === "review") {
@@ -1175,6 +1216,114 @@ function registerGlobalEvent(ctx, event, listener) {
     return ctx.on(event, listener);
   }
 }
+function asObj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : void 0;
+}
+function cleanStr(v, maxLen = 48) {
+  if (typeof v !== "string") return void 0;
+  const s = v.trim();
+  if (!s) return void 0;
+  return s.length <= maxLen ? s : `${s.slice(0, maxLen - 1)}\u2026`;
+}
+function resolveOrganActivity(rawToolName, rawArgs, rawResult) {
+  let tool = rawToolName.trim();
+  let args = asObj(rawArgs);
+  const res = asObj(rawResult);
+  if (tool === "studio_call_tool") {
+    const innerName = typeof args?.name === "string" ? args.name.trim() : "";
+    if (!innerName) return null;
+    let innerArgs = asObj(args?.args);
+    if (!innerArgs && typeof args?.argsJson === "string") {
+      try {
+        innerArgs = asObj(JSON.parse(args.argsJson));
+      } catch {
+        innerArgs = void 0;
+      }
+    }
+    tool = innerName;
+    args = innerArgs;
+  }
+  if (tool.startsWith("mission_") || tool === "discovery_search") {
+    const targetId = cleanStr(res?.mission_id, 40) ?? cleanStr(res?.missionId, 40) ?? cleanStr(args?.mission_id, 40) ?? cleanStr(args?.missionId, 40);
+    const label = cleanStr(args?.note) ?? cleanStr(args?.query) ?? "Web Mission";
+    return { organ: "web-missions", tool, label, ...targetId ? { targetId } : {} };
+  }
+  if (tool.startsWith("fundus_")) {
+    const targetId = cleanStr(res?.sourceId, 40) ?? cleanStr(res?.id, 40) ?? cleanStr(args?.sourceId, 40) ?? cleanStr(args?.id, 40);
+    const label = cleanStr(args?.title) ?? cleanStr(args?.query) ?? "Fundus Archive";
+    return { organ: "fundus", tool, label, ...targetId ? { targetId } : {} };
+  }
+  if (tool.startsWith("plates_")) {
+    const targetId = cleanStr(res?.plateId, 40) ?? cleanStr(args?.plateId, 40);
+    const label = cleanStr(res?.title) ?? cleanStr(args?.title) ?? tool;
+    return { organ: "plates", tool, label, ...targetId ? { targetId } : {} };
+  }
+  if (tool.startsWith("galley_")) {
+    const targetId = cleanStr(res?.packetId, 40) ?? cleanStr(args?.packetId, 40) ?? cleanStr(args?.id, 40);
+    const label = cleanStr(res?.title) ?? cleanStr(args?.title) ?? cleanStr(res?.sheetId) ?? cleanStr(args?.sheetId) ?? tool;
+    return { organ: "galley", tool, label, ...targetId ? { targetId } : {} };
+  }
+  return null;
+}
+var LiveActivityTracker = class {
+  bySession = /* @__PURE__ */ new Map();
+  maxSessions;
+  constructor(maxSessions = 60) {
+    this.maxSessions = maxSessions;
+  }
+  recordStart(sessionId, toolName, rawArgs) {
+    const sid = sessionId.trim();
+    if (!sid) return null;
+    const mapped = resolveOrganActivity(toolName, rawArgs);
+    if (!mapped) return null;
+    const prev = this.bySession.get(sid);
+    const stepCount = prev?.inFlightTool === mapped.tool ? prev.activity.stepCount : (prev?.activity.stepCount ?? 0) + 1;
+    const targetId = mapped.targetId ?? (prev?.activity.organ === mapped.organ ? prev.activity.targetId : void 0);
+    const activity = {
+      organ: mapped.organ,
+      tool: mapped.tool,
+      label: mapped.label,
+      ...targetId ? { targetId } : {},
+      stepCount,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.setEntry(sid, { activity, inFlightTool: mapped.tool });
+    return activity;
+  }
+  recordResult(sessionId, toolName, rawArgs, rawResult) {
+    const sid = sessionId.trim();
+    if (!sid) return null;
+    const mapped = resolveOrganActivity(toolName, rawArgs, rawResult);
+    if (!mapped) return null;
+    const prev = this.bySession.get(sid);
+    const stepCount = prev?.inFlightTool === mapped.tool ? prev.activity.stepCount : (prev?.activity.stepCount ?? 0) + 1;
+    const targetId = mapped.targetId ?? (prev?.activity.organ === mapped.organ ? prev.activity.targetId : void 0);
+    const activity = {
+      organ: mapped.organ,
+      tool: mapped.tool,
+      label: mapped.label,
+      ...targetId ? { targetId } : {},
+      stepCount,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.setEntry(sid, { activity, inFlightTool: null });
+    return activity;
+  }
+  clear(sessionId) {
+    this.bySession.delete(sessionId.trim());
+  }
+  get(sessionId) {
+    return this.bySession.get(sessionId.trim())?.activity ?? null;
+  }
+  setEntry(sid, entry) {
+    this.bySession.delete(sid);
+    if (this.bySession.size >= this.maxSessions) {
+      const oldest = this.bySession.keys().next().value;
+      if (oldest !== void 0) this.bySession.delete(oldest);
+    }
+    this.bySession.set(sid, entry);
+  }
+};
 function installToolsGuard(innerCtx, tools, deps) {
   if (typeof tools.guard !== "function") return;
   const dispose = tools.guard((exec) => {
@@ -1182,14 +1331,18 @@ function installToolsGuard(innerCtx, tools, deps) {
     const fsDenial = checkFilesystemGuard(exec.name, exec.arguments, cwd);
     if (fsDenial) {
       deps.onGuardDenial();
-      return fsDenial;
+      return buildStructuredGuardDenial(REGISSEUR_PROTECTED_DSH_PATH, fsDenial);
     }
     if (sessionId) {
       const record = deps.getStore(cwd).getSession(sessionId);
-      const modeDenial = checkModeGuard(record.mode, exec.name);
+      const modeDenial = checkModeGuard(record.mode, exec.name, {
+        lockedBy: record.lockedBy,
+        briefRev: record.briefRev
+      });
       if (modeDenial) {
         deps.onGuardDenial();
-        return modeDenial;
+        const code = record.mode === "plan" ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED;
+        return buildStructuredGuardDenial(code, modeDenial);
       }
     }
     return void 0;
@@ -1411,11 +1564,26 @@ function installAgentLifecycleHooks(ctx, deps) {
       };
     }
   );
+  const disposeToolsExecute = registerGlobalEvent(
+    ctx,
+    "tools/execute",
+    (exec) => {
+      if (!exec) return;
+      const { sessionId } = extractAgentSessionContext(exec.agent);
+      if (!sessionId) return;
+      deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments);
+    }
+  );
   const disposeToolsResult = registerGlobalEvent(
     ctx,
     "tools/result",
     (exec, result) => {
-      if (!exec || result?.isError) return;
+      if (!exec) return;
+      const { sessionId, cwd } = extractAgentSessionContext(exec.agent);
+      if (sessionId && !result?.isError) {
+        deps.activityTracker.recordResult(sessionId, exec.name, exec.arguments, result?.value);
+      }
+      if (result?.isError) return;
       const name2 = exec.name;
       if (name2 !== "galley_open" && name2 !== "galley_edit_block" && name2 !== "galley_status" && name2 !== "galley_export") {
         return;
@@ -1424,7 +1592,6 @@ function installAgentLifecycleHooks(ctx, deps) {
       if (!val || typeof val !== "object" || Array.isArray(val)) return;
       const obj = val;
       if (obj.ok !== true) return;
-      const { sessionId, cwd } = extractAgentSessionContext(exec.agent);
       const packetId = typeof obj.packetId === "string" && obj.packetId ? obj.packetId : sessionId ? deps.getGalley()?.getSessionPacketId?.(cwd, sessionId) ?? void 0 : void 0;
       if (!packetId) return;
       const prev = latestReceiptByPacket.get(packetId);
@@ -1458,26 +1625,36 @@ function installAgentLifecycleHooks(ctx, deps) {
     async (payload) => {
       const agent = payload?.agent;
       const { sessionId, cwd } = extractAgentSessionContext(agent);
-      if (!sessionId || typeof agent?.steer !== "function") return;
+      if (!sessionId) return;
+      if (typeof agent?.steer !== "function") {
+        deps.activityTracker.clear(sessionId);
+        return;
+      }
       const turnKey = `${sessionId}:${payload.turn}`;
       const record = deps.getStore(cwd).getSession(sessionId);
       if (record.mode !== "build") {
         dirtyPacketBySession.delete(sessionId);
         pendingRepairPacketByTurn.delete(turnKey);
+        deps.activityTracker.clear(sessionId);
         return;
       }
       const dirtyPacketId = dirtyPacketBySession.get(sessionId) ?? pendingRepairPacketByTurn.get(turnKey) ?? null;
-      if (!dirtyPacketId) return;
+      if (!dirtyPacketId) {
+        deps.activityTracker.clear(sessionId);
+        return;
+      }
       const galley = deps.getGalley();
       if (!galley) {
         dirtyPacketBySession.delete(sessionId);
         pendingRepairPacketByTurn.delete(turnKey);
+        deps.activityTracker.clear(sessionId);
         return;
       }
       const pinnedPacketId = typeof galley.getSessionPacketId === "function" ? galley.getSessionPacketId(cwd, sessionId) : dirtyPacketId;
       if (!pinnedPacketId) {
         dirtyPacketBySession.delete(sessionId);
         pendingRepairPacketByTurn.delete(turnKey);
+        deps.activityTracker.clear(sessionId);
         return;
       }
       const store = galley.getStore(cwd);
@@ -1485,6 +1662,7 @@ function installAgentLifecycleHooks(ctx, deps) {
       if (!packet) {
         dirtyPacketBySession.delete(sessionId);
         pendingRepairPacketByTurn.delete(turnKey);
+        deps.activityTracker.clear(sessionId);
         return;
       }
       const cached = latestReceiptByPacket.get(pinnedPacketId);
@@ -1492,6 +1670,7 @@ function installAgentLifecycleHooks(ctx, deps) {
       if (issues.length === 0) {
         dirtyPacketBySession.delete(sessionId);
         pendingRepairPacketByTurn.delete(turnKey);
+        deps.activityTracker.clear(sessionId);
         return;
       }
       const used = repairsByTurn.get(turnKey) ?? 0;
@@ -1521,6 +1700,7 @@ function installAgentLifecycleHooks(ctx, deps) {
       }
       dirtyPacketBySession.delete(sessionId);
       pendingRepairPacketByTurn.delete(turnKey);
+      deps.activityTracker.clear(sessionId);
       try {
         store.setReviewMode?.(pinnedPacketId, "review", "agent");
       } catch {
@@ -1530,6 +1710,7 @@ function installAgentLifecycleHooks(ctx, deps) {
   return () => {
     disposeTurnStopping();
     disposeToolsResult();
+    disposeToolsExecute();
     disposePreStep();
   };
 }
@@ -1642,7 +1823,8 @@ function createRegisseurHttpHandlers(deps) {
         ok: true,
         cwd: cwd ?? null,
         session,
-        tailToolCount: deps.getTailToolCount()
+        tailToolCount: deps.getTailToolCount(),
+        liveActivity: deps.service.getLiveActivity(sessionId)
       };
       sendJson(res, 200, payload);
     } catch (err) {
@@ -1848,6 +2030,7 @@ function apply(ctx, rawConfig) {
     const config = resolveRegisseurConfig(rawConfig);
     const catalog = new Bm25ToolCatalog();
     const housekeepers = new HousekeeperRegistry();
+    const activityTracker = new LiveActivityTracker(config.maxSessions * 2);
     const storesByCwd = /* @__PURE__ */ new Map();
     let galleyRef;
     let fundusRef;
@@ -1887,6 +2070,9 @@ function apply(ctx, rawConfig) {
       },
       getSessionState(cwd, sessionId) {
         return getStoreForCwd(cwd).getSession(sessionId);
+      },
+      getLiveActivity(sessionId) {
+        return activityTracker.get(sessionId);
       },
       setSessionMode(cwd, sessionId, mode, lock) {
         return getStoreForCwd(cwd).setMode(sessionId, mode, "human", lock).session;
@@ -1967,6 +2153,7 @@ function apply(ctx, rawConfig) {
     const hooksDeps = {
       config,
       catalog,
+      activityTracker,
       getStore: getStoreForCwd,
       getGalley,
       getFundus,
@@ -2075,13 +2262,18 @@ function apply(ctx, rawConfig) {
           const { sessionId, cwd } = extractAgentSessionContext(exec?.agent);
           if (sessionId) {
             const record = getStoreForCwd(cwd).getSession(sessionId);
-            const catDenial = checkTailCategoryGuard(record.mode, target.descriptor.category);
+            const catDenial = checkTailCategoryGuard(record.mode, target.descriptor.category, {
+              lockedBy: record.lockedBy,
+              briefRev: record.briefRev
+            });
             if (catDenial) {
               guardDenials += 1;
               return {
                 ok: false,
                 code: "REGISSEUR_MODE_DENIED",
+                guardCode: record.mode === "plan" ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED,
                 mode: record.mode,
+                lockedBy: record.lockedBy,
                 category: target.descriptor.category,
                 message: catDenial
               };
@@ -2097,8 +2289,11 @@ function apply(ctx, rawConfig) {
             return validated;
           }
           callDispatches += 1;
+          if (sessionId) {
+            activityTracker.recordStart(sessionId, target.descriptor.name, validated.value);
+          }
           try {
-            return await target.provider.executeTailTool(
+            const tailRes = await target.provider.executeTailTool(
               target.descriptor.name,
               validated.value,
               {
@@ -2107,6 +2302,15 @@ function apply(ctx, rawConfig) {
                 signal: exec?.signal
               }
             );
+            if (sessionId && tailRes && tailRes.ok !== false) {
+              activityTracker.recordResult(
+                sessionId,
+                target.descriptor.name,
+                validated.value,
+                tailRes
+              );
+            }
+            return tailRes;
           } catch (err) {
             return {
               ok: false,
@@ -2320,6 +2524,7 @@ export {
   inject,
   name,
   probeHealth,
+  resolveOrganActivity,
   resolveRegisseurConfig
 };
 //# sourceMappingURL=index.js.map

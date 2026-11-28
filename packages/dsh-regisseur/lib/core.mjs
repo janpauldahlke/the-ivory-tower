@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -23,6 +23,14 @@ var EN_MESSAGES = Object.freeze({
   lockPinnedHint: "Pinned by you \u2014 click to unlock Auto",
   briefBadge: "Brief",
   briefEmptyGoal: "Studio Brief saved",
+  briefToggleHint: "Toggle Studio Brief card",
+  briefGoal: "Goal",
+  briefAudience: "Audience",
+  briefConstraints: "Constraints",
+  briefDecisions: "Decisions",
+  briefRefs: "Pinned Refs",
+  briefOpenQuestions: "Open Questions",
+  briefClose: "Close brief",
   busyHint: "Turn in progress \u2014 posture locked until turn completes"
 });
 var DE_MESSAGES = Object.freeze({
@@ -38,6 +46,14 @@ var DE_MESSAGES = Object.freeze({
   lockPinnedHint: "Manuell fixiert \u2014 klicken f\xFCr Auto-Freigabe",
   briefBadge: "Notiz",
   briefEmptyGoal: "Studio-Notiz gespeichert",
+  briefToggleHint: "Studio-Notiz ein-/ausblenden",
+  briefGoal: "Ziel",
+  briefAudience: "Zielgruppe",
+  briefConstraints: "Vorgaben",
+  briefDecisions: "Entscheidungen",
+  briefRefs: "Referenzen",
+  briefOpenQuestions: "Offene Fragen",
+  briefClose: "Notiz schlie\xDFen",
   busyHint: "Antwort l\xE4uft \u2014 Modus bis Rundenende gesperrt"
 });
 function normalizeLocale(raw) {
@@ -564,9 +580,27 @@ function validateTailToolArgs(schema, rawArgs, rawArgsJson) {
 // src/core/policy.ts
 import path from "node:path";
 var MAX_COMPASS_CHARS = 560;
-var FSHIELD_DENIAL_MESSAGE = "Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.";
-var PLAN_DENIAL_MESSAGE = "Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Switch to Build mode when ready to author blocks or plates.";
-var REVIEW_DENIAL_MESSAGE = "Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content.";
+var REGISSEUR_PROTECTED_DSH_PATH = "REGISSEUR_PROTECTED_DSH_PATH";
+var REGISSEUR_PLAN_MODE_DENIED = "REGISSEUR_PLAN_MODE_DENIED";
+var REGISSEUR_REVIEW_MODE_DENIED = "REGISSEUR_REVIEW_MODE_DENIED";
+var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
+var PLAN_DENIAL_MESSAGE = `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
+var REVIEW_DENIAL_MESSAGE = `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
+function buildStructuredGuardDenial(code, reason) {
+  return {
+    reason,
+    info: {
+      name: "RegisseurGuardError",
+      code
+    }
+  };
+}
+function formatModeLockTail(lockedBy) {
+  if (lockedBy === "human") {
+    return "Mode is pinned by the user (\u{1F512} human) \u2014 do NOT call set_mode; ask the user to switch the Mode Pill when ready.";
+  }
+  return 'Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.';
+}
 var FS_WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
 var PROTECTED_DSH_SEGMENTS = ["/.dsh/galley", "/.dsh/plates", "/.dsh/regisseur"];
 var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
@@ -642,23 +676,27 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
   }
   return void 0;
 }
-function checkModeGuard(mode, toolName) {
+function checkModeGuard(mode, toolName, opts) {
   if (mode === "build") return void 0;
   if (mode === "plan") {
-    return PLAN_DENIED_DIRECT_TOOLS.has(toolName) ? PLAN_DENIAL_MESSAGE : void 0;
+    if (!PLAN_DENIED_DIRECT_TOOLS.has(toolName)) return void 0;
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`;
   }
   if (mode === "review") {
-    return REVIEW_DENIED_DIRECT_TOOLS.has(toolName) ? REVIEW_DENIAL_MESSAGE : void 0;
+    if (!REVIEW_DENIED_DIRECT_TOOLS.has(toolName)) return void 0;
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`;
   }
   return void 0;
 }
-function checkTailCategoryGuard(mode, category) {
+function checkTailCategoryGuard(mode, category, opts) {
   if (mode === "build") return void 0;
   if (mode === "plan") {
-    return category === "plates" ? PLAN_DENIAL_MESSAGE : void 0;
+    if (category !== "plates") return void 0;
+    return `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). ${formatModeLockTail(opts?.lockedBy)}`;
   }
   if (mode === "review") {
-    return REVIEW_DENIED_TAIL_CATEGORIES.has(category) ? REVIEW_DENIAL_MESSAGE : void 0;
+    if (!REVIEW_DENIED_TAIL_CATEGORIES.has(category)) return void 0;
+    return `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. ${formatModeLockTail(opts?.lockedBy)}`;
   }
   return void 0;
 }
@@ -697,6 +735,9 @@ function formatStudioCompass(input) {
   const tailCount = Math.max(0, Math.trunc(input.tailToolCount));
   const header = isInitialRitual ? `[Studio Compass | Mode: ${record.mode} (${record.lockedBy}) | Course: ${courseName} | Fundus: ${fundusCount} sources | Plates: ${platesCount} | Tail tools: ${tailCount} via studio_find_tool]` : `[Studio Compass Update | Mode: ${record.mode} (${record.lockedBy}) | Brief rev ${record.briefRev}]`;
   const extraLines = [];
+  if (isInitialRitual) {
+    extraLines.push("Keep user's prompt language across all steps.");
+  }
   if (record.mode === "plan") {
     extraLines.push("Posture: Brainstorm & outline first; galley/plate writes are paused.");
   } else if (record.mode === "review") {
@@ -1120,9 +1161,13 @@ export {
   MAX_COMPASS_CHARS,
   PLAN_DENIAL_MESSAGE,
   PLUGIN,
+  REGISSEUR_PLAN_MODE_DENIED,
+  REGISSEUR_PROTECTED_DSH_PATH,
+  REGISSEUR_REVIEW_MODE_DENIED,
   REVIEW_DENIAL_MESSAGE,
   RegisseurStore,
   VERSION,
+  buildStructuredGuardDenial,
   checkFilesystemGuard,
   checkModeGuard,
   checkTailCategoryGuard,
