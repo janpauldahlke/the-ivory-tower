@@ -148,7 +148,8 @@ export function createPlatesHttpHandler(deps: PlatesHttpDeps) {
           }
           result = store.deletePlate(plateId, { galley }) as unknown as Record<string, unknown>
         } else if (op === 'gc') {
-          result = { ok: true, ...store.runHousekeeping({ galley }) }
+          const dryRun = typeof body.dryRun === 'boolean' ? body.dryRun : undefined
+          result = { ok: true, ...store.runHousekeeping({ galley, dryRun }) }
         } else {
           sendJson(res, 400, { ok: false, code: 'PLATES_INVALID_SPEC', message: `Unknown op "${op}".` })
           return

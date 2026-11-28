@@ -502,6 +502,10 @@ export function createPlatesService(opts?: {
           plateId: plateIdProp,
           packetId: packetIdProp,
           filename: { type: 'string', description: 'Optional export filename.' },
+          dryRun: {
+            type: 'boolean',
+            description: 'Preview gc counts without deleting files (op="gc").',
+          },
         },
         ['op'],
       ),
@@ -556,8 +560,9 @@ export function createPlatesService(opts?: {
             return asReceipt(res)
           }
           if (op === 'gc') {
-            const res = store.runHousekeeping({ galley })
-            notifyMutate(store.cwd)
+            const dryRun = bool(args.dryRun)
+            const res = store.runHousekeeping({ galley, dryRun })
+            if (!args.dryRun) notifyMutate(store.cwd)
             return asReceipt({ ok: true, ...res })
           }
           return asReceipt({ ok: false, code: 'PLATES_INVALID_SPEC', message: `Unknown op "${op}".` })

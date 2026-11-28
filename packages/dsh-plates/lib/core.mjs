@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {
@@ -2689,6 +2689,10 @@ var PlateStore = class {
     return { ok: true, plateId, keptReferencedAssets };
   }
   runHousekeeping(opts) {
+    const dryRun = opts?.dryRun === true;
+    if (dryRun && !fs.existsSync(this.indexPath) && !fs.existsSync(this.svgDir)) {
+      return { removedPlates: [], removedOrphanFiles: 0, prunedMountLinks: 0, dryRun: true };
+    }
     const nowMs = opts?.nowMs ?? Date.now();
     const index = this.readIndex();
     const removedPlates = [];
@@ -2717,8 +2721,10 @@ var PlateStore = class {
       if (Number.isFinite(updated) && nowMs - updated > ttlMs) {
         removedPlates.push(id);
         delete index.plates[id];
-        const p = this.svgPath(id);
-        if (fs.existsSync(p)) fs.unlinkSync(p);
+        if (!dryRun) {
+          const p = this.svgPath(id);
+          if (fs.existsSync(p)) fs.unlinkSync(p);
+        }
       }
     }
     const unmounted = Object.values(index.plates).filter((r) => r.mountedIn.length === 0).sort((a, b) => a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0);
@@ -2728,21 +2734,32 @@ var PlateStore = class {
       const victim = unmounted.splice(victimIdx, 1)[0];
       removedPlates.push(victim.id);
       delete index.plates[victim.id];
-      const p = this.svgPath(victim.id);
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    }
-    this.writeIndex(index);
-    let removedOrphanFiles = 0;
-    this.ensureDirs();
-    for (const name of fs.readdirSync(this.svgDir)) {
-      if (!name.endsWith(".svg")) continue;
-      const id = name.replace(/\.svg$/, "");
-      if (!index.plates[id]) {
-        fs.unlinkSync(path.join(this.svgDir, name));
-        removedOrphanFiles++;
+      if (!dryRun) {
+        const p = this.svgPath(victim.id);
+        if (fs.existsSync(p)) fs.unlinkSync(p);
       }
     }
-    return { removedPlates, removedOrphanFiles, prunedMountLinks };
+    if (!dryRun) this.writeIndex(index);
+    let removedOrphanFiles = 0;
+    if (!dryRun) this.ensureDirs();
+    if (fs.existsSync(this.svgDir)) {
+      const removedSet = dryRun ? new Set(removedPlates) : null;
+      for (const name of fs.readdirSync(this.svgDir)) {
+        if (!name.endsWith(".svg")) continue;
+        const id = name.replace(/\.svg$/, "");
+        if (removedSet?.has(id)) continue;
+        if (!index.plates[id]) {
+          if (!dryRun) fs.unlinkSync(path.join(this.svgDir, name));
+          removedOrphanFiles++;
+        }
+      }
+    }
+    return {
+      removedPlates,
+      removedOrphanFiles,
+      prunedMountLinks,
+      ...opts?.dryRun !== void 0 ? { dryRun } : {}
+    };
   }
 };
 function createPlateStore(cwd, rawConfig) {
@@ -3205,7 +3222,11 @@ function createPlatesService(opts) {
           },
           plateId: plateIdProp,
           packetId: packetIdProp,
-          filename: { type: "string", description: "Optional export filename." }
+          filename: { type: "string", description: "Optional export filename." },
+          dryRun: {
+            type: "boolean",
+            description: 'Preview gc counts without deleting files (op="gc").'
+          }
         },
         ["op"]
       ),
@@ -3260,8 +3281,9 @@ function createPlatesService(opts) {
             return asReceipt(res);
           }
           if (op === "gc") {
-            const res = store.runHousekeeping({ galley });
-            notifyMutate(store.cwd);
+            const dryRun = bool(args.dryRun);
+            const res = store.runHousekeeping({ galley, dryRun });
+            if (!args.dryRun) notifyMutate(store.cwd);
             return asReceipt({ ok: true, ...res });
           }
           return asReceipt({ ok: false, code: "PLATES_INVALID_SPEC", message: `Unknown op "${op}".` });

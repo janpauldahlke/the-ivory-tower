@@ -346,4 +346,96 @@ describe('PlateStore GC TTL/cap & safe delete', () => {
       fs.rmSync(cwd, { recursive: true, force: true })
     }
   })
+
+  it('dryRun previews TTL + orphan cleanup without mutating disk', () => {
+    const cwd = makeTempCwd()
+    try {
+      const store = createPlateStore(cwd, { unmountedTtlHours: 1, maxUnmountedDrafts: 24 })
+      const kept = store.upsertPlate({
+        spec: {
+          kind: 'chart',
+          title: 'Keep',
+          chartType: 'bar',
+          xLabels: ['A'],
+          series: ['1'],
+        },
+        stageToGalley: false,
+      })
+      const expired = []
+      for (let i = 0; i < 3; i++) {
+        const r = store.upsertPlate({
+          spec: {
+            kind: 'chart',
+            title: `Expired${i}`,
+            chartType: 'bar',
+            xLabels: ['A'],
+            series: [String(i)],
+          },
+          stageToGalley: false,
+        })
+        expired.push(r.record.id)
+      }
+
+      const indexPath = path.join(cwd, '.dsh', 'plates', 'index.json')
+      const svgDir = path.join(cwd, '.dsh', 'plates', 'svg')
+      const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
+      const oldIso = new Date(Date.now() - 3_600_000 * 3).toISOString()
+      for (const id of expired) {
+        index.plates[id].updatedAt = oldIso
+      }
+      fs.writeFileSync(indexPath, JSON.stringify(index, null, 2))
+
+      const orphanPath = path.join(svgDir, 'plt-orphan1.svg')
+      fs.writeFileSync(orphanPath, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+      const snapshotFiles = () => {
+        const names = fs.readdirSync(svgDir).filter((n) => n.endsWith('.svg')).sort()
+        return {
+          index: fs.readFileSync(indexPath, 'utf8'),
+          svgs: Object.fromEntries(
+            names.map((n) => [n, fs.readFileSync(path.join(svgDir, n), 'utf8')]),
+          ),
+        }
+      }
+      const before = snapshotFiles()
+      const futureMs = Date.now() + 60_000
+
+      const preview = store.runHousekeeping({ nowMs: futureMs, dryRun: true })
+      assert.equal(preview.dryRun, true)
+      assert.ok(preview.removedPlates.length > 0)
+      assert.equal(preview.removedOrphanFiles, 1)
+      assert.deepEqual(snapshotFiles(), before)
+
+      const applied = store.runHousekeeping({ nowMs: futureMs })
+      assert.equal(applied.dryRun, undefined)
+      assert.deepEqual(applied.removedPlates, preview.removedPlates)
+      assert.equal(applied.removedOrphanFiles, preview.removedOrphanFiles)
+      assert.equal(applied.prunedMountLinks, preview.prunedMountLinks)
+      assert.equal(fs.existsSync(orphanPath), false)
+      for (const id of preview.removedPlates) {
+        assert.equal(store.get(id), null)
+        assert.equal(fs.existsSync(path.join(svgDir, `${id}.svg`)), false)
+      }
+      assert.ok(store.get(kept.record.id))
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('dryRun on empty cwd does not create .dsh/plates', () => {
+    const cwd = makeTempCwd()
+    try {
+      const store = createPlateStore(cwd)
+      const res = store.runHousekeeping({ dryRun: true })
+      assert.deepEqual(res, {
+        removedPlates: [],
+        removedOrphanFiles: 0,
+        prunedMountLinks: 0,
+        dryRun: true,
+      })
+      assert.equal(fs.existsSync(path.join(cwd, '.dsh', 'plates')), false)
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true })
+    }
+  })
 })

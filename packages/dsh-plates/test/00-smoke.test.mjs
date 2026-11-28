@@ -8,6 +8,6 @@ describe('dsh-plates — identity smoke', () => {
     assert.equal(res.ok, true)
     assert.equal(res.plugin, 'dsh-plates')
     assert.equal(PLUGIN, 'dsh-plates')
-    assert.equal(VERSION, '0.1.0')
+    assert.equal(VERSION, '0.1.1')
   })
 })

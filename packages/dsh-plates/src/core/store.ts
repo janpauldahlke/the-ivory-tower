@@ -58,6 +58,7 @@ export interface HousekeepingResult {
   readonly removedPlates: string[]
   readonly removedOrphanFiles: number
   readonly prunedMountLinks: number
+  readonly dryRun?: boolean
 }
 
 export interface ExportResult {
@@ -443,7 +444,13 @@ export class PlateStore {
     nowMs?: number
     galley?: GalleyServiceLike
     protectId?: string
+    dryRun?: boolean
   }): HousekeepingResult {
+    const dryRun = opts?.dryRun === true
+    if (dryRun && !fs.existsSync(this.indexPath) && !fs.existsSync(this.svgDir)) {
+      return { removedPlates: [], removedOrphanFiles: 0, prunedMountLinks: 0, dryRun: true }
+    }
+
     const nowMs = opts?.nowMs ?? Date.now()
     const index = this.readIndex()
     const removedPlates: string[] = []
@@ -476,8 +483,10 @@ export class PlateStore {
       if (Number.isFinite(updated) && nowMs - updated > ttlMs) {
         removedPlates.push(id)
         delete index.plates[id]
-        const p = this.svgPath(id)
-        if (fs.existsSync(p)) fs.unlinkSync(p)
+        if (!dryRun) {
+          const p = this.svgPath(id)
+          if (fs.existsSync(p)) fs.unlinkSync(p)
+        }
       }
     }
 
@@ -491,25 +500,36 @@ export class PlateStore {
       const victim = unmounted.splice(victimIdx, 1)[0]!
       removedPlates.push(victim.id)
       delete index.plates[victim.id]
-      const p = this.svgPath(victim.id)
-      if (fs.existsSync(p)) fs.unlinkSync(p)
-    }
-
-    this.writeIndex(index)
-
-    // 4. Orphan file sweep
-    let removedOrphanFiles = 0
-    this.ensureDirs()
-    for (const name of fs.readdirSync(this.svgDir)) {
-      if (!name.endsWith('.svg')) continue
-      const id = name.replace(/\.svg$/, '')
-      if (!index.plates[id]) {
-        fs.unlinkSync(path.join(this.svgDir, name))
-        removedOrphanFiles++
+      if (!dryRun) {
+        const p = this.svgPath(victim.id)
+        if (fs.existsSync(p)) fs.unlinkSync(p)
       }
     }
 
-    return { removedPlates, removedOrphanFiles, prunedMountLinks }
+    if (!dryRun) this.writeIndex(index)
+
+    // 4. Orphan file sweep
+    let removedOrphanFiles = 0
+    if (!dryRun) this.ensureDirs()
+    if (fs.existsSync(this.svgDir)) {
+      const removedSet = dryRun ? new Set(removedPlates) : null
+      for (const name of fs.readdirSync(this.svgDir)) {
+        if (!name.endsWith('.svg')) continue
+        const id = name.replace(/\.svg$/, '')
+        if (removedSet?.has(id)) continue
+        if (!index.plates[id]) {
+          if (!dryRun) fs.unlinkSync(path.join(this.svgDir, name))
+          removedOrphanFiles++
+        }
+      }
+    }
+
+    return {
+      removedPlates,
+      removedOrphanFiles,
+      prunedMountLinks,
+      ...(opts?.dryRun !== undefined ? { dryRun } : {}),
+    }
   }
 }
 
