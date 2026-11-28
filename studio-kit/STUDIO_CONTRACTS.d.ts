@@ -201,6 +201,45 @@ export interface GalleyStoreLike {
   setReviewMode?(packetId: string, mode: 'auto' | 'review', actor?: 'human' | 'agent'): GalleyPacketLike
 }
 
+export interface GalleyStageMediaInputLike {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly assetId?: string
+  readonly bytes: Buffer
+  readonly mimeType: string
+  readonly title: string
+  readonly caption?: string
+  readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
+  readonly provenance?: SourceProvenanceLike
+  readonly insertBlock?: boolean
+  readonly sheetId?: string
+}
+
+export interface GalleyStagedMediaReceiptLike {
+  readonly ok: true
+  readonly packetId: string
+  readonly assetId: string
+  readonly path: string
+  readonly mimeType: string
+  readonly widthPx: number
+  readonly heightPx: number
+  readonly insertedBlockId?: string | null
+  readonly recommendedSlot: {
+    readonly mode: 'media-below' | 'media-right' | 'media-left'
+    readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+  }
+  readonly recommendedBlock: {
+    readonly type: 'prose'
+    readonly body: string
+    readonly slot: {
+      readonly mode: 'media-below' | 'media-right' | 'media-left'
+      readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    }
+    readonly provenance?: SourceProvenanceLike
+  }
+}
+
 export interface GalleyServiceLike {
   listTemplates(cwd?: string): ReadonlyArray<{
     readonly id: string
@@ -215,6 +254,9 @@ export interface GalleyServiceLike {
     proofs?: Readonly<Record<string, { readonly overflowLinesOnLastPage?: number } | null>>,
     cwd?: string,
   ): GalleyPreflightWarningLike[]
+  stageMedia?(
+    input: GalleyStageMediaInputLike,
+  ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
@@ -414,6 +456,15 @@ export interface SessionRegisseurRecordLike {
   readonly updatedAt: string
 }
 
+export interface RegisseurLiveActivityLike {
+  readonly organ: 'web-missions' | 'fundus' | 'plates' | 'galley'
+  readonly tool: string
+  readonly label: string
+  readonly targetId?: string
+  readonly stepCount: number
+  readonly updatedAt: string
+}
+
 export interface RegisseurServiceLike {
   registerTailProvider(id: string, provider: StudioTailToolProvider): () => void
   registerHousekeeper(
@@ -424,6 +475,7 @@ export interface RegisseurServiceLike {
     ) => Promise<Record<string, unknown>> | Record<string, unknown>,
   ): () => void
   getSessionState(cwd: string | undefined, sessionId: string): SessionRegisseurRecordLike
+  getLiveActivity?(sessionId: string): RegisseurLiveActivityLike | null
   setSessionMode(
     cwd: string | undefined,
     sessionId: string,
