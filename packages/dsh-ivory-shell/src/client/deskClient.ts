@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 import type {
+  ClientLayoutServiceLike,
   ClientSidebarRightServiceLike,
   ClientUiWorkspaceServiceLike,
   ClientWorkspacesServiceLike,
@@ -25,6 +26,7 @@ import {
   type CourseRecord,
   type CoursesListPayload,
   type DeskSnapshotPayload,
+  type RevealFolderPayload,
   type SelectPacketPayload,
   type StatusPayload,
 } from '../shared/types.ts'
@@ -77,6 +79,10 @@ export interface IvoryDeskStore {
     sessionId?: string
     packetId: string
   }): Promise<SelectPacketPayload | null>
+  revealOnDisk(params: {
+    cwd: string
+    subpath?: 'galley-exports' | 'plates-exports' | ''
+  }): Promise<RevealFolderPayload | null>
   dispose(): void
 }
 
@@ -238,6 +244,26 @@ export function createIvoryDeskStore(fetchImpl?: typeof fetch): IvoryDeskStore {
     }
   }
 
+  const revealOnDisk = async (params: {
+    cwd: string
+    subpath?: 'galley-exports' | 'plates-exports' | ''
+  }): Promise<RevealFolderPayload | null> => {
+    const f = getFetch()
+    if (!f || disposed) return null
+    try {
+      const res = await f(API_ROUTES.REVEAL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(params),
+      })
+      if (!res.ok) return null
+      const body = (await res.json()) as RevealFolderPayload
+      return body && body.ok ? body : null
+    } catch {
+      return null
+    }
+  }
+
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void): () => void {
@@ -250,6 +276,7 @@ export function createIvoryDeskStore(fetchImpl?: typeof fetch): IvoryDeskStore {
     refreshDesk,
     createCourse,
     selectPacket,
+    revealOnDisk,
     dispose() {
       disposed = true
       listeners.clear()
@@ -450,6 +477,51 @@ function getSidebarRight(ctx: Context): ClientSidebarRightServiceLike | undefine
   return safeClientGet<ClientSidebarRightServiceLike>(ctx, 'sidebarRight')
 }
 
+export function restoreMainConversationPanel(ctx: Context): void {
+  try {
+    safeClientGet<ClientLayoutServiceLike>(ctx, 'layout')?.selectPanel?.(null)
+  } catch {
+    // Ignore when layout service is absent in isolated VM tests
+  }
+}
+
+export function insertComposerMention(text: string): boolean {
+  if (typeof document !== 'undefined') {
+    const el = document.querySelector<HTMLElement>('[data-composer-input]')
+    if (el) {
+      el.focus()
+      try {
+        if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
+          return true
+        }
+      } catch {
+        /* fall back to value/clipboard */
+      }
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const start = el.selectionStart ?? el.value.length
+        const end = el.selectionEnd ?? el.value.length
+        const nextVal = el.value.slice(0, start) + text + el.value.slice(end)
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+        if (setter) setter.call(el, nextVal)
+        else el.value = nextVal
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+        el.setSelectionRange(start + text.length, start + text.length)
+        return true
+      }
+    }
+  }
+  try {
+    const clip = (globalThis as { navigator?: { clipboard?: { writeText?: (t: string) => Promise<void> } } })
+      .navigator?.clipboard
+    void clip?.writeText?.(text)
+  } catch {
+    /* ignore */
+  }
+  return false
+}
+
 export function openRightTabSafe(ctx: Context, tabKind = 'galley'): void {
   try {
     const right = getSidebarRight(ctx)
@@ -483,6 +555,7 @@ export async function switchActiveCourseWorkspace(
   input: { workspaceId?: string | null; path: string; title?: string },
 ): Promise<void> {
   try {
+    restoreMainConversationPanel(ctx)
     const wsId = await resolveOrCreateWorkspaceId(ctx, input)
     if (!wsId) return
     const uiWs = getUiWorkspace(ctx)
@@ -502,6 +575,7 @@ export async function startNewCourseSession(
   },
 ): Promise<void> {
   try {
+    restoreMainConversationPanel(ctx)
     const wsId = await resolveOrCreateWorkspaceId(ctx, input)
     if (!wsId) return
     const uiWs = getUiWorkspace(ctx)
@@ -521,6 +595,7 @@ export async function startNewCourseSession(
 
 export async function openCourseConversation(ctx: Context, sessionId: string): Promise<void> {
   try {
+    restoreMainConversationPanel(ctx)
     const uiWs = getUiWorkspace(ctx)
     await uiWs?.openSession?.(sessionId)
   } catch {

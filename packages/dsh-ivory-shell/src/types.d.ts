@@ -84,6 +84,10 @@ declare module '@deepseek-ai/cordis' {
     openTab?(kind: string, options?: { destination?: 'sidebar' | string }): void
   }
 
+  export interface ClientLayoutServiceLike {
+    selectPanel?(panelId: string | null): void
+  }
+
   export interface ClientConfigFormHandleLike {
     getSnapshot(): { value?: Record<string, unknown> | null }
     subscribe(listener: () => void): () => void
@@ -108,6 +112,7 @@ declare module '@deepseek-ai/cordis' {
     uiWorkspace?: ClientUiWorkspaceServiceLike
     workspaces?: ClientWorkspacesServiceLike
     sidebarRight?: ClientSidebarRightServiceLike
+    layout?: ClientLayoutServiceLike
     configForms?: ClientConfigFormsServiceLike
     [key: string]: unknown
   }

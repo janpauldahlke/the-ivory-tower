@@ -3,12 +3,13 @@ import path4 from "node:path";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
   DESK: "/api/ivory-shell/desk",
-  SELECT_PACKET: "/api/ivory-shell/select-packet"
+  SELECT_PACKET: "/api/ivory-shell/select-packet",
+  REVEAL: "/api/ivory-shell/reveal"
 });
 
 // src/shared/i18n.ts
@@ -30,6 +31,7 @@ var EN_MESSAGES = Object.freeze({
   untitledConversation: "New conversation",
   externalWorkspaceBadge: "External folder",
   expandShelfLabel: "Open studio shelf",
+  openFolderTooltip: "Open exports folder",
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: "Working\u2026 \xB7 Chats open to read",
   turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
@@ -57,7 +59,13 @@ var EN_MESSAGES = Object.freeze({
   statusClean: "clean",
   statusDraft: "draft",
   statusPages: "{pages}pp",
-  generalCourseTitle: "General"
+  generalCourseTitle: "General",
+  stageWebMission: "\u{1F50D} Web Mission \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Plates \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Follow",
+  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -77,6 +85,7 @@ var DE_MESSAGES = Object.freeze({
   untitledConversation: "Neues Gespr\xE4ch",
   externalWorkspaceBadge: "Externer Ordner",
   expandShelfLabel: "Studio-Regal \xF6ffnen",
+  openFolderTooltip: "Export-Ordner \xF6ffnen",
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
   turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
@@ -104,7 +113,13 @@ var DE_MESSAGES = Object.freeze({
   statusClean: "gepr\xFCft",
   statusDraft: "Entwurf",
   statusPages: "{pages} S.",
-  generalCourseTitle: "Allgemein"
+  generalCourseTitle: "Allgemein",
+  stageWebMission: "\u{1F50D} Web-Recherche \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Bildtafeln \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Folgen",
+  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -732,6 +747,8 @@ function probeHealth() {
 }
 
 // src/host/httpDispatch.ts
+import { spawn } from "node:child_process";
+import * as fs2 from "node:fs";
 import path3 from "node:path";
 var MAX_JSON_BODY_BYTES = 64 * 1024;
 var RequestBodyError = class extends Error {
@@ -785,6 +802,16 @@ async function readJsonBody(req) {
     throw new RequestBodyError(400, "INVALID_JSON", "JSON body must be an object");
   }
   return parsed;
+}
+function defaultOpenDirectoryOnOs(targetDir) {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
+  const child = spawn(cmd, [targetDir], { detached: true, stdio: "ignore" });
+  child.on("error", () => {
+  });
+  child.unref();
+}
+function isInsideRealRoot(candidateReal, baseReal) {
+  return candidateReal === baseReal || candidateReal.startsWith(baseReal.endsWith(path3.sep) ? baseReal : `${baseReal}${path3.sep}`);
 }
 function findWorkspaceIdForPath(registry, coursePath) {
   if (!registry) return null;
@@ -953,6 +980,75 @@ function createIvoryRouteHandlers(deps) {
       );
     }
   };
+  const handleReveal = async (req, res) => {
+    try {
+      if (req.method !== "POST") {
+        sendApiError(res, 405, "METHOD_NOT_ALLOWED", "Only POST is supported on /reveal");
+        return;
+      }
+      const body = await readJsonBody(req);
+      if (typeof body.cwd !== "string" || body.cwd.trim().length === 0) {
+        sendApiError(res, 400, "INVALID_CWD", 'Field "cwd" (non-empty string) is required');
+        return;
+      }
+      if (body.subpath !== void 0 && typeof body.subpath !== "string") {
+        sendApiError(res, 400, "INVALID_SUBPATH", 'Field "subpath" must be a string when provided');
+        return;
+      }
+      const rawCwd = path3.resolve(body.cwd.trim());
+      if (!fs2.existsSync(rawCwd) || !fs2.statSync(rawCwd).isDirectory()) {
+        sendApiError(res, 404, "CWD_NOT_FOUND", `Directory "${body.cwd}" does not exist`);
+        return;
+      }
+      const baseReal = fs2.realpathSync(rawCwd);
+      let targetDir = baseReal;
+      if (typeof body.subpath === "string") {
+        const sub = body.subpath.trim();
+        if (sub.includes("\0") || path3.isAbsolute(sub) || sub.split(/[\\/]+/).includes("..")) {
+          sendApiError(res, 400, "PATH_TRAVERSAL_DENIED", "Subpath must stay confined inside cwd");
+          return;
+        }
+        if (sub.length > 0) {
+          const candidate = path3.resolve(baseReal, sub);
+          if (!isInsideRealRoot(candidate, baseReal)) {
+            sendApiError(res, 400, "PATH_TRAVERSAL_DENIED", "Subpath escapes cwd");
+            return;
+          }
+          if (fs2.existsSync(candidate) && fs2.statSync(candidate).isDirectory()) {
+            const candidateReal = fs2.realpathSync(candidate);
+            if (!isInsideRealRoot(candidateReal, baseReal)) {
+              sendApiError(res, 400, "PATH_TRAVERSAL_DENIED", "Subpath symlink escapes cwd");
+              return;
+            }
+            targetDir = candidateReal;
+          }
+        }
+      } else {
+        const defaultExports = path3.join(baseReal, "galley-exports");
+        if (fs2.existsSync(defaultExports) && fs2.statSync(defaultExports).isDirectory()) {
+          const exportsReal = fs2.realpathSync(defaultExports);
+          if (isInsideRealRoot(exportsReal, baseReal)) {
+            targetDir = exportsReal;
+          }
+        }
+      }
+      const opener = deps.openDirFn ?? defaultOpenDirectoryOnOs;
+      await opener(targetDir);
+      const payload = { ok: true, openedPath: targetDir };
+      sendJson(res, 200, payload);
+    } catch (err) {
+      if (err instanceof RequestBodyError) {
+        sendApiError(res, err.statusCode, err.code, err.message);
+        return;
+      }
+      sendApiError(
+        res,
+        500,
+        "INTERNAL_ERROR",
+        err instanceof Error ? err.message : "Unexpected reveal failure"
+      );
+    }
+  };
   const dispatchByUrl = async (req, res) => {
     const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
     switch (pathname) {
@@ -968,6 +1064,9 @@ function createIvoryRouteHandlers(deps) {
       case API_ROUTES.SELECT_PACKET:
         await handleSelectPacket(req, res);
         return true;
+      case API_ROUTES.REVEAL:
+        await handleReveal(req, res);
+        return true;
       default:
         return false;
     }
@@ -977,6 +1076,7 @@ function createIvoryRouteHandlers(deps) {
     handleCourses,
     handleDesk,
     handleSelectPacket,
+    handleReveal,
     dispatchByUrl
   };
 }
@@ -1150,7 +1250,8 @@ function apply(ctx, rawConfig) {
       { path: API_ROUTES.STATUS, handler: handlers.handleStatus },
       { path: API_ROUTES.COURSES, handler: handlers.handleCourses },
       { path: API_ROUTES.DESK, handler: handlers.handleDesk },
-      { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket }
+      { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket },
+      { path: API_ROUTES.REVEAL, handler: handlers.handleReveal }
     ];
     for (const route of routes) {
       const unregister = webServer.register({
@@ -1183,6 +1284,7 @@ export {
   PLUGIN,
   VERSION,
   apply,
+  createIvoryRouteHandlers,
   inject,
   name,
   probeHealth,

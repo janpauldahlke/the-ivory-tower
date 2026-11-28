@@ -1,11 +1,12 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
   DESK: "/api/ivory-shell/desk",
-  SELECT_PACKET: "/api/ivory-shell/select-packet"
+  SELECT_PACKET: "/api/ivory-shell/select-packet",
+  REVEAL: "/api/ivory-shell/reveal"
 });
 
 // src/shared/i18n.ts
@@ -27,6 +28,7 @@ var EN_MESSAGES = Object.freeze({
   untitledConversation: "New conversation",
   externalWorkspaceBadge: "External folder",
   expandShelfLabel: "Open studio shelf",
+  openFolderTooltip: "Open exports folder",
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: "Working\u2026 \xB7 Chats open to read",
   turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
@@ -54,7 +56,13 @@ var EN_MESSAGES = Object.freeze({
   statusClean: "clean",
   statusDraft: "draft",
   statusPages: "{pages}pp",
-  generalCourseTitle: "General"
+  generalCourseTitle: "General",
+  stageWebMission: "\u{1F50D} Web Mission \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Plates \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Follow",
+  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -74,6 +82,7 @@ var DE_MESSAGES = Object.freeze({
   untitledConversation: "Neues Gespr\xE4ch",
   externalWorkspaceBadge: "Externer Ordner",
   expandShelfLabel: "Studio-Regal \xF6ffnen",
+  openFolderTooltip: "Export-Ordner \xF6ffnen",
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
   turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
@@ -101,7 +110,13 @@ var DE_MESSAGES = Object.freeze({
   statusClean: "gepr\xFCft",
   statusDraft: "Entwurf",
   statusPages: "{pages} S.",
-  generalCourseTitle: "Allgemein"
+  generalCourseTitle: "Allgemein",
+  stageWebMission: "\u{1F50D} Web-Recherche \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Bildtafeln \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Folgen",
+  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -1196,6 +1211,58 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   font-size: 11.5px;
   box-sizing: border-box;
   user-select: none;
+}
+
+.ivory-section-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ivory-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ivory-icon-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line);
+  color: var(--ivory-ink);
+}
+
+.ivory-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ivory-status-pill:hover {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-status-pill[data-active="false"] {
+  opacity: 0.58;
+  background: transparent;
 }
 
 .ivory-status-side {

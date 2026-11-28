@@ -3,6 +3,8 @@
  * Enforces `application/json; charset=utf-8`, `cache-control: no-store`, 64 KiB body cap,
  * and structured `{ ok: false, code, message }` error payloads.
  */
+import { spawn } from 'node:child_process'
+import * as fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import {
@@ -17,6 +19,7 @@ import {
   type CourseRecord,
   type CoursesListPayload,
   type GalleyServiceLike,
+  type RevealFolderPayload,
   type SelectPacketPayload,
   type StarterTaskCard,
   type StatusPayload,
@@ -105,6 +108,28 @@ export interface IvoryHttpDispatcherDeps {
     slug?: string
   }) => Promise<{ course: CourseRecord; workspaceId?: string; created: boolean }>
   readonly waitForReady?: () => Promise<void>
+  readonly openDirFn?: (targetDir: string) => void | Promise<void>
+}
+
+function defaultOpenDirectoryOnOs(targetDir: string): void {
+  const cmd =
+    process.platform === 'darwin'
+      ? 'open'
+      : process.platform === 'win32'
+        ? 'explorer.exe'
+        : 'xdg-open'
+  const child = spawn(cmd, [targetDir], { detached: true, stdio: 'ignore' })
+  child.on('error', () => {
+    /* non-fatal in headless / missing desktop environments */
+  })
+  child.unref()
+}
+
+function isInsideRealRoot(candidateReal: string, baseReal: string): boolean {
+  return (
+    candidateReal === baseReal ||
+    candidateReal.startsWith(baseReal.endsWith(path.sep) ? baseReal : `${baseReal}${path.sep}`)
+  )
 }
 
 function findWorkspaceIdForPath(
@@ -126,6 +151,7 @@ export interface IvoryRouteHandlers {
   readonly handleCourses: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleDesk: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleSelectPacket: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleReveal: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly dispatchByUrl: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>
 }
 
@@ -297,6 +323,80 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     }
   }
 
+  const handleReveal = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'POST') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only POST is supported on /reveal')
+        return
+      }
+      const body = await readJsonBody(req)
+      if (typeof body.cwd !== 'string' || body.cwd.trim().length === 0) {
+        sendApiError(res, 400, 'INVALID_CWD', 'Field "cwd" (non-empty string) is required')
+        return
+      }
+      if (body.subpath !== undefined && typeof body.subpath !== 'string') {
+        sendApiError(res, 400, 'INVALID_SUBPATH', 'Field "subpath" must be a string when provided')
+        return
+      }
+
+      const rawCwd = path.resolve(body.cwd.trim())
+      if (!fs.existsSync(rawCwd) || !fs.statSync(rawCwd).isDirectory()) {
+        sendApiError(res, 404, 'CWD_NOT_FOUND', `Directory "${body.cwd}" does not exist`)
+        return
+      }
+      const baseReal = fs.realpathSync(rawCwd)
+
+      let targetDir = baseReal
+      if (typeof body.subpath === 'string') {
+        const sub = body.subpath.trim()
+        if (sub.includes('\0') || path.isAbsolute(sub) || sub.split(/[\\/]+/).includes('..')) {
+          sendApiError(res, 400, 'PATH_TRAVERSAL_DENIED', 'Subpath must stay confined inside cwd')
+          return
+        }
+        if (sub.length > 0) {
+          const candidate = path.resolve(baseReal, sub)
+          if (!isInsideRealRoot(candidate, baseReal)) {
+            sendApiError(res, 400, 'PATH_TRAVERSAL_DENIED', 'Subpath escapes cwd')
+            return
+          }
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+            const candidateReal = fs.realpathSync(candidate)
+            if (!isInsideRealRoot(candidateReal, baseReal)) {
+              sendApiError(res, 400, 'PATH_TRAVERSAL_DENIED', 'Subpath symlink escapes cwd')
+              return
+            }
+            targetDir = candidateReal
+          }
+        }
+      } else {
+        // Default: prefer `<cwd>/galley-exports` when present, else `<cwd>`.
+        const defaultExports = path.join(baseReal, 'galley-exports')
+        if (fs.existsSync(defaultExports) && fs.statSync(defaultExports).isDirectory()) {
+          const exportsReal = fs.realpathSync(defaultExports)
+          if (isInsideRealRoot(exportsReal, baseReal)) {
+            targetDir = exportsReal
+          }
+        }
+      }
+
+      const opener = deps.openDirFn ?? defaultOpenDirectoryOnOs
+      await opener(targetDir)
+      const payload: RevealFolderPayload = { ok: true, openedPath: targetDir }
+      sendJson(res, 200, payload)
+    } catch (err) {
+      if (err instanceof RequestBodyError) {
+        sendApiError(res, err.statusCode, err.code, err.message)
+        return
+      }
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected reveal failure',
+      )
+    }
+  }
+
   const dispatchByUrl = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
     switch (pathname) {
@@ -312,6 +412,9 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
       case API_ROUTES.SELECT_PACKET:
         await handleSelectPacket(req, res)
         return true
+      case API_ROUTES.REVEAL:
+        await handleReveal(req, res)
+        return true
       default:
         return false
     }
@@ -322,6 +425,7 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     handleCourses,
     handleDesk,
     handleSelectPacket,
+    handleReveal,
     dispatchByUrl,
   }
 }

@@ -14,6 +14,7 @@ import {
   type IvoryDeskStore,
   openCourseConversation,
   openRightTabSafe,
+  restoreMainConversationPanel,
   startNewCourseSession,
   switchActiveCourseWorkspace,
   useDeskSnapshot,
@@ -222,16 +223,19 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     }
 
     const handleSelectDocument = (packetId: string): void => {
-      if (runtime.isTurnBusy || !runtime.activeCwd) return
-      void deskStore.selectPacket({
-        cwd: runtime.activeCwd,
-        sessionId: runtime.activeSessionId,
-        packetId,
-      })
+      restoreMainConversationPanel(ctx)
+      if (!runtime.isTurnBusy && runtime.activeCwd) {
+        void deskStore.selectPacket({
+          cwd: runtime.activeCwd,
+          sessionId: runtime.activeSessionId,
+          packetId,
+        })
+      }
       openRightTabSafe(ctx, 'galley')
     }
 
     const handleCompanionClick = (item: CompanionShelfItem): void => {
+      restoreMainConversationPanel(ctx)
       if (item.rightTabKind) {
         openRightTabSafe(ctx, item.rightTabKind)
       }
@@ -242,6 +246,11 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
           prompt: item.starterPrompt,
         })
       }
+    }
+
+    const handleRevealFolder = (): void => {
+      if (!runtime.activeCwd) return
+      void deskStore.revealOnDisk({ cwd: runtime.activeCwd })
     }
 
     const renderCompanionSection = (
@@ -259,7 +268,7 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
               key={item.id}
               type="button"
               className="ivory-shelf-item"
-              disabled={runtime.isTurnBusy}
+              data-testid={`ivory-companion-${item.id}`}
               onClick={() => handleCompanionClick(item)}
             >
               <span className="ivory-shelf-item-label">{pickLocalized(item.label, locale)}</span>
@@ -381,7 +390,20 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
         <div className="ivory-section" data-testid="ivory-documents-section">
           <div className="ivory-section-header">
             <span>{translate(locale, 'documentsHeading')}</span>
-            {desk.documents.length > 0 ? <span>{desk.documents.length}</span> : null}
+            <span className="ivory-section-header-actions">
+              {desk.documents.length > 0 ? <span>{desk.documents.length}</span> : null}
+              {runtime.activeCwd ? (
+                <button
+                  type="button"
+                  className="ivory-icon-btn"
+                  data-testid="ivory-reveal-folder-btn"
+                  title={translate(locale, 'openFolderTooltip')}
+                  onClick={handleRevealFolder}
+                >
+                  📂
+                </button>
+              ) : null}
+            </span>
           </div>
           {desk.documents.length === 0 ? (
             <div className="ivory-shelf-empty">{translate(locale, 'noDocumentsYet')}</div>
@@ -395,7 +417,6 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
                   className="ivory-shelf-item"
                   data-testid={`ivory-doc-${doc.id}`}
                   data-active={doc.id === desk.activePacketId ? 'true' : 'false'}
-                  disabled={runtime.isTurnBusy}
                   onClick={() => handleSelectDocument(doc.id)}
                 >
                   <span className="ivory-dot" data-status={doc.statusDot}>

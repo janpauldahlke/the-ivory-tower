@@ -1,6 +1,6 @@
 {
   "name": "dsh-ivory-shell",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Paper-first studio shell, course switcher, and noun-first document shelf for DeepSeek Harness.",
   "type": "module",
   "main": "lib/index.js",

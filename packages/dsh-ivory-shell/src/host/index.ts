@@ -29,7 +29,15 @@ import { createIvoryRouteHandlers } from './httpDispatch.ts'
 export const name = PLUGIN
 export const inject: string[] = []
 
-export { PLUGIN, VERSION, API_ROUTES, probeHealth, resolveIvoryShellConfig, CourseStore }
+export {
+  PLUGIN,
+  VERSION,
+  API_ROUTES,
+  probeHealth,
+  resolveIvoryShellConfig,
+  CourseStore,
+  createIvoryRouteHandlers,
+}
 export type { IvoryShellConfig, IvoryShellService }
 
 async function syncCourseIntoRegistry(
@@ -243,6 +251,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
       { path: API_ROUTES.COURSES, handler: handlers.handleCourses },
       { path: API_ROUTES.DESK, handler: handlers.handleDesk },
       { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket },
+      { path: API_ROUTES.REVEAL, handler: handlers.handleReveal },
     ]
 
     for (const route of routes) {

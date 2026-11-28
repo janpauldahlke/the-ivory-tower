@@ -12,15 +12,43 @@ import type { ClientConfigFormsServiceLike, Context } from '@deepseek-ai/cordis'
 import { PLUGIN, VERSION } from '../shared/types.ts'
 import { DE_MESSAGES, EN_MESSAGES } from '../shared/i18n.ts'
 import { IVORY_THEME_TOKENS, buildIvoryStylesheet } from '../core/theme.ts'
-import { createIvoryDeskStore, safeClientGet } from './deskClient.ts'
+import {
+  createIvoryDeskStore,
+  insertComposerMention,
+  openCourseConversation,
+  restoreMainConversationPanel,
+  safeClientGet,
+} from './deskClient.ts'
 import { IvoryBrandMark, IvoryHeroBrandMark, createIvoryBrandName } from './Brand.tsx'
 import { createStudioShelf } from './StudioShelf.tsx'
 import { createStartDeskFrame } from './StartDesk.tsx'
 import { createStagedBanner } from './StagedBanner.tsx'
-import { createStatusBar } from './StatusBar.tsx'
+import {
+  AUTO_FOLLOW_STORAGE_KEY,
+  createStatusBar,
+  formatLiveStagePill,
+  isManualRightbarTabTarget,
+  readAutoFollowPref,
+  shouldTriggerAutoFollow,
+  writeAutoFollowPref,
+} from './StatusBar.tsx'
 
 export const name = PLUGIN
 export const inject = ['slots', 'theme', 'locale']
+export {
+  AUTO_FOLLOW_STORAGE_KEY,
+  createIvoryDeskStore,
+  createStatusBar,
+  createStudioShelf,
+  formatLiveStagePill,
+  insertComposerMention,
+  isManualRightbarTabTarget,
+  openCourseConversation,
+  readAutoFollowPref,
+  restoreMainConversationPanel,
+  shouldTriggerAutoFollow,
+  writeAutoFollowPref,
+}
 
 function seedCompactTranscriptOnce(ctx: Context): () => void {
   const formsSvc = safeClientGet<ClientConfigFormsServiceLike>(ctx, 'configForms')

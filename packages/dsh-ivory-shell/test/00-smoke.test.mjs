@@ -8,6 +8,6 @@ describe('dsh-ivory-shell — M0 dual-face skeleton smoke', () => {
     assert.equal(res.ok, true)
     assert.equal(res.plugin, 'dsh-ivory-shell')
     assert.equal(PLUGIN, 'dsh-ivory-shell')
-    assert.equal(VERSION, '0.1.0')
+    assert.equal(VERSION, '0.1.1')
   })
 })

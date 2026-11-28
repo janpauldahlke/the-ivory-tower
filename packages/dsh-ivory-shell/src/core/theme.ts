@@ -501,6 +501,58 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   user-select: none;
 }
 
+.ivory-section-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ivory-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ivory-icon-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line);
+  color: var(--ivory-ink);
+}
+
+.ivory-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ivory-status-pill:hover {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-status-pill[data-active="false"] {
+  opacity: 0.58;
+  background: transparent;
+}
+
 .ivory-status-side {
   display: flex;
   align-items: center;

@@ -265,9 +265,9 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
     assert.equal(themeCall?.owner, 'dsh-ivory-shell')
     assert.equal(themeCall?.tokens['--dsw-alias-bg-base'].light, '#EFE9DF')
 
-    // 2. Embedded <style data-dsh-ivory-shell="0.1.0">
+    // 2. Embedded <style data-dsh-ivory-shell="0.1.1">
     assert.equal(appendedStyles.length, 1)
-    assert.equal(appendedStyles[0].getAttribute('data-dsh-ivory-shell'), '0.1.0')
+    assert.equal(appendedStyles[0].getAttribute('data-dsh-ivory-shell'), '0.1.1')
     assert.match(appendedStyles[0].textContent, /--ivory-paper:\s*#FAF7F2/)
 
     // 3. Locale registration (en + de + zh fallback)
@@ -471,7 +471,7 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
 
   it('ships valid Plugin Manager metadata (package.json, icon.svg, locale/en.json, locale/de.json)', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
-    assert.equal(pkg.version, '0.1.0')
+    assert.equal(pkg.version, '0.1.1')
     assert.equal(pkg.exports['./locale/*.json'], './locale/*.json')
     assert.equal(pkg.exports['./icon'], './icon.svg')
     assert.ok(pkg.files.includes('locale/*.json'))

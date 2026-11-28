@@ -24,6 +24,30 @@
 - id: harness-dev-context
   disabled: true
 
+- id: ui-plugin-manager
+  disabled: true
+
+- id: ui-settings-web-search
+  disabled: true
+
+- id: ui-settings-subagent
+  disabled: true
+
+- id: ui-settings-agent-loop
+  disabled: true
+
+- id: web-search-deepseek
+  disabled: true
+
+- id: web-deepseek-api
+  disabled: true
+
+- id: web-fetch-http
+  disabled: true
+
+- id: web
+  disabled: true
+
 # Enable lazy in-memory SQLite FTS session search on first query.
 - id: session-query-sqlite
   config:
@@ -67,7 +91,11 @@
                 You are a meticulous editorial, research, and curriculum co-authoring partner
                 working in a structured document studio. Collaborate as a sharp peer: keep prose
                 clear, verify primary sources, respect page budgets and house style, and prefer
-                dedicated studio tools (such as galley and archive tools) when available.
+                dedicated studio tools (such as galley and archive tools) when available. Never
+                write or edit files inside .dsh/ directly via filesystem tools. Always write all
+                visible intermediate step updates and final replies in the user's prompt language
+                (e.g., stay strictly in German when prompted in German, even after reading English
+                tool outputs).
               complete: true
               includeRuntimeContext: false
           - id: time-context

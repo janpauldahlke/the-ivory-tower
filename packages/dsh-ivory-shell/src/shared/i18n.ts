@@ -24,6 +24,7 @@ export const EN_MESSAGES = Object.freeze({
   untitledConversation: 'New conversation',
   externalWorkspaceBadge: 'External folder',
   expandShelfLabel: 'Open studio shelf',
+  openFolderTooltip: 'Open exports folder',
 
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: 'Working… · Chats open to read',
@@ -57,6 +58,12 @@ export const EN_MESSAGES = Object.freeze({
   statusDraft: 'draft',
   statusPages: '{pages}pp',
   generalCourseTitle: 'General',
+  stageWebMission: '🔍 Web Mission · #{step}',
+  stageFundus: '🏛️ Fundus · #{step}',
+  stagePlates: '📐 Plates · "{label}"',
+  stageGalley: '📄 Galley · #{step}',
+  followLabel: '👁️ Follow',
+  followTooltip: 'Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)',
 } as const)
 
 export type IvoryMessageKey = keyof typeof EN_MESSAGES
@@ -80,6 +87,7 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   untitledConversation: 'Neues Gespräch',
   externalWorkspaceBadge: 'Externer Ordner',
   expandShelfLabel: 'Studio-Regal öffnen',
+  openFolderTooltip: 'Export-Ordner öffnen',
 
   // Turn-Busy & Read-Anywhere Single-Flight Lock
   turnBusyPill: 'Arbeitet… · Gespräche frei lesbar',
@@ -114,6 +122,12 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   statusDraft: 'Entwurf',
   statusPages: '{pages} S.',
   generalCourseTitle: 'Allgemein',
+  stageWebMission: '🔍 Web-Recherche · #{step}',
+  stageFundus: '🏛️ Fundus · #{step}',
+  stagePlates: '📐 Bildtafeln · "{label}"',
+  stageGalley: '📄 Galley · #{step}',
+  followLabel: '👁️ Folgen',
+  followTooltip: 'Aktives Studio-Werkzeug rechts automatisch öffnen (pausiert bei manuellem Tab-Klick)',
 })
 
 export const IVORY_MESSAGES: Readonly<Record<IvoryLocale, IvoryDictionary>> = Object.freeze({

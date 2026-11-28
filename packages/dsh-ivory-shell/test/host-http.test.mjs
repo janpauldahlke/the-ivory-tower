@@ -201,7 +201,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
   it('exposes zero-dependency host identity and valid cordis.patch.yml takeover', () => {
     assert.equal(name, 'dsh-ivory-shell')
     assert.deepEqual(inject, [])
-    assert.equal(VERSION, '0.1.0')
+    assert.equal(VERSION, '0.1.1')
 
     const patchYml = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
     assert.match(patchYml, /id:\s*preset-studio/)
@@ -232,7 +232,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
     apply(harness.ctx, { coursesRoot: tmpDir, brandTitle: 'IVORY TOWER' })
 
     // Routes must still be mounted (proving ctx.effect did NOT prematurely dispose on mount!)
-    assert.equal(harness.routes.size, 4)
+    assert.equal(harness.routes.size, 5)
     assert.ok(harness.providedServices.has('ivoryShell'))
 
     // 1. GET /api/ivory-shell/status
@@ -242,7 +242,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
     const statusBody = await statusRes.json()
     assert.equal(statusBody.ok, true)
     assert.equal(statusBody.plugin, 'dsh-ivory-shell')
-    assert.equal(statusBody.version, '0.1.0')
+    assert.equal(statusBody.version, '0.1.1')
     assert.equal(statusBody.galleyMounted, true)
 
     // 2. Cold-start seed verified via GET /api/ivory-shell/courses + workspaceRegistry
