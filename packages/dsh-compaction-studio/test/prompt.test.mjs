@@ -37,6 +37,19 @@ describe('buildStudioCompactionInstruction', () => {
     assert.match(prompt, /do NOT call any tools, do NOT emit images/)
   })
 
+  it('cites canonical studio ID shapes and never teaches fake h1/q1/t1 block prefixes', () => {
+    const prompt = buildStudioCompactionInstruction()
+    assert.match(prompt, /blockIds \(e\.g\. b1, b2\)/)
+    assert.match(prompt, /packetIds \(e\.g\. p-…\)/)
+    assert.match(prompt, /sheetIds \(e\.g\. s1\)/)
+    assert.match(prompt, /fundusIds \(e\.g\. pas-…, src-…\)/)
+    assert.match(prompt, /media asset IDs \(e\.g\. a1\)/)
+    assert.match(prompt, /plateIds \(e\.g\. plt-…\)/)
+    assert.doesNotMatch(prompt, /\bh1\b/)
+    assert.doesNotMatch(prompt, /\bq1\b/)
+    assert.doesNotMatch(prompt, /\bt1\b/)
+  })
+
   it('switches the language rule line per languagePolicy while keeping English headings fixed', () => {
     for (const policy of ['preserve-conversation', 'en', 'de']) {
       const prompt = buildStudioCompactionInstruction({ languagePolicy: policy })

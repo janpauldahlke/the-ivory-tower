@@ -1,4 +1,4 @@
-# `dsh-compaction-studio` — Specification (`v0.1.0`)
+# `dsh-compaction-studio` — Specification (`v0.1.1`)
 
 Decision-complete implementation spec for **Brick #1 (`dsh-compaction-studio`)** in The Ivory Tower studio stack. Everything required from `@deepseek-ai/deepseek-harness` is documented right here and in `agent/DSH_PLUGIN_CONTRACT.md` — **do not grep or read `../` sibling repositories**.
 
@@ -125,10 +125,10 @@ Output EXACTLY the Markdown structure below: keep every `##` section heading ver
 - [the user's original and evolving document, research, or unit-planning intent; quote key user phrasing verbatim where wording matters]
 
 ## Active Workbenches & Unit Spine
-- [active galley packetIds, templateIds, blockIds (e.g. h1, q1, t1), review mode (`Auto` vs `Review`), almanac unit/lesson slots, and active functional gear or subject lens]
+- [active galley packetIds (e.g. p-…), templateIds, blockIds (e.g. b1, b2), sheetIds (e.g. s1), review mode (`Auto` vs `Review`), almanac unit/lesson slots, and active functional gear or subject lens]
 
 ## Vetted Sources, Quotes & Media
-- [exact fundusIds, quoteSha256 hashes, bibliographic citations/locators, vetted URLs, web-mission IDs, media asset IDs, and key verbatim quotes or data points in play]
+- [exact fundusIds (e.g. pas-…, src-…), quoteSha256 hashes, bibliographic citations/locators, vetted URLs, web-mission IDs, media asset IDs (e.g. a1), plateIds (e.g. plt-…), and key verbatim quotes or data points in play]
 
 ## Craft, Didactic & House-Style Constraints
 - [audience/grade/reading-level targets, operator or rubric constraints, page/layout budgets (maxPages, overflow limits), tone rules, and explicit user corrections or "do not" instructions]
@@ -197,7 +197,7 @@ dsh-compaction-studio/
 
 ### `package.json` Updates Required
 Ensure `package.json` includes:
-- `"version": "0.1.0"`
+- `"version": "0.1.1"`
 - `"exports"`:
   ```json
   {

@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-compaction-studio";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 
 // src/core/config.ts
 var VALID_LANGUAGE_POLICIES = Object.freeze([
@@ -124,10 +124,10 @@ function buildStudioCompactionInstruction(config) {
     "- [the user's original and evolving document, research, or unit-planning intent; quote key user phrasing verbatim where wording matters]",
     "",
     "## Active Workbenches & Unit Spine",
-    "- [active galley packetIds, templateIds, blockIds (e.g. h1, q1, t1), review mode (`Auto` vs `Review`), almanac unit/lesson slots, and active functional gear or subject lens]",
+    "- [active galley packetIds (e.g. p-\u2026), templateIds, blockIds (e.g. b1, b2), sheetIds (e.g. s1), review mode (`Auto` vs `Review`), almanac unit/lesson slots, and active functional gear or subject lens]",
     "",
     "## Vetted Sources, Quotes & Media",
-    "- [exact fundusIds, quoteSha256 hashes, bibliographic citations/locators, vetted URLs, web-mission IDs, media asset IDs, and key verbatim quotes or data points in play]",
+    "- [exact fundusIds (e.g. pas-\u2026, src-\u2026), quoteSha256 hashes, bibliographic citations/locators, vetted URLs, web-mission IDs, media asset IDs (e.g. a1), plateIds (e.g. plt-\u2026), and key verbatim quotes or data points in play]",
     "",
     "## Craft, Didactic & House-Style Constraints",
     '- [audience/grade/reading-level targets, operator or rubric constraints, page/layout budgets (maxPages, overflow limits), tone rules, and explicit user corrections or "do not" instructions]',

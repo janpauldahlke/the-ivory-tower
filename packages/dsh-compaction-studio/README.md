@@ -1,6 +1,6 @@
 # dsh-compaction-studio
 
-> **Version:** `0.1.0` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+> **Version:** `0.1.1` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 
 Zero-fork, language-preserving editorial, research, and curriculum conversation compaction overlay for DeepSeek Harness (`dsh`).
 

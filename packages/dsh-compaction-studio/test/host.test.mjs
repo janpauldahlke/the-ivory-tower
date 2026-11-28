@@ -185,9 +185,9 @@ describe('dsh-compaction-studio — M2 Cordis host face & bundle metadata', () =
     )
   })
 
-  it('ships valid bundle metadata (package.json 0.1.0 exports/files, locale en/de, icon.svg <= 8 KiB)', () => {
+  it('ships valid bundle metadata (package.json 0.1.1 exports/files, locale en/de, icon.svg <= 8 KiB)', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
-    assert.equal(pkg.version, '0.1.0')
+    assert.equal(pkg.version, '0.1.1')
     assert.equal(pkg.exports['.'], './lib/index.js')
     assert.equal(pkg.exports['./core'], './lib/core.mjs')
     assert.equal(pkg.exports['./client'], './lib/client.js')
