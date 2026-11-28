@@ -78,8 +78,8 @@ function makeRealDeps(cwd, registry = new GalleyServiceRegistry()) {
   }
 }
 
-test('CR-003.0: VERSION is 0.2.6 and all 6 tools expose output.schema={type:"object"} + closed eris schemas', () => {
-  assert.equal(VERSION, '0.2.6')
+test('CR-003.0: VERSION is >= 0.2.7 and all 6 tools expose output.schema={type:"object"} + Two-Shape GBNF schemas', () => {
+  assert.equal(VERSION, '0.2.7')
   const registered = new Map()
   const dispose = registerGalleyTools({
     tools: {
@@ -93,6 +93,7 @@ test('CR-003.0: VERSION is 0.2.6 and all 6 tools expose output.schema={type:"obj
     assert.equal(registered.size, 6)
     for (const [name, def] of registered) {
       assert.deepEqual(def.output.schema, { type: 'object' }, `${name} must use loose object output schema`)
+      assert.equal(def.parameters.additionalProperties, false, `${name} root parameters must stay closed`)
     }
     const openDef = registered.get('galley_open')
     assert.equal(openDef.parameters.properties.blocks.description.includes('spec 01'), false)
@@ -101,14 +102,8 @@ test('CR-003.0: VERSION is 0.2.6 and all 6 tools expose output.schema={type:"obj
     assert.match(editDef.description, /\(6\) Block types \(`8`\)/)
     const blockSchema = editDef.parameters.properties.block
     const patchSchema = editDef.parameters.properties.patch
-    const batchItemSchema = editDef.parameters.properties.ops.items
-    assert.equal(blockSchema.additionalProperties, false)
-    assert.deepEqual(blockSchema.required, ['type'])
-    assert.ok(blockSchema.properties.type.enum.includes('figure'))
-    assert.equal(blockSchema.properties.slot.additionalProperties, false)
-    assert.equal(patchSchema.additionalProperties, false)
-    assert.equal(batchItemSchema.additionalProperties, false)
-    assert.deepEqual(batchItemSchema.required, ['op'])
+    assert.equal(blockSchema.additionalProperties, true)
+    assert.equal(patchSchema.additionalProperties, true)
   } finally {
     dispose()
   }

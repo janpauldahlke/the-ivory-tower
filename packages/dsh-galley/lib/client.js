@@ -199,6 +199,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Task",
       defaultColophon: "Typeset with dsh-galley",
+      euAiReviewedColophon: "AI-assisted & expert-reviewed",
+      euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
       calloutLabels: {
         info: "Info",
         hint: "Hint",
@@ -242,6 +244,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
       defaultColophon: "Gesetzt mit dsh-galley",
+      euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
+      euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
       calloutLabels: {
         info: "Info",
         hint: "Tipp",
@@ -444,6 +448,7 @@ function blockToDraftBuffer(block) {
     tableHeaders: ["Column 1", "Column 2"],
     tableRows: [["", ""]],
     slot: block.slot ? JSON.parse(JSON.stringify(block.slot)) : { mode: "full" },
+    pageBreakBefore: Boolean(block.pageBreakBefore),
     dependsOnIds: (block.dependsOn ?? []).map((d) => d.id)
   };
   switch (block.type) {
@@ -517,6 +522,7 @@ function draftBufferToPatch(draft) {
   if (draft.blockType !== "header" && draft.blockType !== "heading") {
     patch.slot = draft.slot;
   }
+  patch.pageBreakBefore = draft.pageBreakBefore ? true : null;
   patch.dependsOn = draft.dependsOnIds;
   switch (draft.blockType) {
     case "header": {
@@ -1255,20 +1261,41 @@ function BlockEditor(props) {
               fontSize: 11
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setShowDeps((v) => !v),
-                  style: { ...smallBtn, opacity: 0.85 },
-                  children: [
-                    "Depends on (",
-                    draft.dependsOnIds.length,
-                    ") ",
-                    showDeps ? "\u25B4" : "\u25BE"
-                  ]
-                }
-              ),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                  "label",
+                  {
+                    style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer", opacity: 0.9 },
+                    title: "Emit #pagebreak(weak: true) before this block",
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                        "input",
+                        {
+                          type: "checkbox",
+                          "data-testid": `galley-pagebreak-toggle-${block.id}`,
+                          checked: draft.pageBreakBefore,
+                          onChange: (e) => updateDraft((p) => ({ ...p, pageBreakBefore: e.target.checked }))
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "\u2913 Start new page before this block" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setShowDeps((v) => !v),
+                    style: { ...smallBtn, opacity: 0.85 },
+                    children: [
+                      "Depends on (",
+                      draft.dependsOnIds.length,
+                      ") ",
+                      showDeps ? "\u25B4" : "\u25BE"
+                    ]
+                  }
+                )
+              ] }),
               /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
                 draft.dirty && !mediaMissingAsset && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { fontSize: 10, opacity: 0.7 }, children: "Unsaved \xB7 Ctrl+Enter" }),
                 /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
@@ -1355,8 +1382,7 @@ var iconBtn = {
   cursor: "pointer",
   lineHeight: 1.35
 };
-function insertBlockRefInComposer(blockId) {
-  const text = `[Block ${blockId}] `;
+function insertComposerRefText(text) {
   if (typeof document !== "undefined") {
     const el = document.querySelector("[data-composer-input]");
     if (el) {
@@ -1383,6 +1409,12 @@ function insertBlockRefInComposer(blockId) {
   }
   void globalThis.navigator?.clipboard?.writeText?.(text);
 }
+function insertBlockRefInComposer(blockId) {
+  insertComposerRefText(`[Block ${blockId}] `);
+}
+function insertNoteRefInComposer(blockId, annId) {
+  insertComposerRefText(`[Block ${blockId} \xB7 Note ${annId}] `);
+}
 function BlockTray(props) {
   const {
     sheet,
@@ -1399,7 +1431,8 @@ function BlockTray(props) {
     onUploadAsset,
     onDecideProposal,
     onAddAnnotation,
-    onResolveAnnotation
+    onResolveAnnotation,
+    onUnresolveAnnotation
   } = props;
   const [insertAfterTarget, setInsertAfterTarget] = (0, import_react2.useState)(null);
   const [noteOpenBlockId, setNoteOpenBlockId] = (0, import_react2.useState)(null);
@@ -1419,11 +1452,16 @@ function BlockTray(props) {
     }
   }
   const openAnnotationsByBlock = /* @__PURE__ */ new Map();
+  const resolvedAnnotationsByBlock = /* @__PURE__ */ new Map();
   for (const a of sheet.annotations) {
     if (!a.resolved) {
       const list = openAnnotationsByBlock.get(a.blockId) ?? [];
       list.push(a);
       openAnnotationsByBlock.set(a.blockId, list);
+    } else {
+      const list = resolvedAnnotationsByBlock.get(a.blockId) ?? [];
+      list.push(a);
+      resolvedAnnotationsByBlock.set(a.blockId, list);
     }
   }
   const renderProposalCard = (prop) => {
@@ -1603,6 +1641,7 @@ function BlockTray(props) {
             const expanded = selectedBlockId === block.id;
             const blockProposals = pendingProposalsByBlock.get(block.id) ?? [];
             const blockNotes = openAnnotationsByBlock.get(block.id) ?? [];
+            const resolvedNotes = resolvedAnnotationsByBlock.get(block.id) ?? [];
             const preview = flattenBlockPreview(block);
             return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
               "div",
@@ -1612,7 +1651,7 @@ function BlockTray(props) {
                   marginBottom: 6,
                   padding: "6px 8px",
                   borderRadius: 6,
-                  border: expanded ? "1px solid rgba(59,130,246,0.65)" : block.stale ? "1px solid rgba(217,119,6,0.55)" : "1px solid rgba(128,128,128,0.22)",
+                  border: expanded ? "1px solid rgba(59,130,246,0.65)" : block.stale || blockNotes.length > 0 ? "1px solid rgba(217,119,6,0.55)" : "1px solid rgba(128,128,128,0.22)",
                   background: expanded ? "rgba(128,128,128,0.06)" : "transparent"
                 },
                 children: [
@@ -1664,6 +1703,21 @@ function BlockTray(props) {
                                 background: "rgba(59,130,246,0.14)"
                               },
                               children: block.slot.mode
+                            }
+                          ),
+                          block.pageBreakBefore && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                            "span",
+                            {
+                              "data-testid": `galley-pagebreak-badge-${block.id}`,
+                              style: {
+                                fontSize: 10,
+                                padding: "0 5px",
+                                borderRadius: 4,
+                                background: "rgba(139,92,246,0.14)",
+                                border: "1px solid rgba(139,92,246,0.4)",
+                                fontWeight: 600
+                              },
+                              children: "\u2913 Page break"
                             }
                           ),
                           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { fontSize: 10, opacity: 0.62 }, children: block.origin }),
@@ -1726,15 +1780,38 @@ function BlockTray(props) {
                           blockNotes.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                             "span",
                             {
+                              "data-testid": `galley-ann-open-badge-${block.id}`,
                               style: {
                                 fontSize: 10,
+                                fontWeight: 600,
                                 padding: "0 5px",
                                 borderRadius: 4,
-                                background: "rgba(128,128,128,0.18)"
+                                color: "#d97706",
+                                border: "1px solid rgba(217,119,6,0.45)",
+                                background: "rgba(217,119,6,0.14)"
                               },
                               children: [
-                                "\u{1F4AC} ",
+                                "\u{1F4CC} ",
                                 blockNotes.length
+                              ]
+                            }
+                          ),
+                          resolvedNotes.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                            "span",
+                            {
+                              "data-testid": `galley-ann-resolved-badge-${block.id}`,
+                              style: {
+                                fontSize: 10,
+                                fontWeight: 600,
+                                padding: "0 5px",
+                                borderRadius: 4,
+                                color: "#16a34a",
+                                border: "1px solid rgba(22,163,74,0.35)",
+                                background: "rgba(22,163,74,0.10)"
+                              },
+                              children: [
+                                "\u2713 ",
+                                resolvedNotes.length
                               ]
                             }
                           )
@@ -1815,43 +1892,108 @@ function BlockTray(props) {
                     ] })
                   ] }),
                   blockProposals.filter((p) => proposalOpenId === p.id || blockProposals.length === 1).map((prop) => renderProposalCard(prop)),
-                  (noteOpenBlockId === block.id || blockNotes.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                  (noteOpenBlockId === block.id || blockNotes.length > 0 || resolvedNotes.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                     "div",
                     {
                       style: {
                         marginTop: 6,
-                        padding: "6px 8px",
-                        borderRadius: 5,
-                        background: "rgba(128,128,128,0.08)",
                         fontSize: 11,
                         display: "flex",
                         flexDirection: "column",
-                        gap: 4
+                        gap: 5
                       },
                       children: [
                         blockNotes.map((ann) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                           "div",
                           {
-                            style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 },
+                            "data-testid": `galley-annotation-open-${ann.id}`,
+                            style: {
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                              padding: "5px 8px",
+                              borderRadius: 5,
+                              border: "1px solid rgba(217,119,6,0.45)",
+                              borderLeft: "3px solid #d97706",
+                              background: "rgba(217,119,6,0.10)"
+                            },
                             children: [
                               /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { children: [
-                                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { children: [
-                                  "[",
+                                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { style: { color: "#d97706" }, children: [
+                                  "[\u{1F4CC} ",
                                   ann.author,
                                   "]"
                                 ] }),
                                 " ",
                                 serializeInlines(ann.body)
                               ] }),
-                              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }, children: [
+                                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    "data-testid": `galley-annotation-chat-${ann.id}`,
+                                    title: "Reference note in chat",
+                                    onClick: () => insertNoteRefInComposer(block.id, ann.id),
+                                    style: iconBtn,
+                                    children: "\u{1F4AC}"
+                                  }
+                                ),
+                                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    "data-testid": `galley-annotation-approve-${ann.id}`,
+                                    disabled: busy,
+                                    onClick: () => {
+                                      void onResolveAnnotation(block.id, ann.id);
+                                    },
+                                    style: { ...iconBtn, borderColor: "#16a34a", color: "#16a34a", fontWeight: 600 },
+                                    children: "\u2713 Approve"
+                                  }
+                                )
+                              ] })
+                            ]
+                          },
+                          ann.id
+                        )),
+                        resolvedNotes.map((ann) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                          "div",
+                          {
+                            "data-testid": `galley-annotation-resolved-${ann.id}`,
+                            style: {
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                              padding: "4px 8px",
+                              borderRadius: 5,
+                              border: "1px solid rgba(22,163,74,0.35)",
+                              borderLeft: "3px solid #16a34a",
+                              background: "rgba(22,163,74,0.08)"
+                            },
+                            children: [
+                              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+                                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { style: { color: "#16a34a" }, children: "\u2713 Approved" }),
+                                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { opacity: 0.85 }, children: [
+                                  "[",
+                                  ann.author,
+                                  "] ",
+                                  serializeInlines(ann.body)
+                                ] })
+                              ] }),
+                              onUnresolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                                 "button",
                                 {
                                   type: "button",
+                                  "data-testid": `galley-annotation-reopen-${ann.id}`,
+                                  disabled: busy,
                                   onClick: () => {
-                                    void onResolveAnnotation(block.id, ann.id);
+                                    void onUnresolveAnnotation(block.id, ann.id);
                                   },
                                   style: iconBtn,
-                                  children: "Resolve"
+                                  children: "Reopen"
                                 }
                               )
                             ]
@@ -1969,6 +2111,13 @@ function ProofView(props) {
   const [hoveredBlockId, setHoveredBlockId] = (0, import_react3.useState)(null);
   const activeSheet = sheets.find((s) => s.id === selectedSheetId) ?? sheets[0];
   const activeProof = proofs.find((p) => p.sheetId === activeSheet?.id);
+  const openAnnotatedBlockIds = (0, import_react3.useMemo)(() => {
+    const ids = /* @__PURE__ */ new Set();
+    for (const ann of activeSheet?.annotations ?? []) {
+      if (!ann.resolved) ids.add(ann.blockId);
+    }
+    return ids;
+  }, [activeSheet]);
   const decodedPages = (0, import_react3.useMemo)(() => {
     if (!activeProof?.svgPages) return [];
     return activeProof.svgPages.map((uri) => decodeSvgDataUri(uri));
@@ -2259,13 +2408,14 @@ function ProofView(props) {
                           const { topPct, heightPct } = hitBandToPercentRect(band, dims.hPt);
                           const isHovered = hoveredBlockId === band.blockId;
                           const isSelected = selectedBlockId === band.blockId;
-                          return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                          const hasOpenNote = openAnnotatedBlockIds.has(band.blockId);
+                          return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
                             "button",
                             {
                               type: "button",
                               "data-testid": `galley-hitband-${band.blockId}-p${idx + 1}`,
                               "aria-label": `Focus block ${band.blockId}`,
-                              title: `Click to edit block ${band.blockId}`,
+                              title: `Click to edit block ${band.blockId}${hasOpenNote ? " (open margin note)" : ""}`,
                               onMouseEnter: () => setHoveredBlockId(band.blockId),
                               onMouseLeave: () => setHoveredBlockId((cur) => cur === band.blockId ? null : cur),
                               onClick: () => onSelectBlock(band.blockId, { focusEditor: true }),
@@ -2279,30 +2429,55 @@ function ProofView(props) {
                                 margin: 0,
                                 cursor: "pointer",
                                 borderRadius: 3,
-                                background: isHovered ? "rgba(59, 130, 246, 0.10)" : isSelected ? "rgba(59, 130, 246, 0.05)" : "transparent",
+                                background: isHovered ? "rgba(59, 130, 246, 0.10)" : isSelected ? "rgba(59, 130, 246, 0.05)" : hasOpenNote ? "rgba(217, 119, 6, 0.05)" : "transparent",
                                 border: isHovered ? "1px dashed rgba(37, 99, 235, 0.65)" : "1px solid transparent",
-                                borderLeft: isHovered || isSelected ? "2.5px solid rgba(37, 99, 235, 0.85)" : "2.5px solid transparent",
+                                borderLeft: isHovered || isSelected ? "2.5px solid rgba(37, 99, 235, 0.85)" : hasOpenNote ? "2.5px solid #d97706" : "2.5px solid transparent",
                                 transition: "background 90ms ease, border-color 90ms ease"
                               },
-                              children: (isHovered || isSelected) && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-                                "span",
-                                {
-                                  style: {
-                                    position: "absolute",
-                                    top: 2,
-                                    right: 3,
-                                    fontSize: 9,
-                                    fontWeight: 700,
-                                    lineHeight: 1.2,
-                                    padding: "1px 4px",
-                                    borderRadius: 3,
-                                    background: "rgba(37, 99, 235, 0.88)",
-                                    color: "#ffffff",
-                                    pointerEvents: "none"
-                                  },
-                                  children: band.blockId
-                                }
-                              )
+                              children: [
+                                hasOpenNote && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                                  "span",
+                                  {
+                                    "data-testid": `galley-hitband-pin-${band.blockId}`,
+                                    style: {
+                                      position: "absolute",
+                                      top: 2,
+                                      left: 3,
+                                      fontSize: 9,
+                                      fontWeight: 700,
+                                      lineHeight: 1.2,
+                                      padding: "1px 4px",
+                                      borderRadius: 3,
+                                      background: "#d97706",
+                                      color: "#ffffff",
+                                      pointerEvents: "none"
+                                    },
+                                    children: [
+                                      "\u{1F4CC} ",
+                                      band.blockId
+                                    ]
+                                  }
+                                ),
+                                (isHovered || isSelected) && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                  "span",
+                                  {
+                                    style: {
+                                      position: "absolute",
+                                      top: 2,
+                                      right: 3,
+                                      fontSize: 9,
+                                      fontWeight: 700,
+                                      lineHeight: 1.2,
+                                      padding: "1px 4px",
+                                      borderRadius: 3,
+                                      background: "rgba(37, 99, 235, 0.88)",
+                                      color: "#ffffff",
+                                      pointerEvents: "none"
+                                    },
+                                    children: band.blockId
+                                  }
+                                )
+                              ]
                             },
                             `${idx}-${band.blockId}`
                           );
@@ -2435,6 +2610,7 @@ function GalleyBody(props = {}) {
   const [selectedBlockId, setSelectedBlockId] = (0, import_react4.useState)(null);
   const [focusRequest, setFocusRequest] = (0, import_react4.useState)(null);
   const [colophonDraft, setColophonDraft] = (0, import_react4.useState)("");
+  const [editingCustomColophon, setEditingCustomColophon] = (0, import_react4.useState)(false);
   const [showMappenDrawer, setShowMappenDrawer] = (0, import_react4.useState)(false);
   const [renamingPacket, setRenamingPacket] = (0, import_react4.useState)(false);
   const [packetTitleDraft, setPacketTitleDraft] = (0, import_react4.useState)("");
@@ -2609,13 +2785,15 @@ function GalleyBody(props = {}) {
     setShowMappenDrawer(false);
     const templateId = typeof bp === "string" ? bp : bp.id;
     const defaultTitle = typeof bp !== "string" ? bp.title : templateId === "worksheet" ? "Problem Sheet" : templateId === "rfc" ? "Engineering RFC" : "Document";
+    const defaultColophon = typeof bp !== "string" && bp.colophon !== void 0 ? bp.colophon : "eu-ai-reviewed";
     localRevRef.current = null;
     const res = await postJson(
       EDIT_ROUTE,
       {
         op: "open",
         template: templateId,
-        title: customTitle?.trim() || defaultTitle
+        title: customTitle?.trim() || defaultTitle,
+        colophon: defaultColophon
       },
       true
     );
@@ -2653,6 +2831,19 @@ function GalleyBody(props = {}) {
     }
     return n;
   }, [activeData]);
+  const openSheetAnnotations = (0, import_react4.useMemo)(() => {
+    return (activeSheet?.annotations ?? []).filter((a) => !a.resolved);
+  }, [activeSheet]);
+  const activeFooterMode = (0, import_react4.useMemo)(() => {
+    if (editingCustomColophon) return "custom";
+    const c = activeData?.colophon;
+    if (!c) return "off";
+    if (c === true) return "default";
+    const low = c.trim().toLowerCase();
+    if (low === "eu-ai-reviewed" || low === "reviewed") return "eu-ai-reviewed";
+    if (low === "eu-ai-draft" || low === "draft") return "eu-ai-draft";
+    return "custom";
+  }, [activeData?.colophon, editingCustomColophon]);
   const paneMode = computePaneMode(paneWidth, layoutOverride);
   const setOverridePersisted = (next) => {
     setLayoutOverride(next);
@@ -2886,6 +3077,59 @@ function GalleyBody(props = {}) {
                     ]
                   }
                 ),
+                activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                  "label",
+                  {
+                    style: { display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11 },
+                    title: "EU AI Act / document footer disclosure across all pages",
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { opacity: 0.72 }, children: "Footer:" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                        "select",
+                        {
+                          "aria-label": "Footer disclosure",
+                          "data-testid": "galley-footer-preset-select",
+                          disabled: busy,
+                          value: activeFooterMode,
+                          onChange: (e) => {
+                            const next = e.target.value;
+                            if (next === "off") {
+                              setEditingCustomColophon(false);
+                              void postJson(EDIT_ROUTE, { op: "packet-update", colophon: false });
+                            } else if (next === "eu-ai-reviewed" || next === "eu-ai-draft") {
+                              setEditingCustomColophon(false);
+                              void postJson(EDIT_ROUTE, { op: "packet-update", colophon: next });
+                            } else if (next === "default") {
+                              setEditingCustomColophon(false);
+                              void postJson(EDIT_ROUTE, { op: "packet-update", colophon: true });
+                            } else if (next === "custom") {
+                              setEditingCustomColophon(true);
+                              if (typeof activeData.colophon === "string" && activeData.colophon !== "eu-ai-reviewed" && activeData.colophon !== "eu-ai-draft") {
+                                setColophonDraft(activeData.colophon);
+                              }
+                            }
+                          },
+                          style: {
+                            color: "inherit",
+                            background: "transparent",
+                            border: "1px solid rgba(128,128,128,0.32)",
+                            borderRadius: 5,
+                            padding: "2px 5px",
+                            fontSize: 11,
+                            maxWidth: 165
+                          },
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "off", style: { color: "#111" }, children: "Off" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-reviewed", style: { color: "#111" }, children: activeData.locale === "de" ? "KI-gest\xFCtzt & gepr\xFCft" : "AI-assisted & expert-reviewed" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-draft", style: { color: "#111" }, children: activeData.locale === "de" ? "KI-Entwurf (Pr\xFCfung offen)" : "Draft" }),
+                            activeFooterMode === "default" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "default", style: { color: "#111" }, children: "Typeset with dsh-galley" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "custom", style: { color: "#111" }, children: "Custom\u2026" })
+                          ]
+                        }
+                      )
+                    ]
+                  }
+                ),
                 activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
@@ -2965,6 +3209,108 @@ function GalleyBody(props = {}) {
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: statusToast }),
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setStatusToast(null), style: headerBtn, children: "\u2715" })
             ]
+          }
+        ),
+        activeData && activeFooterMode === "custom" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+          "div",
+          {
+            "data-testid": "galley-custom-footer-bar",
+            style: {
+              padding: "4px 10px",
+              borderBottom: "1px solid rgba(128,128,128,0.22)",
+              background: "rgba(128,128,128,0.06)",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "Custom footer:" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                "input",
+                {
+                  "aria-label": "Custom footer disclosure",
+                  placeholder: "Custom footer line\u2026",
+                  value: colophonDraft || (typeof activeData.colophon === "string" && activeData.colophon !== "eu-ai-reviewed" && activeData.colophon !== "eu-ai-draft" ? activeData.colophon : ""),
+                  onChange: (e) => setColophonDraft(e.target.value),
+                  style: {
+                    flex: 1,
+                    color: "inherit",
+                    background: "transparent",
+                    border: "1px solid rgba(128,128,128,0.32)",
+                    borderRadius: 4,
+                    padding: "2px 6px",
+                    fontSize: 11
+                  }
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                "button",
+                {
+                  type: "button",
+                  disabled: busy || !colophonDraft.trim(),
+                  onClick: () => {
+                    const trimmed = colophonDraft.trim();
+                    if (!trimmed) return;
+                    setEditingCustomColophon(false);
+                    void postJson(EDIT_ROUTE, { op: "packet-update", colophon: trimmed });
+                  },
+                  style: headerBtn,
+                  children: "Set"
+                }
+              )
+            ]
+          }
+        ),
+        activeData && activeSheet && openSheetAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "div",
+          {
+            style: {
+              padding: "5px 10px",
+              borderBottom: "1px solid rgba(217, 119, 6, 0.45)",
+              background: "rgba(217, 119, 6, 0.12)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 11
+            },
+            children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                type: "button",
+                "data-testid": "galley-open-annotations-pill",
+                onClick: () => {
+                  const firstBid = openSheetAnnotations[0]?.blockId;
+                  if (!firstBid) return;
+                  setSelectedBlockId(firstBid);
+                  if (paneMode === "narrow") setNarrowTab("blocks");
+                  if (typeof document !== "undefined") {
+                    requestAnimationFrame(() => {
+                      document.querySelector(`[data-testid="galley-block-row-${firstBid}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+                    });
+                  }
+                },
+                style: {
+                  color: "#d97706",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  fontWeight: 700,
+                  fontSize: 11,
+                  cursor: "pointer",
+                  textAlign: "left"
+                },
+                children: [
+                  "\u{1F4CC} ",
+                  openSheetAnnotations.length,
+                  " open margin",
+                  " ",
+                  openSheetAnnotations.length === 1 ? "note" : "notes",
+                  " \u2014 click to jump"
+                ]
+              }
+            )
           }
         ),
         activeData && activeData.preflight.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
@@ -3662,6 +4008,9 @@ function GalleyBody(props = {}) {
                 },
                 onResolveAnnotation: async (blockId, annotationId) => {
                   await postJson(EDIT_ROUTE, { op: "annotate-resolve", blockId, annotationId });
+                },
+                onUnresolveAnnotation: async (blockId, annotationId) => {
+                  await postJson(EDIT_ROUTE, { op: "annotate-unresolve", blockId, annotationId });
                 }
               }
             ) })

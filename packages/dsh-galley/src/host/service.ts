@@ -116,7 +116,14 @@ export interface GalleyStageMediaInput {
   readonly provenance?: SourceProvenance
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  /** Ownership actor when `insertBlock: true` (`'agent'` default for tools; `'human'` for UI routes). */
+  readonly actor?: 'agent' | 'human'
 }
+
+export type GalleyAssetResolverFn = (
+  assetOrRefId: string,
+  ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+) => Promise<GalleyStagedMediaReceipt | null> | GalleyStagedMediaReceipt | null
 
 export interface GalleyStagedMediaReceipt {
   readonly ok: true
@@ -176,6 +183,7 @@ export interface GalleyService {
     cwd?: string,
   ): GalleyPreflightWarning[]
   stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt
+  registerAssetResolver(prefix: string, fn: GalleyAssetResolverFn): () => void
   runHousekeeping(
     cwd?: string,
     opts?: { dryRun?: boolean; nowMs?: number; maxEmptyAgeMs?: number },
@@ -188,6 +196,47 @@ export interface GalleyService {
 export class GalleyServiceRegistry {
   private readonly pluginTemplates = new Map<string, GalleyTemplateBlueprint>()
   private readonly preflightChecks = new Map<string, GalleyPreflightCheckFn>()
+  private readonly assetResolvers = new Map<string, GalleyAssetResolverFn>()
+
+  registerAssetResolver(prefix: string, fn: GalleyAssetResolverFn): () => void {
+    const key = prefix.trim()
+    if (!key) throw new Error('asset resolver requires a non-empty prefix')
+    this.assetResolvers.set(key, fn)
+    return () => {
+      if (this.assetResolvers.get(key) === fn) {
+        this.assetResolvers.delete(key)
+      }
+    }
+  }
+
+  hasAssetResolverFor(assetOrRefId: string): boolean {
+    const id = assetOrRefId.trim()
+    if (!id) return false
+    for (const prefix of this.assetResolvers.keys()) {
+      if (id.startsWith(prefix)) return true
+    }
+    return false
+  }
+
+  async tryResolveAsset(
+    assetOrRefId: string,
+    ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+  ): Promise<GalleyStagedMediaReceipt | null> {
+    const id = assetOrRefId.trim()
+    if (!id || this.assetResolvers.size === 0) return null
+    const matches = [...this.assetResolvers.entries()]
+      .filter(([prefix]) => id.startsWith(prefix))
+      .sort(([a], [b]) => b.length - a.length)
+    for (const [, fn] of matches) {
+      try {
+        const res = await fn(id, ctx)
+        if (res && res.ok) return res
+      } catch {
+        // Resolver failure falls through cleanly to GALLEY_ASSET_NOT_FOUND
+      }
+    }
+    return null
+  }
 
   registerTemplate(blueprint: GalleyTemplateBlueprint): () => void {
     const id = blueprint.id.trim()
@@ -481,6 +530,7 @@ export class GalleyServiceRegistry {
       ...(prov ? { provenance: prov } : {}),
     }
 
+    const effectiveActor: 'agent' | 'human' = input.actor === 'human' ? 'human' : 'agent'
     let insertedBlockId: string | null = null
     if (input.insertBlock === true) {
       store.commit(
@@ -503,7 +553,7 @@ export class GalleyServiceRegistry {
               asset: { id: assetId, path: relPath, alt },
             },
             ...(prov ? { provenance: prov } : {}),
-            origin: 'agent',
+            origin: effectiveActor,
             updatedAt: now,
             stale: null,
             body: parseInlines(bodyText),
@@ -515,8 +565,8 @@ export class GalleyServiceRegistry {
           return id
         },
         {
-          actor: 'agent',
-          note: () => `stageMedia insert ${insertedBlockId ?? '?'} (${assetId})`,
+          actor: effectiveActor,
+          note: () => `stageMedia insert ${insertedBlockId ?? '?'} (${assetId}) (${effectiveActor})`,
         },
       )
     }
@@ -581,6 +631,7 @@ export class GalleyServiceRegistry {
         return this.runPreflight(packet, proofs, resolvedCwd)
       },
       stageMedia: (input) => this.stageMedia(input),
+      registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
       runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
@@ -600,6 +651,7 @@ export class GalleyServiceRegistry {
   _resetForTests(): void {
     this.pluginTemplates.clear()
     this.preflightChecks.clear()
+    this.assetResolvers.clear()
   }
 }
 

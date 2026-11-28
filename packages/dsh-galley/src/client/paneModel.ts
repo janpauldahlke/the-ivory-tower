@@ -217,6 +217,7 @@ export interface BlockDraftBuffer {
   tableHeaders: string[]
   tableRows: string[][]
   slot: LayoutSlot
+  pageBreakBefore: boolean
   dependsOnIds: BlockId[]
 }
 
@@ -240,6 +241,7 @@ export function blockToDraftBuffer(block: Block): BlockDraftBuffer {
     tableHeaders: ['Column 1', 'Column 2'],
     tableRows: [['', '']],
     slot: block.slot ? JSON.parse(JSON.stringify(block.slot)) : { mode: 'full' },
+    pageBreakBefore: Boolean(block.pageBreakBefore),
     dependsOnIds: (block.dependsOn ?? []).map((d) => d.id),
   }
 
@@ -350,6 +352,7 @@ export function draftBufferToPatch(draft: BlockDraftBuffer): Record<string, unkn
   if (draft.blockType !== 'header' && draft.blockType !== 'heading') {
     patch.slot = draft.slot
   }
+  patch.pageBreakBefore = draft.pageBreakBefore ? true : null
   patch.dependsOn = draft.dependsOnIds
 
   switch (draft.blockType) {

@@ -76,6 +76,7 @@ export interface BlockTrayProps {
   onDecideProposal: (proposalId: string, action: 'accept' | 'revert') => Promise<void>
   onAddAnnotation: (blockId: BlockId, body: string) => Promise<void>
   onResolveAnnotation: (blockId: BlockId, annotationId: string) => Promise<void>
+  onUnresolveAnnotation?: (blockId: BlockId, annotationId: string) => Promise<void>
 }
 
 const iconBtn: CSSProperties = {
@@ -89,8 +90,7 @@ const iconBtn: CSSProperties = {
   lineHeight: 1.35,
 }
 
-function insertBlockRefInComposer(blockId: BlockId): void {
-  const text = `[Block ${blockId}] `
+function insertComposerRefText(text: string): void {
   if (typeof document !== 'undefined') {
     const el = document.querySelector<HTMLElement>('[data-composer-input]')
     if (el) {
@@ -120,6 +120,14 @@ function insertBlockRefInComposer(blockId: BlockId): void {
   void globalThis.navigator?.clipboard?.writeText?.(text)
 }
 
+function insertBlockRefInComposer(blockId: BlockId): void {
+  insertComposerRefText(`[Block ${blockId}] `)
+}
+
+function insertNoteRefInComposer(blockId: BlockId, annId: string): void {
+  insertComposerRefText(`[Block ${blockId} · Note ${annId}] `)
+}
+
 export function BlockTray(props: BlockTrayProps): ReactNode {
   const {
     sheet,
@@ -137,6 +145,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
     onDecideProposal,
     onAddAnnotation,
     onResolveAnnotation,
+    onUnresolveAnnotation,
   } = props
 
   const [insertAfterTarget, setInsertAfterTarget] = useState<BlockId | '__end__' | null>(null)
@@ -159,11 +168,16 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
   }
 
   const openAnnotationsByBlock = new Map<BlockId, GalleyAnnotation[]>()
+  const resolvedAnnotationsByBlock = new Map<BlockId, GalleyAnnotation[]>()
   for (const a of sheet.annotations) {
     if (!a.resolved) {
       const list = openAnnotationsByBlock.get(a.blockId) ?? []
       list.push(a)
       openAnnotationsByBlock.set(a.blockId, list)
+    } else {
+      const list = resolvedAnnotationsByBlock.get(a.blockId) ?? []
+      list.push(a)
+      resolvedAnnotationsByBlock.set(a.blockId, list)
     }
   }
 
@@ -331,6 +345,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
           const expanded = selectedBlockId === block.id
           const blockProposals = pendingProposalsByBlock.get(block.id) ?? []
           const blockNotes = openAnnotationsByBlock.get(block.id) ?? []
+          const resolvedNotes = resolvedAnnotationsByBlock.get(block.id) ?? []
           const preview = flattenBlockPreview(block)
 
           return (
@@ -343,7 +358,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                 borderRadius: 6,
                 border: expanded
                   ? '1px solid rgba(59,130,246,0.65)'
-                  : block.stale
+                  : block.stale || blockNotes.length > 0
                     ? '1px solid rgba(217,119,6,0.55)'
                     : '1px solid rgba(128,128,128,0.22)',
                 background: expanded ? 'rgba(128,128,128,0.06)' : 'transparent',
@@ -394,6 +409,21 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                       }}
                     >
                       {block.slot.mode}
+                    </span>
+                  )}
+                  {block.pageBreakBefore && (
+                    <span
+                      data-testid={`galley-pagebreak-badge-${block.id}`}
+                      style={{
+                        fontSize: 10,
+                        padding: '0 5px',
+                        borderRadius: 4,
+                        background: 'rgba(139,92,246,0.14)',
+                        border: '1px solid rgba(139,92,246,0.4)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      ⤓ Page break
                     </span>
                   )}
                   <span style={{ fontSize: 10, opacity: 0.62 }}>{block.origin}</span>
@@ -450,17 +480,37 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                     </button>
                   ))}
 
-                  {/* Annotation count */}
+                  {/* High-salience annotation badges (📌 open amber, ✓ approved green — never collide with 💬 chat-ref) */}
                   {blockNotes.length > 0 && (
                     <span
+                      data-testid={`galley-ann-open-badge-${block.id}`}
                       style={{
                         fontSize: 10,
+                        fontWeight: 600,
                         padding: '0 5px',
                         borderRadius: 4,
-                        background: 'rgba(128,128,128,0.18)',
+                        color: '#d97706',
+                        border: '1px solid rgba(217,119,6,0.45)',
+                        background: 'rgba(217,119,6,0.14)',
                       }}
                     >
-                      💬 {blockNotes.length}
+                      📌 {blockNotes.length}
+                    </span>
+                  )}
+                  {resolvedNotes.length > 0 && (
+                    <span
+                      data-testid={`galley-ann-resolved-badge-${block.id}`}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 600,
+                        padding: '0 5px',
+                        borderRadius: 4,
+                        color: '#16a34a',
+                        border: '1px solid rgba(22,163,74,0.35)',
+                        background: 'rgba(22,163,74,0.10)',
+                      }}
+                    >
+                      ✓ {resolvedNotes.length}
                     </span>
                   )}
                 </div>
@@ -527,35 +577,91 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                 .filter((p) => proposalOpenId === p.id || blockProposals.length === 1)
                 .map((prop) => renderProposalCard(prop))}
 
-              {/* Margin notes (Randnotizen, Spec 04 §5 S4) */}
-              {(noteOpenBlockId === block.id || blockNotes.length > 0) && (
+              {/* Margin notes (Randnotizen, Spec 04 §5 S4 + CR-004 §1.3 Orange Open vs Green Approved) */}
+              {(noteOpenBlockId === block.id || blockNotes.length > 0 || resolvedNotes.length > 0) && (
                 <div
                   style={{
                     marginTop: 6,
-                    padding: '6px 8px',
-                    borderRadius: 5,
-                    background: 'rgba(128,128,128,0.08)',
                     fontSize: 11,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 4,
+                    gap: 5,
                   }}
                 >
                   {blockNotes.map((ann) => (
                     <div
                       key={ann.id}
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                      data-testid={`galley-annotation-open-${ann.id}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        padding: '5px 8px',
+                        borderRadius: 5,
+                        border: '1px solid rgba(217,119,6,0.45)',
+                        borderLeft: '3px solid #d97706',
+                        background: 'rgba(217,119,6,0.10)',
+                      }}
                     >
                       <span>
-                        <strong>[{ann.author}]</strong> {serializeInlines(ann.body)}
+                        <strong style={{ color: '#d97706' }}>[📌 {ann.author}]</strong> {serializeInlines(ann.body)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => { void onResolveAnnotation(block.id, ann.id) }}
-                        style={iconBtn}
-                      >
-                        Resolve
-                      </button>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          data-testid={`galley-annotation-chat-${ann.id}`}
+                          title="Reference note in chat"
+                          onClick={() => insertNoteRefInComposer(block.id, ann.id)}
+                          style={iconBtn}
+                        >
+                          💬
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`galley-annotation-approve-${ann.id}`}
+                          disabled={busy}
+                          onClick={() => { void onResolveAnnotation(block.id, ann.id) }}
+                          style={{ ...iconBtn, borderColor: '#16a34a', color: '#16a34a', fontWeight: 600 }}
+                        >
+                          ✓ Approve
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                  {resolvedNotes.map((ann) => (
+                    <div
+                      key={ann.id}
+                      data-testid={`galley-annotation-resolved-${ann.id}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        padding: '4px 8px',
+                        borderRadius: 5,
+                        border: '1px solid rgba(22,163,74,0.35)',
+                        borderLeft: '3px solid #16a34a',
+                        background: 'rgba(22,163,74,0.08)',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ color: '#16a34a' }}>✓ Approved</strong>
+                        <span style={{ opacity: 0.85 }}>
+                          [{ann.author}] {serializeInlines(ann.body)}
+                        </span>
+                      </span>
+                      {onUnresolveAnnotation && (
+                        <button
+                          type="button"
+                          data-testid={`galley-annotation-reopen-${ann.id}`}
+                          disabled={busy}
+                          onClick={() => { void onUnresolveAnnotation(block.id, ann.id) }}
+                          style={iconBtn}
+                        >
+                          Reopen
+                        </button>
+                      )}
                     </div>
                   ))}
                   {noteOpenBlockId === block.id && (

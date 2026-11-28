@@ -43,6 +43,7 @@ import { registerGalleyRoutes } from './routes.ts'
 import {
   defaultGalleyRegistry,
   GalleyServiceRegistry,
+  type GalleyAssetResolverFn,
   type GalleyHousekeepingReceipt,
   type GalleyService,
   type GalleyStageMediaInput,
@@ -90,6 +91,7 @@ export {
   getSessionActivePacket,
 }
 export type {
+  GalleyAssetResolverFn,
   GalleyService,
   GalleyStageMediaInput,
   GalleyStagedMediaReceipt,
@@ -259,6 +261,7 @@ async function getToolContext(args: Record<string, unknown>, exec?: ExecLike): P
   const resolved = resolveGalleyCwd(explicitCwd, sessionCwd)
   const { deps, root } = await getDepsForCwd(resolved)
   const sessionId = sessionIdOf(exec)
+  if (sessionId) deps.sessionId = sessionId
 
   let effectivePacketId = typeof args.packetId === 'string' ? args.packetId : undefined
   let unpinnedSession = false
@@ -296,50 +299,6 @@ const PROVENANCE_SCHEMA = {
   required: ['sourceId'],
 }
 
-const SLOT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    mode: {
-      type: 'string',
-      enum: ['full', 'media-right', 'media-left', 'media-below', 'two-column', 'card-grid'],
-    },
-    asset: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        id: { type: 'string' },
-        path: { type: 'string' },
-        alt: { type: 'string' },
-        widthCm: { type: 'number' },
-      },
-      required: ['id', 'path', 'alt'],
-    },
-    columns: { type: 'integer', enum: [2, 3, 4] },
-    cardHeightCm: { type: 'number' },
-  },
-  required: ['mode'],
-}
-
-const HEADER_FIELDS_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    title: { type: 'string' },
-    titel: { type: 'string' },
-    subtitle: { type: 'string' },
-    untertitel: { type: 'string' },
-    subject: { type: 'string' },
-    fach: { type: 'string' },
-    meta: { type: 'string' },
-    group: { type: 'string' },
-    klasse: { type: 'string' },
-    date: { type: 'string' },
-    datum: { type: 'string' },
-    name: { type: 'string' },
-  },
-}
-
 const INLINE_BODY_SCHEMA = {
   oneOf: [
     { type: 'string' },
@@ -347,138 +306,33 @@ const INLINE_BODY_SCHEMA = {
   ],
 }
 
-const TABLE_CELL_SCHEMA = {
-  oneOf: [
-    { type: 'string' },
-    { type: 'object', additionalProperties: true },
-    { type: 'array', items: { type: 'object', additionalProperties: true } },
-  ],
-}
-
-const DEPENDS_ON_SCHEMA = {
-  type: 'array',
-  items: {
-    oneOf: [
-      { type: 'string' },
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string' },
-          sinceHash: { type: 'string' },
-          at: { type: 'string' },
-        },
-        required: ['id'],
-      },
-    ],
-  },
-}
-
-const LINE_NUMBERS_OBJ_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    every: { type: 'integer', minimum: 1 },
-    start: { type: 'integer', minimum: 1 },
-  },
-  required: ['every'],
-}
-
+/**
+ * Two-Shape GBNF Schema Law (CR-004 §1.1):
+ * Root tool `parameters` stay strictly closed (`additionalProperties: false`), while wide
+ * polymorphic nested bags (`BLOCK_SCHEMA`, `PATCH_SCHEMA`, `BATCH_OP_ITEM_SCHEMA`) use
+ * `{ type: 'object', additionalProperties: true }` so `llama.cpp` GBNF compiles them with its
+ * order-free JSON object rule (never masking `"body"` or forcing trailing `"slot"` when `"title"`
+ * or `"dependsOn"` comes first), backed by deterministic runtime validation in `src/host/tools.ts`.
+ */
 const BLOCK_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  additionalProperties: true,
   description:
-    'Block object (`{ type, body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }`).',
-  properties: {
-    id: { type: 'string' },
-    type: {
-      type: 'string',
-      enum: ['header', 'heading', 'prose', 'source_text', 'task', 'table', 'callout', 'answer', 'figure'],
-    },
-    body: INLINE_BODY_SCHEMA,
-    caption: { type: 'string' },
-    title: { type: 'string' },
-    titel: { type: 'string' },
-    fields: HEADER_FIELDS_SCHEMA,
-    level: { type: 'integer', enum: [1, 2, 3] },
-    numbered: { type: 'boolean' },
-    tone: { type: 'string', enum: ['info', 'hint', 'warning', 'tip', 'merksatz', 'danger'] },
-    lineNumbers: {
-      oneOf: [{ type: 'boolean' }, LINE_NUMBERS_OBJ_SCHEMA],
-    },
-    headers: { type: 'array', items: TABLE_CELL_SCHEMA },
-    rows: { type: 'array', items: { type: 'array', items: TABLE_CELL_SCHEMA } },
-    colWidths: {
-      type: 'array',
-      items: { oneOf: [{ type: 'string' }, { type: 'number' }] },
-    },
-    dependsOn: DEPENDS_ON_SCHEMA,
-    provenance: PROVENANCE_SCHEMA,
-    slot: SLOT_SCHEMA,
-  },
-  required: ['type'],
+    'Block object (`{ type: "header"|"heading"|"prose"|"source_text"|"task"|"table"|"callout"|"answer"|"figure", body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, pageBreakBefore?, dependsOn?, provenance?, slot? }`). Keys may appear in any order.',
 }
 
 const PATCH_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  additionalProperties: true,
   description:
-    'patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }` — pass `provenance: null` to clear).',
-  properties: {
-    body: INLINE_BODY_SCHEMA,
-    title: { oneOf: [{ type: 'string' }, { type: 'null' }] },
-    titel: { type: 'string' },
-    subtitle: { type: 'string' },
-    untertitel: { type: 'string' },
-    subject: { type: 'string' },
-    fach: { type: 'string' },
-    meta: { type: 'string' },
-    group: { type: 'string' },
-    klasse: { type: 'string' },
-    date: { type: 'string' },
-    datum: { type: 'string' },
-    name: { type: 'string' },
-    fields: HEADER_FIELDS_SCHEMA,
-    level: { type: 'integer', enum: [1, 2, 3] },
-    numbered: { type: 'boolean' },
-    tone: { type: 'string', enum: ['info', 'hint', 'warning', 'tip', 'merksatz', 'danger'] },
-    lineNumbers: {
-      oneOf: [{ type: 'boolean' }, LINE_NUMBERS_OBJ_SCHEMA, { type: 'null' }],
-    },
-    headers: { type: 'array', items: TABLE_CELL_SCHEMA },
-    rows: { type: 'array', items: { type: 'array', items: TABLE_CELL_SCHEMA } },
-    colWidths: {
-      oneOf: [
-        { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'number' }] } },
-        { type: 'null' },
-      ],
-    },
-    dependsOn: DEPENDS_ON_SCHEMA,
-    provenance: {
-      oneOf: [PROVENANCE_SCHEMA, { type: 'null' }],
-    },
-    slot: SLOT_SCHEMA,
-  },
+    'patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, pageBreakBefore?, dependsOn?, provenance?, slot? }` — pass `provenance: null`, `slot: null`, or `pageBreakBefore: null` to clear/reset). Keys may appear in any order.',
 }
 
 const BATCH_OP_ITEM_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
-  properties: {
-    op: { type: 'string', enum: ['insert', 'patch', 'move', 'remove'] },
-    sheetId: { type: 'string' },
-    beforeId: { type: 'string' },
-    afterId: { type: 'string' },
-    afterBlockId: { type: 'string' },
-    block: BLOCK_SCHEMA,
-    blockId: { type: 'string' },
-    baseHash: { type: 'string' },
-    patch: PATCH_SCHEMA,
-    toSheetId: { type: 'string' },
-    toBeforeId: { type: 'string' },
-    toAfterId: { type: 'string' },
-  },
-  required: ['op'],
+  additionalProperties: true,
+  description:
+    'Batch item (`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }`).',
 }
 
 /** Register the six M1 tools (tools face). */
@@ -507,7 +361,11 @@ export function registerGalleyTools(ctx: Context): () => void {
       additionalProperties: false,
       properties: {
         cwd: { type: 'string', description: 'Optional project working directory (defaults to session cwd).' },
-        id: { type: 'string', description: 'Switch active packet to an existing packetId (exclusive with create fields).' },
+        id: {
+          type: 'string',
+          description:
+            'Switch active packet to an existing packetId (exclusive with create fields, except optional `colophon` update).',
+        },
         template: {
           type: 'string',
           description:
@@ -520,8 +378,9 @@ export function registerGalleyTools(ctx: Context): () => void {
           description: 'Optional document print label locale ("en" default; "de" for German print labels).',
         },
         colophon: {
-          oneOf: [{ type: 'boolean' }, { type: 'string' }],
-          description: 'Optional opt-in bottom-margin colophon (`true` for localized neutral default, or custom string).',
+          oneOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'null' }],
+          description:
+            'Optional bottom-margin footer disclosure (`"eu-ai-reviewed"` default, `"eu-ai-draft"`, `true` for generic colophon, `false`/`null` to disable, or custom string).',
         },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
         targetPages: { type: 'integer' },
@@ -622,15 +481,15 @@ export function registerGalleyTools(ctx: Context): () => void {
   register({
     name: 'galley_edit_block',
     description:
-      'The single writer for blocks AND sheets (never edit `.dsh/galley/*` files directly). ' +
+      'The single writer for blocks, sheets, AND packet metadata (never edit `.dsh/galley/*` files directly). ' +
       `Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). ` +
-      'Sheet ops: `sheet-add` | `sheet-update` | `sheet-remove`. ' +
+      'Sheet ops: `sheet-add` | `sheet-update` | `sheet-remove`. Packet op: `packet-update` (`colophon`, `title`, `locale`). ' +
       'Conventions: (1) On multi-sheet packets, `insert` REQUIRES `sheetId` (or `beforeId`/`afterId`); omitting `beforeId`/`afterId` appends to the end of `sheetId`. ' +
       '(2) `task` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless `body` already starts with a numbered prefix. ' +
       '(3) `dependsOn: ["b2"]` accepts block ID strings on both `insert` and `patch` (auto-snapshots `sinceHash`). ' +
       '(4) `table` accepts 2D strings with mini-markup (`headers: ["Col A","Col B"]`, `rows: [["1", "**Bold**"]]`) + optional `colWidths` (`["20%","80%"]`). ' +
       '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed). ' +
-      '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an info/hint/warning box with optional `title` + `body`; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }` on `prose | task | callout | source_text | table | answer`, whereas `header` and `heading` only allow `mode: "full"`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set.',
+      '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an `info | hint | warning` box with optional `title` + `body` — aliases `merksatz→info`, `tip→hint`, `danger→warning` canonicalize on save; `pageBreakBefore: true` on any block starts a new page cleanly before that block without manual height-guessing; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }`, and `patch: { slot: null }` resets to `{ mode: "full" }`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX incl. `\\stackrel`/`\\overset`/`\\longrightarrow` is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -644,15 +503,33 @@ export function registerGalleyTools(ctx: Context): () => void {
         },
         op: {
           type: 'string',
-          enum: ['insert', 'patch', 'move', 'remove', 'batch', 'sheet-add', 'sheet-update', 'sheet-remove'],
+          enum: [
+            'insert',
+            'patch',
+            'move',
+            'remove',
+            'batch',
+            'sheet-add',
+            'sheet-update',
+            'sheet-remove',
+            'packet-update',
+          ],
         },
         ops: {
-          type: 'array',
-          minItems: 1,
-          maxItems: MAX_BATCH_OPS,
+          oneOf: [
+            {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_BATCH_OPS,
+              items: BATCH_OP_ITEM_SCHEMA,
+            },
+            {
+              type: 'string',
+              description: 'JSON-serialized array fallback for batch ops.',
+            },
+          ],
           description:
             `batch: 1..${MAX_BATCH_OPS} block operations (\`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }\`) applied in one atomic commit.`,
-          items: BATCH_OP_ITEM_SCHEMA,
         },
         beforeId: { type: 'string', description: 'insert: place before this block ID (omit `beforeId`/`afterId` to append to sheet end).' },
         afterId: { type: 'string', description: 'insert: place immediately after this block ID.' },
@@ -663,7 +540,17 @@ export function registerGalleyTools(ctx: Context): () => void {
         toSheetId: { type: 'string', description: 'move: target sheet ID for cross-sheet move.' },
         toBeforeId: { type: 'string', description: 'move: place before this block ID.' },
         toAfterId: { type: 'string', description: 'move: place after this block ID.' },
-        title: { type: 'string', description: 'sheet-add / sheet-update: sheet title.' },
+        title: { type: 'string', description: 'sheet-add / sheet-update / packet-update: sheet or packet title.' },
+        locale: {
+          type: 'string',
+          enum: ['en', 'de'],
+          description: 'packet-update: document print label locale ("en" | "de").',
+        },
+        colophon: {
+          oneOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'null' }],
+          description:
+            'packet-update: footer disclosure ("eu-ai-reviewed" | "eu-ai-draft" | true | false | null | custom string).',
+        },
         targetPages: {
           type: 'integer',
           minimum: 0,

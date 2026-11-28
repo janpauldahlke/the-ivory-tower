@@ -148,6 +148,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Task",
       defaultColophon: "Typeset with dsh-galley",
+      euAiReviewedColophon: "AI-assisted & expert-reviewed",
+      euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
       calloutLabels: {
         info: "Info",
         hint: "Hint",
@@ -191,6 +193,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
       defaultColophon: "Gesetzt mit dsh-galley",
+      euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
+      euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
       calloutLabels: {
         info: "Info",
         hint: "Tipp",
@@ -393,6 +397,7 @@ function blockToDraftBuffer(block) {
     tableHeaders: ["Column 1", "Column 2"],
     tableRows: [["", ""]],
     slot: block.slot ? JSON.parse(JSON.stringify(block.slot)) : { mode: "full" },
+    pageBreakBefore: Boolean(block.pageBreakBefore),
     dependsOnIds: (block.dependsOn ?? []).map((d) => d.id)
   };
   switch (block.type) {
@@ -466,6 +471,7 @@ function draftBufferToPatch(draft) {
   if (draft.blockType !== "header" && draft.blockType !== "heading") {
     patch.slot = draft.slot;
   }
+  patch.pageBreakBefore = draft.pageBreakBefore ? true : null;
   patch.dependsOn = draft.dependsOnIds;
   switch (draft.blockType) {
     case "header": {

@@ -9,7 +9,7 @@ import type { GalleyLocale } from './i18n.ts'
 export type { GalleyLocale }
 
 export const PLUGIN = 'dsh-galley'
-export const VERSION = '0.2.6'
+export const VERSION = '0.2.7'
 export const HEALTH_ROUTE = '/api/galley/health'
 export const STATE_ROUTE = '/api/galley/state'
 export const EDIT_ROUTE = '/api/galley/edit'
@@ -109,6 +109,8 @@ interface BlockBase {
   hash: string
   dependsOn: DepEdge[]
   slot: LayoutSlot
+  /** Optional explicit page break before this block (`#pagebreak(weak: true)` in Typst, `<w:br w:type="page"/>` in `.docx`). */
+  pageBreakBefore?: boolean
   /** Optional archive/mission quote provenance (included in content hash when set). */
   provenance?: SourceProvenance
   origin: 'human' | 'agent'
@@ -277,6 +279,8 @@ export interface GalleyJournalEntry {
 /** A committed proof receipt for one sheet (typed per spec 02 §2 / spec 03 §7). */
 export interface SheetProofReceipt {
   sheetId?: SheetId
+  title?: string
+  orientation?: 'portrait' | 'landscape'
   pages: number
   perPage: { wPt: number; hPt: number }[]
   lastPageLineCount: number
@@ -394,6 +398,7 @@ export interface StateActivePayload {
   packetId: PacketId
   template: string
   title: string
+  locale?: GalleyLocale
   colophon?: boolean | string
   reviewMode: ReviewMode
   activeSheetId: SheetId

@@ -79,6 +79,14 @@ export function ProofView(props: ProofViewProps): ReactNode {
   const activeSheet = sheets.find((s) => s.id === selectedSheetId) ?? sheets[0]
   const activeProof = proofs.find((p) => p.sheetId === activeSheet?.id)
 
+  const openAnnotatedBlockIds = useMemo(() => {
+    const ids = new Set<BlockId>()
+    for (const ann of activeSheet?.annotations ?? []) {
+      if (!ann.resolved) ids.add(ann.blockId)
+    }
+    return ids
+  }, [activeSheet])
+
   const decodedPages = useMemo(() => {
     if (!activeProof?.svgPages) return []
     return activeProof.svgPages.map((uri) => decodeSvgDataUri(uri))
@@ -378,13 +386,14 @@ export function ProofView(props: ProofViewProps): ReactNode {
                   const { topPct, heightPct } = hitBandToPercentRect(band, dims.hPt)
                   const isHovered = hoveredBlockId === band.blockId
                   const isSelected = selectedBlockId === band.blockId
+                  const hasOpenNote = openAnnotatedBlockIds.has(band.blockId)
                   return (
                     <button
                       key={`${idx}-${band.blockId}`}
                       type="button"
                       data-testid={`galley-hitband-${band.blockId}-p${idx + 1}`}
                       aria-label={`Focus block ${band.blockId}`}
-                      title={`Click to edit block ${band.blockId}`}
+                      title={`Click to edit block ${band.blockId}${hasOpenNote ? ' (open margin note)' : ''}`}
                       onMouseEnter={() => setHoveredBlockId(band.blockId)}
                       onMouseLeave={() => setHoveredBlockId((cur) => (cur === band.blockId ? null : cur))}
                       onClick={() => onSelectBlock(band.blockId, { focusEditor: true })}
@@ -402,16 +411,40 @@ export function ProofView(props: ProofViewProps): ReactNode {
                           ? 'rgba(59, 130, 246, 0.10)'
                           : isSelected
                             ? 'rgba(59, 130, 246, 0.05)'
-                            : 'transparent',
+                            : hasOpenNote
+                              ? 'rgba(217, 119, 6, 0.05)'
+                              : 'transparent',
                         border: isHovered
                           ? '1px dashed rgba(37, 99, 235, 0.65)'
                           : '1px solid transparent',
                         borderLeft: isHovered || isSelected
                           ? '2.5px solid rgba(37, 99, 235, 0.85)'
-                          : '2.5px solid transparent',
+                          : hasOpenNote
+                            ? '2.5px solid #d97706'
+                            : '2.5px solid transparent',
                         transition: 'background 90ms ease, border-color 90ms ease',
                       }}
                     >
+                      {hasOpenNote && (
+                        <span
+                          data-testid={`galley-hitband-pin-${band.blockId}`}
+                          style={{
+                            position: 'absolute',
+                            top: 2,
+                            left: 3,
+                            fontSize: 9,
+                            fontWeight: 700,
+                            lineHeight: 1.2,
+                            padding: '1px 4px',
+                            borderRadius: 3,
+                            background: '#d97706',
+                            color: '#ffffff',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          📌 {band.blockId}
+                        </span>
+                      )}
                       {(isHovered || isSelected) && (
                         <span
                           style={{

@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-galley";
-var VERSION = "0.2.6";
+var VERSION = "0.2.7";
 var HEALTH_ROUTE = "/api/galley/health";
 var STATE_ROUTE = "/api/galley/state";
 var EDIT_ROUTE = "/api/galley/edit";
@@ -18,6 +18,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Task",
       defaultColophon: "Typeset with dsh-galley",
+      euAiReviewedColophon: "AI-assisted & expert-reviewed",
+      euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
       calloutLabels: {
         info: "Info",
         hint: "Hint",
@@ -61,6 +63,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
       defaultColophon: "Gesetzt mit dsh-galley",
+      euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
+      euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
       calloutLabels: {
         info: "Info",
         hint: "Tipp",
@@ -99,12 +103,35 @@ function getGalleyStrings(locale) {
   if (locale === "de") return GALLEY_I18N.de;
   return GALLEY_I18N.en;
 }
+function normalizeColophonInput(raw) {
+  if (raw === void 0) return { ok: true, value: void 0 };
+  if (raw === null || raw === false) return { ok: true, value: false };
+  if (raw === true) return { ok: true, value: true };
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true, value: false };
+    const lower = trimmed.toLowerCase();
+    if (lower === "true") return { ok: true, value: true };
+    if (lower === "false" || lower === "off") return { ok: true, value: false };
+    if (lower === "reviewed" || lower === "eu-ai-reviewed") return { ok: true, value: "eu-ai-reviewed" };
+    if (lower === "draft" || lower === "eu-ai-draft") return { ok: true, value: "eu-ai-draft" };
+    return { ok: true, value: trimmed };
+  }
+  return { ok: false };
+}
 function resolveColophonText(colophon, locale) {
   if (colophon === void 0 || colophon === null || colophon === false) return null;
-  if (colophon === true) return getGalleyStrings(locale).print.defaultColophon;
+  const p = getGalleyStrings(locale).print;
+  if (colophon === true) return p.defaultColophon;
   if (typeof colophon === "string") {
     const trimmed = colophon.trim();
-    return trimmed.length > 0 ? trimmed : null;
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    if (lower === "false" || lower === "off") return null;
+    if (lower === "true") return p.defaultColophon;
+    if (lower === "reviewed" || lower === "eu-ai-reviewed") return p.euAiReviewedColophon;
+    if (lower === "draft" || lower === "eu-ai-draft") return p.euAiDraftColophon;
+    return trimmed;
   }
   return null;
 }
@@ -218,6 +245,13 @@ var LATEX_MATH_MACROS = {
   int: "integral",
   leftrightarrow: "<->",
   Leftrightarrow: "<==>",
+  longleftrightarrow: "arrow.l.r.long",
+  longrightarrow: "arrow.r.long",
+  longleftarrow: "arrow.l.long",
+  Longrightarrow: "arrow.r.double.long",
+  Longleftarrow: "arrow.l.double.long",
+  rightleftharpoons: "harpoons.rtlb",
+  leftrightharpoons: "harpoons.ltrb",
   Rightarrow: "=>",
   Leftarrow: "arrow.l.double",
   rightarrow: "->",
@@ -392,6 +426,28 @@ function normalizeMathForTypst(raw) {
         continue;
       }
     }
+    const om = /\\(stackrel|overset|underset)\s*\{/.exec(s);
+    if (om) {
+      const cmd = om[1];
+      const openA = om.index + om[0].length - 1;
+      const argA = extractBalancedBraces(s, openA);
+      if (argA) {
+        let posB = argA.endIdx;
+        while (posB < s.length && /\s/.test(s[posB])) posB++;
+        const argB = extractBalancedBraces(s, posB);
+        if (argB) {
+          const prev = om.index > 0 ? s[om.index - 1] : "";
+          const next = s[argB.endIdx] ?? "";
+          const lead = prev && !/\s/.test(prev) ? " " : "";
+          const trail = next && !/\s/.test(next) ? " " : "";
+          const normA = normalizeMathForTypst(argA.content);
+          const normB = normalizeMathForTypst(argB.content);
+          const op = cmd === "underset" ? "_" : "^";
+          s = `${s.slice(0, om.index)}${lead}limits(${normB})${op}(${normA})${trail}${s.slice(argB.endIdx)}`;
+          continue;
+        }
+      }
+    }
     break;
   }
   for (let guard = 0; guard < 32; guard++) {
@@ -484,6 +540,14 @@ function mediaImage(assets, assetId, widthCm) {
   const w = widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0 ? `${widthCm}cm` : "100%";
   return `#image(${JSON.stringify(meta.path)}, width: ${w})`;
 }
+function sideSlotMediaImage(assets, assetId, widthCm) {
+  const meta = assets?.[assetId];
+  if (!meta?.path) return "";
+  const p = JSON.stringify(meta.path);
+  const hasExplicitW = widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0;
+  const wExpr = hasExplicitW ? `calc.min(${widthCm}cm, sz.width)` : "sz.width";
+  return `#block(breakable: false)[#layout(sz => { let img = image(${p}, width: ${wExpr}); if measure(img).height > 9.5cm { image(${p}, width: ${wExpr}, height: 9.5cm, fit: "contain") } else { img } })]`;
+}
 function cardCellsFromBlock(block, renderedFallback) {
   const body = block.body;
   if (!body || body.length === 0) return [renderedFallback];
@@ -519,11 +583,11 @@ function wrapSlot(block, body, assets) {
   const slot = block.slot;
   switch (slot?.mode) {
     case "media-right": {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
       return `#grid(columns: (65%, 35%), column-gutter: 12pt)[${body}][${img}]`;
     }
     case "media-left": {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
       return `#grid(columns: (35%, 65%), column-gutter: 12pt)[${img}][${body}]`;
     }
     case "media-below": {
@@ -549,7 +613,13 @@ function wrapSlot(block, body, assets) {
 }
 function blockTypst(block, index, assets, taskNum, locale) {
   const pStr = getGalleyStrings(locale).print;
-  const lines = [markerComment(block.id), anchorRect(index)];
+  const prefixLines = [
+    markerComment(block.id),
+    ...block.pageBreakBefore ? ["#pagebreak(weak: true)"] : [],
+    anchorRect(index)
+  ];
+  const prefixLen = prefixLines.length;
+  const lines = [...prefixLines];
   switch (block.type) {
     case "header": {
       const f = block.fields ?? {};
@@ -711,8 +781,8 @@ function blockTypst(block, index, assets, taskNum, locale) {
       lines.push(inlineToContent(block.body));
       break;
   }
-  const body = lines.slice(2).join("\n");
-  lines.length = 2;
+  const body = lines.slice(prefixLen).join("\n");
+  lines.length = prefixLen;
   lines.push(wrapSlot(block, body, assets));
   return lines.join("\n");
 }
@@ -2412,6 +2482,9 @@ function exportSheetDocx(sheet, packet, assetBytes = {}) {
     if (block.type === "source_text" && block.lineNumbers && !sectionLineNumbers) {
       sectionLineNumbers = block.lineNumbers;
     }
+    if (block.pageBreakBefore === true) {
+      bodyParts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    }
     const xml = renderBlockWithSlotXml(ctx, block);
     if (xml) bodyParts.push(xml);
     if (xml.endsWith("</w:tbl>")) {
@@ -2525,6 +2598,7 @@ function blockContentProjection(block) {
   if (b.tone !== void 0) out.tone = b.tone;
   if (b.title !== void 0) out.title = b.title;
   if (b.lineNumbers !== void 0) out.lineNumbers = b.lineNumbers;
+  if (b.pageBreakBefore === true) out.pageBreakBefore = true;
   if (b.provenance !== void 0) out.provenance = b.provenance;
   return out;
 }
@@ -2698,15 +2772,16 @@ var GalleyStore = class {
     return packet;
   }
   setColophon(id, colophon, actor = "human") {
-    if (colophon !== null && colophon !== void 0 && typeof colophon !== "boolean" && typeof colophon !== "string") {
+    const norm = normalizeColophonInput(colophon);
+    if (!norm.ok) {
       throw new StoreError("invalid_op", "colophon must be boolean, string, or null");
     }
     const packet = this.load(id);
     if (!packet) throw new StoreError("not_found", `packet ${id} not found`);
-    if (colophon === true) {
+    if (norm.value === true) {
       packet.colophon = true;
-    } else if (typeof colophon === "string" && colophon.trim().length > 0) {
-      packet.colophon = colophon.trim();
+    } else if (typeof norm.value === "string" && norm.value.length > 0) {
+      packet.colophon = norm.value;
     } else {
       delete packet.colophon;
     }
@@ -2722,6 +2797,54 @@ var GalleyStore = class {
     });
     this.atomicWrite(this.journalPath(id), JSON.stringify(journal.slice(-JOURNAL_KEEP)));
     return packet;
+  }
+  updatePacket(id, patch, actor = "human") {
+    const diffs = [];
+    let colNorm;
+    if ("colophon" in patch) {
+      const n = normalizeColophonInput(patch.colophon);
+      if (!n.ok) throw new StoreError("invalid_op", "colophon must be boolean, string, or null");
+      colNorm = n.value;
+    }
+    if (patch.locale !== void 0 && patch.locale !== "en" && patch.locale !== "de") {
+      throw new StoreError("invalid_op", `invalid locale '${String(patch.locale)}' (expected 'en' or 'de')`);
+    }
+    if (patch.title !== void 0 && !patch.title.trim()) {
+      throw new StoreError("invalid_op", "packet title must be non-empty");
+    }
+    return this.commit(
+      id,
+      null,
+      (p) => {
+        if (patch.title !== void 0) {
+          const nextTitle = patch.title.trim();
+          if (nextTitle !== p.title) diffs.push(`title "${p.title}"\u2192"${nextTitle}"`);
+          p.title = nextTitle;
+        }
+        if (patch.locale !== void 0) {
+          const prevLoc = p.locale ?? "en";
+          p.locale = patch.locale;
+          if (prevLoc !== patch.locale) diffs.push(`locale ${prevLoc}\u2192${patch.locale}`);
+        }
+        if ("colophon" in patch) {
+          if (colNorm === true) {
+            p.colophon = true;
+            diffs.push("colophon=true");
+          } else if (typeof colNorm === "string" && colNorm.length > 0) {
+            p.colophon = colNorm;
+            diffs.push(`colophon=${JSON.stringify(colNorm)}`);
+          } else {
+            delete p.colophon;
+            diffs.push("colophon=off");
+          }
+        }
+        return null;
+      },
+      {
+        actor,
+        note: () => `packet.update ${diffs.length > 0 ? diffs.join(", ") : "noop"} (${actor})`
+      }
+    ).packet;
   }
   duplicatePacket(id, newTitle) {
     const src = this.load(id);
@@ -3209,6 +3332,11 @@ var GalleyStore = class {
       for (const [k, v] of Object.entries(proposal.proposedPatch)) {
         if (k === "body") {
           b.body = typeof v === "string" ? parseInlines(v) : Array.isArray(v) ? v : parseInlines(String(v));
+        } else if (k === "slot") {
+          b.slot = v === null ? { mode: "full" } : v;
+        } else if (k === "pageBreakBefore") {
+          if (v === true) b.pageBreakBefore = true;
+          else delete b.pageBreakBefore;
         } else if (k === "provenance") {
           const provRes = validateProvenance(v);
           if (provRes.error) throw new StoreError(provRes.error, "invalid provenance");
@@ -3526,6 +3654,38 @@ function extForStageMime(mimeType) {
 var GalleyServiceRegistry = class {
   pluginTemplates = /* @__PURE__ */ new Map();
   preflightChecks = /* @__PURE__ */ new Map();
+  assetResolvers = /* @__PURE__ */ new Map();
+  registerAssetResolver(prefix, fn) {
+    const key = prefix.trim();
+    if (!key) throw new Error("asset resolver requires a non-empty prefix");
+    this.assetResolvers.set(key, fn);
+    return () => {
+      if (this.assetResolvers.get(key) === fn) {
+        this.assetResolvers.delete(key);
+      }
+    };
+  }
+  hasAssetResolverFor(assetOrRefId) {
+    const id = assetOrRefId.trim();
+    if (!id) return false;
+    for (const prefix of this.assetResolvers.keys()) {
+      if (id.startsWith(prefix)) return true;
+    }
+    return false;
+  }
+  async tryResolveAsset(assetOrRefId, ctx) {
+    const id = assetOrRefId.trim();
+    if (!id || this.assetResolvers.size === 0) return null;
+    const matches = [...this.assetResolvers.entries()].filter(([prefix]) => id.startsWith(prefix)).sort(([a], [b]) => b.length - a.length);
+    for (const [, fn] of matches) {
+      try {
+        const res = await fn(id, ctx);
+        if (res && res.ok) return res;
+      } catch {
+      }
+    }
+    return null;
+  }
   registerTemplate(blueprint) {
     const id = blueprint.id.trim();
     if (!id) throw new Error("template blueprint requires a non-empty id");
@@ -3770,6 +3930,7 @@ var GalleyServiceRegistry = class {
       slot: recommendedSlot,
       ...prov ? { provenance: prov } : {}
     };
+    const effectiveActor = input.actor === "human" ? "human" : "agent";
     let insertedBlockId = null;
     if (input.insertBlock === true) {
       store.commit(
@@ -3791,7 +3952,7 @@ var GalleyServiceRegistry = class {
               asset: { id: assetId, path: relPath, alt }
             },
             ...prov ? { provenance: prov } : {},
-            origin: "agent",
+            origin: effectiveActor,
             updatedAt: now,
             stale: null,
             body: parseInlines(bodyText)
@@ -3803,8 +3964,8 @@ var GalleyServiceRegistry = class {
           return id;
         },
         {
-          actor: "agent",
-          note: () => `stageMedia insert ${insertedBlockId ?? "?"} (${assetId})`
+          actor: effectiveActor,
+          note: () => `stageMedia insert ${insertedBlockId ?? "?"} (${assetId}) (${effectiveActor})`
         }
       );
     }
@@ -3861,6 +4022,7 @@ var GalleyServiceRegistry = class {
         return this.runPreflight(packet, proofs, resolvedCwd);
       },
       stageMedia: (input) => this.stageMedia(input),
+      registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
       runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
@@ -3879,6 +4041,7 @@ var GalleyServiceRegistry = class {
   _resetForTests() {
     this.pluginTemplates.clear();
     this.preflightChecks.clear();
+    this.assetResolvers.clear();
   }
 };
 var defaultGalleyRegistry = new GalleyServiceRegistry();
@@ -4183,6 +4346,7 @@ function createGalleyHttpDispatcher(hostDeps) {
       packetId: packet.id,
       template: packet.template,
       title: packet.title,
+      ...packet.locale ? { locale: packet.locale } : {},
       ...packet.colophon !== void 0 ? { colophon: packet.colophon } : {},
       reviewMode: packet.reviewMode ?? "auto",
       activeSheetId: packet.sheetOrder[0] ?? "s1",
@@ -4215,18 +4379,18 @@ function createGalleyHttpDispatcher(hostDeps) {
     const { store } = deps;
     const sessionId = extractSessionId(url, body);
     const op = typeof body.op === "string" ? body.op : "";
-    const source = body.source === "agent" || body.origin === "agent" ? "agent" : "human";
+    const source = body.source === "agent" || body.origin === "agent" || body.actor === "agent" ? "agent" : "human";
     const packetIdArg = typeof body.packetId === "string" ? body.packetId : void 0;
     try {
       if (op === "open" || op === "packet-open") {
         const result = await galleyOpen(
-          { ...deps, registry },
+          { ...deps, registry, ...sessionId ? { sessionId } : {} },
           {
             id: typeof body.id === "string" ? body.id : void 0,
             template: typeof body.template === "string" ? body.template : void 0,
             title: typeof body.title === "string" ? body.title : void 0,
             locale: body.locale === "de" ? "de" : body.locale === "en" ? "en" : void 0,
-            ...typeof body.colophon === "boolean" || typeof body.colophon === "string" ? { colophon: body.colophon } : {},
+            ...body.colophon === null || typeof body.colophon === "boolean" || typeof body.colophon === "string" ? { colophon: body.colophon } : {},
             orientation: body.orientation === "landscape" ? "landscape" : body.orientation === "portrait" ? "portrait" : void 0,
             targetPages: typeof body.targetPages === "number" ? body.targetPages : void 0,
             blocks: Array.isArray(body.blocks) ? body.blocks : void 0,
@@ -4296,6 +4460,25 @@ function createGalleyHttpDispatcher(hostDeps) {
         const mode = body.reviewMode;
         const updated = store.setReviewMode(pid, mode, source);
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, reviewMode: updated.reviewMode ?? "auto" });
+        return;
+      }
+      if (op === "packet-update") {
+        const result = await galleyEditBlock(
+          { ...deps, registry, ...sessionId ? { sessionId } : {} },
+          {
+            packetId: pid,
+            op: "packet-update",
+            origin: source,
+            ...typeof body.title === "string" ? { title: body.title } : {},
+            ...body.locale === "de" ? { locale: "de" } : body.locale === "en" ? { locale: "en" } : {},
+            ..."colophon" in body ? { colophon: body.colophon } : {}
+          }
+        );
+        if (!result.ok) {
+          sendFailure(res, result);
+          return;
+        }
+        sendJson(res, 200, result);
         return;
       }
       if (op === "packet-set-colophon") {
@@ -4464,6 +4647,25 @@ function createGalleyHttpDispatcher(hostDeps) {
           sendJson(res, 200, { ...editRes, asset: meta });
           return;
         }
+        if (body.insertBlock === true && !targetBlockId) {
+          const staged = registry.stageMedia({
+            cwd: deps.cwd,
+            ...sessionId ? { sessionId } : {},
+            packetId: pid,
+            assetId,
+            bytes,
+            mimeType: finalMime,
+            title: typeof body.alt === "string" && body.alt.trim() ? body.alt.trim() : assetId,
+            ...typeof body.caption === "string" ? { caption: body.caption } : {},
+            slotMode: body.slotMode === "media-left" ? "media-left" : body.slotMode === "media-right" ? "media-right" : "media-below",
+            insertBlock: true,
+            ...typeof body.sheetId === "string" ? { sheetId: body.sheetId } : {},
+            actor: source
+          });
+          const reloaded2 = store.load(pid);
+          sendJson(res, 200, { ...staged, rev: reloaded2.rev, asset: meta });
+          return;
+        }
         const reloaded = store.load(pid);
         sendJson(res, 200, { ok: true, packetId: pid, rev: reloaded.rev, asset: meta });
         return;
@@ -4471,13 +4673,13 @@ function createGalleyHttpDispatcher(hostDeps) {
       if (op === "batch") {
         const explicitSheetId = typeof body.sheetId === "string" ? body.sheetId : void 0;
         const result = await galleyEditBlock(
-          { ...deps, registry },
+          { ...deps, registry, ...sessionId ? { sessionId } : {} },
           {
             packetId: pid,
             ...explicitSheetId !== void 0 ? { sheetId: explicitSheetId } : {},
             op: "batch",
             origin: source,
-            ops: Array.isArray(body.ops) ? body.ops : void 0
+            ops: Array.isArray(body.ops) || typeof body.ops === "string" ? body.ops : void 0
           }
         );
         if (!result.ok) {
@@ -4525,22 +4727,26 @@ function createGalleyHttpDispatcher(hostDeps) {
           if (body.slot !== void 0) patchObj.slot = body.slot;
           if (body.dependsOn !== void 0) patchObj.dependsOn = body.dependsOn;
           if (body.provenance !== void 0) patchObj.provenance = body.provenance;
+          if (body.pageBreakBefore !== void 0) patchObj.pageBreakBefore = body.pageBreakBefore;
         }
-        const result = await galleyEditBlock(deps, {
-          packetId: pid,
-          ...explicitSheetId !== void 0 ? { sheetId: explicitSheetId } : {},
-          op,
-          origin: source,
-          beforeId,
-          afterId,
-          block: body.block,
-          blockId,
-          baseHash: typeof body.baseHash === "string" ? body.baseHash : void 0,
-          patch: patchObj,
-          toSheetId: typeof body.toSheetId === "string" ? body.toSheetId : void 0,
-          toBeforeId,
-          toAfterId
-        });
+        const result = await galleyEditBlock(
+          { ...deps, registry, ...sessionId ? { sessionId } : {} },
+          {
+            packetId: pid,
+            ...explicitSheetId !== void 0 ? { sheetId: explicitSheetId } : {},
+            op,
+            origin: source,
+            beforeId,
+            afterId,
+            block: body.block,
+            blockId,
+            baseHash: typeof body.baseHash === "string" ? body.baseHash : void 0,
+            patch: patchObj,
+            toSheetId: typeof body.toSheetId === "string" ? body.toSheetId : void 0,
+            toBeforeId,
+            toAfterId
+          }
+        );
         if (!result.ok) {
           sendFailure(res, result);
           return;
@@ -5169,6 +5375,40 @@ var VALID_BLOCK_TYPES = [
   "callout",
   "answer"
 ];
+var ALLOWED_INSERT_BLOCK_KEYS = /* @__PURE__ */ new Set([
+  "id",
+  "type",
+  "body",
+  "caption",
+  "title",
+  "titel",
+  "subtitle",
+  "untertitel",
+  "fach",
+  "subject",
+  "klasse",
+  "group",
+  "meta",
+  "datum",
+  "date",
+  "name",
+  "fields",
+  "level",
+  "numbered",
+  "tone",
+  "lineNumbers",
+  "headers",
+  "rows",
+  "colWidths",
+  "pageBreakBefore",
+  "dependsOn",
+  "provenance",
+  "slot",
+  "origin",
+  "updatedAt",
+  "hash",
+  "stale"
+]);
 var ALLOWED_BASE_PATCH_KEYS = /* @__PURE__ */ new Set([
   "body",
   "title",
@@ -5180,6 +5420,7 @@ var ALLOWED_BASE_PATCH_KEYS = /* @__PURE__ */ new Set([
   "headers",
   "rows",
   "colWidths",
+  "pageBreakBefore",
   "dependsOn",
   "provenance",
   "slot"
@@ -5195,6 +5436,7 @@ var ALLOWED_PATCH_KEYS_LIST = [
   "headers",
   "rows",
   "colWidths",
+  "pageBreakBefore",
   "dependsOn",
   "provenance",
   "slot"
@@ -5243,7 +5485,15 @@ function summarizeCompileError(err) {
   const firstLine = raw.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? raw.trim();
   return firstLine.length > 280 ? `${firstLine.slice(0, 277)}...` : firstLine || "Typst compile failed";
 }
-function buildBlock(packet, raw, origin) {
+function buildBlock(packet, raw, origin, opts) {
+  const unknownBlockKeys = Object.keys(raw).filter((k) => !ALLOWED_INSERT_BLOCK_KEYS.has(k));
+  if (unknownBlockKeys.length > 0) {
+    return {
+      block: null,
+      error: "invalid_op",
+      message: `Unknown block field(s): ${unknownBlockKeys.join(", ")}. Allowed block fields: type, body, title, fields, level, numbered, tone, lineNumbers, headers, rows, colWidths, pageBreakBefore, dependsOn, provenance, slot.`
+    };
+  }
   const rawTypeStr = String(raw.type ?? "");
   const type = rawTypeStr === "figure" ? "prose" : rawTypeStr;
   const effectiveRawBody = rawTypeStr === "figure" && raw.body === void 0 ? raw.caption ?? "" : raw.body;
@@ -5252,6 +5502,13 @@ function buildBlock(packet, raw, origin) {
       block: null,
       error: "invalid_block",
       message: `Unknown block.type "${rawTypeStr}". Valid types: ${VALID_BLOCK_TYPES.join(", ")}.`
+    };
+  }
+  if (raw.pageBreakBefore !== void 0 && raw.pageBreakBefore !== null && typeof raw.pageBreakBefore !== "boolean") {
+    return {
+      block: null,
+      error: "invalid_op",
+      message: "pageBreakBefore must be boolean or null"
     };
   }
   const slot = raw.slot ?? { mode: "full" };
@@ -5268,7 +5525,7 @@ function buildBlock(packet, raw, origin) {
     return {
       block: null,
       error: "asset_not_found",
-      message: `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
+      message: opts?.omitPacketIdInAssetError ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.` : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
     };
   }
   const bodyInlines = toInline(effectiveRawBody);
@@ -5288,6 +5545,7 @@ function buildBlock(packet, raw, origin) {
     hash: "",
     dependsOn: normDeps.deps,
     slot,
+    ...raw.pageBreakBefore === true ? { pageBreakBefore: true } : {},
     ...normProv.provenance ? { provenance: normProv.provenance } : {},
     origin,
     updatedAt: now,
@@ -5352,10 +5610,24 @@ function buildBlock(packet, raw, origin) {
   block.hash = hashBlock(block);
   return { block, error: null };
 }
+function buildSheetsMeta(packet) {
+  const out = {};
+  for (const sid of packet.sheetOrder) {
+    const sh = packet.sheets[sid];
+    if (!sh) continue;
+    out[sid] = {
+      title: sh.title,
+      orientation: sh.geometry.orientation ?? "portrait",
+      targetPages: sh.geometry.targetPages ?? null
+    };
+  }
+  return out;
+}
 function toReceipt(sr, packet, sheet) {
   const tp = sheet?.geometry?.targetPages;
   return {
     ...sheet?.id ? { sheetId: sheet.id } : {},
+    ...sheet ? { title: sheet.title, orientation: sheet.geometry.orientation ?? "portrait" } : {},
     pages: sr.pages,
     perPage: sr.perPage,
     lastPageLineCount: sr.lastPageLineCount,
@@ -5384,6 +5656,8 @@ async function computeProofs(deps, packet, sheetId) {
       const tp = sheet.geometry.targetPages;
       out[sid] = {
         sheetId: sid,
+        title: sheet.title,
+        orientation: sheet.geometry.orientation ?? "portrait",
         pages: 0,
         perPage: [],
         lastPageLineCount: 0,
@@ -5396,6 +5670,33 @@ async function computeProofs(deps, packet, sheetId) {
     }
   }
   return out;
+}
+async function maybeResolveSlotAsset(deps, packetId, rawSlot) {
+  if (!rawSlot || typeof rawSlot !== "object" || Array.isArray(rawSlot)) return false;
+  const assetObj = rawSlot.asset;
+  if (!assetObj || typeof assetObj !== "object" || typeof assetObj.id !== "string") return false;
+  const assetId = assetObj.id.trim();
+  if (!assetId) return false;
+  const current = deps.store.load(packetId);
+  if (current?.assets && assetId in current.assets) {
+    assetObj.path = current.assets[assetId].path;
+    return false;
+  }
+  const registry = deps.registry ?? defaultGalleyRegistry;
+  const staged = await registry.tryResolveAsset(assetId, {
+    cwd: deps.cwd ?? process.cwd(),
+    packetId,
+    ...deps.sessionId ? { sessionId: deps.sessionId } : {}
+  });
+  if (staged && staged.ok) {
+    assetObj.id = staged.assetId;
+    assetObj.path = staged.path;
+    if (typeof assetObj.alt !== "string" || !assetObj.alt.trim()) {
+      assetObj.alt = staged.assetId;
+    }
+    return true;
+  }
+  return false;
 }
 function isPathInsideRoot(candidatePath, allowedRoot) {
   const rel = resolve4(candidatePath);
@@ -5469,11 +5770,22 @@ function resolveOpenAssetPayload(deps, a) {
 async function galleyOpen(deps, args) {
   const { store } = deps;
   if (args.id !== void 0) {
-    if (args.template || args.title || args.colophon !== void 0 || args.orientation || args.blocks || args.targetPages !== void 0 || args.assets) {
+    if (args.template || args.title || args.orientation || args.blocks || args.targetPages !== void 0 || args.assets) {
       return fail(Err.INVALID_PARAMS, "id is exclusive with packet creation fields");
     }
-    const existing = store.load(args.id);
+    let existing = store.load(args.id);
     if (!existing) return fail(Err.PACKET_NOT_FOUND, `packet ${args.id} not found`);
+    if (args.colophon !== void 0) {
+      const colNorm = normalizeColophonInput(args.colophon);
+      if (!colNorm.ok) {
+        return fail(Err.INVALID_PARAMS, "colophon must be a boolean, string, or null");
+      }
+      existing = store.updatePacket(
+        existing.id,
+        { colophon: colNorm.value === void 0 ? false : colNorm.value },
+        args.origin ?? "agent"
+      );
+    }
     store.setActivePacket(existing.id);
     const blocks = {};
     for (const sid of existing.sheetOrder) blocks[sid] = existing.sheets[sid].blocks.map(blockOutline);
@@ -5483,9 +5795,11 @@ async function galleyOpen(deps, args) {
       rev: existing.rev,
       title: existing.title,
       template: existing.template,
+      ...existing.locale ? { locale: existing.locale } : {},
       ...existing.colophon !== void 0 ? { colophon: existing.colophon } : {},
       reviewMode: existing.reviewMode ?? "auto",
       sheetOrder: existing.sheetOrder,
+      sheets: buildSheetsMeta(existing),
       blocks,
       active: true,
       proofs: await computeProofs(deps, existing)
@@ -5499,16 +5813,27 @@ async function galleyOpen(deps, args) {
   if (!isLegacyFastPath && !customBlueprint) {
     return fail(Err.INVALID_PARAMS, `unknown template '${template}'`);
   }
-  if (args.colophon !== void 0 && typeof args.colophon !== "boolean" && typeof args.colophon !== "string") {
-    return fail(Err.INVALID_PARAMS, "colophon must be a boolean or string");
+  const colophonCheck = normalizeColophonInput(args.colophon);
+  if (!colophonCheck.ok) {
+    return fail(Err.INVALID_PARAMS, "colophon must be a boolean, string, or null");
   }
+  let createdOnDisk = false;
+  let createdId = "";
   try {
     const id = "p-" + base32(randomBytes2(8), 8);
+    createdId = id;
     const packetLocale = args.locale ?? customBlueprint?.locale;
     const isDeWorksheet = customBlueprint?.id === "worksheet" && customBlueprint?.source === "builtin" && packetLocale === "de";
     const packetTitle = args.title ?? (isDeWorksheet ? "Arbeitsblatt" : customBlueprint ? customBlueprint.title : "Document");
-    const rawColophon = args.colophon !== void 0 ? args.colophon : customBlueprint?.colophon;
-    const normalizedColophon = rawColophon === true ? true : typeof rawColophon === "string" && rawColophon.trim().length > 0 ? rawColophon.trim() : void 0;
+    let normalizedColophon;
+    if (args.colophon !== void 0) {
+      normalizedColophon = colophonCheck.value === false || colophonCheck.value === void 0 ? void 0 : colophonCheck.value;
+    } else if (customBlueprint?.colophon !== void 0) {
+      const bpNorm = normalizeColophonInput(customBlueprint.colophon);
+      normalizedColophon = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : void 0;
+    } else if (args.origin === "agent") {
+      normalizedColophon = "eu-ai-reviewed";
+    }
     const packet = {
       id,
       template,
@@ -5592,22 +5917,68 @@ async function galleyOpen(deps, args) {
       packet.sheetOrder = [sheetId];
       packet.sheets[sheetId] = sheet;
     }
-    const firstSheet = packet.sheets[packet.sheetOrder[0]];
-    for (const raw of args.blocks ?? []) {
-      const normalizedRaw = JSON.parse(JSON.stringify(raw));
-      const rawSlot = normalizedRaw.slot;
-      if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
-        rawSlot.asset.path = packet.assets[rawSlot.asset.id].path;
+    const hasResolvableExternalAsset = (args.blocks ?? []).some((raw) => {
+      const slot = raw?.slot;
+      const aid = slot?.asset?.id;
+      return typeof aid === "string" && !(aid in packet.assets) && registry.hasAssetResolverFor(aid);
+    });
+    if (hasResolvableExternalAsset) {
+      packet.assets = {};
+      store.create(packet);
+      createdOnDisk = true;
+      for (const item of preparedAssets) {
+        store.addAsset(id, item.meta, item.bytes, { bumpRev: false });
       }
-      const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin);
-      if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? "?"}: ${error}`);
-      firstSheet.blocks.push(block);
-      packet.nextBlockSeq += 1;
-    }
-    packet.assets = {};
-    store.create(packet);
-    for (const item of preparedAssets) {
-      store.addAsset(id, item.meta, item.bytes, { bumpRev: false });
+      const normalizedBlocks = [];
+      for (const raw of args.blocks ?? []) {
+        const cloned = JSON.parse(JSON.stringify(raw));
+        await maybeResolveSlotAsset(deps, id, cloned.slot);
+        normalizedBlocks.push(cloned);
+      }
+      const withAssets = store.load(id);
+      const targetSheet = withAssets.sheets[withAssets.sheetOrder[0]];
+      for (const normalizedRaw of normalizedBlocks) {
+        const rawSlot = normalizedRaw.slot;
+        if (rawSlot?.asset?.id && withAssets.assets[rawSlot.asset.id]) {
+          rawSlot.asset.path = withAssets.assets[rawSlot.asset.id].path;
+        }
+        const { block, error, message } = buildBlock(withAssets, normalizedRaw, seedOrigin, {
+          omitPacketIdInAssetError: true
+        });
+        if (error) {
+          store.delete(id);
+          createdOnDisk = false;
+          return fail(toStoreCode(error), message ?? `block ${normalizedRaw.id ?? "?"}: ${error}`);
+        }
+        targetSheet.blocks.push(block);
+        withAssets.nextBlockSeq += 1;
+      }
+      withAssets.rev = 1;
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      withAssets.updatedAt = now;
+      store.atomicWrite(join7(store.root, id, "packet.json"), JSON.stringify(withAssets, null, 2));
+      store.atomicWrite(join7(store.root, id, "undo.json"), JSON.stringify([JSON.parse(JSON.stringify(withAssets))]));
+    } else {
+      const firstSheet = packet.sheets[packet.sheetOrder[0]];
+      for (const raw of args.blocks ?? []) {
+        const normalizedRaw = JSON.parse(JSON.stringify(raw));
+        const rawSlot = normalizedRaw.slot;
+        if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
+          rawSlot.asset.path = packet.assets[rawSlot.asset.id].path;
+        }
+        const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin, {
+          omitPacketIdInAssetError: true
+        });
+        if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? "?"}: ${error}`);
+        firstSheet.blocks.push(block);
+        packet.nextBlockSeq += 1;
+      }
+      packet.assets = {};
+      store.create(packet);
+      createdOnDisk = true;
+      for (const item of preparedAssets) {
+        store.addAsset(id, item.meta, item.bytes, { bumpRev: false });
+      }
     }
     const loaded = store.load(id);
     store.setActivePacket(id);
@@ -5619,14 +5990,22 @@ async function galleyOpen(deps, args) {
       rev: loaded.rev,
       title: loaded.title,
       template: loaded.template,
+      ...loaded.locale ? { locale: loaded.locale } : {},
       ...loaded.colophon !== void 0 ? { colophon: loaded.colophon } : {},
       reviewMode: loaded.reviewMode ?? "auto",
       sheetOrder: loaded.sheetOrder,
+      sheets: buildSheetsMeta(loaded),
       blocks,
       active: true,
       proofs: await computeProofs(deps, loaded)
     };
   } catch (e) {
+    if (createdOnDisk && createdId) {
+      try {
+        store.delete(createdId);
+      } catch {
+      }
+    }
     return mapError(e);
   }
 }
@@ -5649,9 +6028,11 @@ async function galleyStatus(deps, args) {
     rev: packet.rev,
     title: packet.title,
     template: packet.template,
+    ...packet.locale ? { locale: packet.locale } : {},
     ...packet.colophon !== void 0 ? { colophon: packet.colophon } : {},
     reviewMode: packet.reviewMode ?? "auto",
     sheetOrder: packet.sheetOrder,
+    sheets: buildSheetsMeta(packet),
     blocks,
     proposals: deps.store.listProposals(pid).filter((p) => p.status === "pending"),
     annotations: deps.store.listAnnotations(pid).filter((a) => !a.resolved),
@@ -5891,6 +6272,21 @@ function planAndSimulateBlockOp(working, sub, ctx) {
         if (pRes.error) return { kind: "fail", failure: fail(toStoreCode(pRes.error), "invalid provenance") };
         proposedPatch.provenance = pRes.provenance;
       }
+      if ("slot" in proposedPatch) {
+        if (proposedPatch.slot === null) {
+          proposedPatch.slot = { mode: "full" };
+        } else {
+          const sErr = validateSlot(proposedPatch.slot);
+          if (sErr) return { kind: "fail", failure: fail(toStoreCode(sErr), "invalid slot") };
+        }
+      }
+      if ("pageBreakBefore" in proposedPatch) {
+        const pbb = proposedPatch.pageBreakBefore;
+        if (pbb !== null && pbb !== void 0 && typeof pbb !== "boolean") {
+          return { kind: "fail", failure: fail(Err.INVALID_PARAMS, "pageBreakBefore must be boolean or null") };
+        }
+        proposedPatch.pageBreakBefore = pbb === true ? true : null;
+      }
       const beforePatch = {};
       const rawBlock = target2.block;
       for (const k of Object.keys(proposedPatch)) {
@@ -6038,19 +6434,32 @@ function planAndSimulateBlockOp(working, sub, ctx) {
           b.body = inlines;
           contentTouched = true;
         } else if (k === "slot") {
-          const slotVal = v;
-          const e = validateSlot(slotVal);
-          if (e) throw new StoreError(e, "slot");
-          if ((found.block.type === "header" || found.block.type === "heading") && slotVal.mode !== "full") {
-            throw new StoreError(
-              "invalid_block",
-              'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
-            );
+          if (v === null) {
+            b.slot = { mode: "full" };
+            contentTouched = true;
+          } else {
+            const slotVal = v;
+            const e = validateSlot(slotVal);
+            if (e) throw new StoreError(e, "slot");
+            if ((found.block.type === "header" || found.block.type === "heading") && slotVal.mode !== "full") {
+              throw new StoreError(
+                "invalid_block",
+                'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
+              );
+            }
+            if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
+              throw new StoreError("asset_not_found", `asset ${slotVal.asset.id} not found`);
+            }
+            b.slot = slotVal;
+            contentTouched = true;
           }
-          if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
-            throw new StoreError("asset_not_found", `asset ${slotVal.asset.id} not found`);
+        } else if (k === "pageBreakBefore") {
+          if (v !== null && v !== void 0 && typeof v !== "boolean") {
+            throw new StoreError("invalid_op", "pageBreakBefore must be boolean or null");
           }
-          b.slot = slotVal;
+          if (v === true) b.pageBreakBefore = true;
+          else delete b.pageBreakBefore;
+          contentTouched = true;
         } else if (k === "dependsOn") {
           const norm = normalizeDependsOn(p, v, ctx.now);
           if (norm.error) throw new StoreError(norm.error, "dependsOn must be a valid array");
@@ -6191,8 +6600,64 @@ async function galleyEditBlock(deps, args) {
   const { store } = deps;
   const pid = resolvePacketId(deps, args.packetId);
   if (typeof pid !== "string") return pid;
-  const packet = store.load(pid);
+  let packet = store.load(pid);
   const inReviewMode = (packet.reviewMode ?? "auto") === "review";
+  if (args.op === "packet-update") {
+    if (inReviewMode && args.origin === "agent") {
+      return fail(Err.INVALID_PARAMS, "packet is locked in review mode; unlock auto mode before packet metadata edits");
+    }
+    if (args.title === void 0 && args.locale === void 0 && args.colophon === void 0) {
+      return fail(Err.INVALID_PARAMS, "packet-update requires at least one of colophon, title, or locale");
+    }
+    const colCheck = normalizeColophonInput(args.colophon);
+    if (!colCheck.ok) {
+      return fail(Err.INVALID_PARAMS, "colophon must be boolean, string, or null");
+    }
+    try {
+      const updated = store.updatePacket(
+        pid,
+        {
+          ...args.title !== void 0 ? { title: args.title } : {},
+          ...args.locale !== void 0 ? { locale: args.locale } : {},
+          ...args.colophon !== void 0 ? { colophon: colCheck.value === void 0 ? false : colCheck.value } : {}
+        },
+        args.origin
+      );
+      const targetSid = args.sheetId && updated.sheets[args.sheetId] ? args.sheetId : updated.sheetOrder[0];
+      const sh = updated.sheets[targetSid];
+      let pktCompileError;
+      const proof = deps.render && sh ? await (async () => {
+        try {
+          return toReceipt(
+            await deps.render(sh, updated, assetBytesForPacket(deps, updated)),
+            updated,
+            sh
+          );
+        } catch (err) {
+          pktCompileError = summarizeCompileError(err);
+          return null;
+        }
+      })() : null;
+      return {
+        ok: true,
+        applied: true,
+        packetId: pid,
+        sheetId: targetSid,
+        sheetOrder: updated.sheetOrder,
+        rev: updated.rev,
+        title: updated.title,
+        locale: updated.locale ?? "en",
+        colophon: updated.colophon ?? false,
+        block: null,
+        proposal: null,
+        proof,
+        ...pktCompileError ? { compileError: pktCompileError } : {},
+        staleDependents: staleBlockIds(updated)
+      };
+    } catch (e) {
+      return mapError(e);
+    }
+  }
   if (args.op === "sheet-add" || args.op === "sheet-update" || args.op === "sheet-remove") {
     if (inReviewMode && args.origin === "agent") {
       return fail(Err.INVALID_PARAMS, "packet is locked in review mode; unlock auto mode before sheet structure edits");
@@ -6277,13 +6742,32 @@ async function galleyEditBlock(deps, args) {
     }
   }
   if (args.op === "batch") {
-    if (!Array.isArray(args.ops) || args.ops.length === 0 || args.ops.length > MAX_BATCH_OPS) {
+    let rawOps = args.ops;
+    if (typeof rawOps === "string") {
+      try {
+        rawOps = JSON.parse(rawOps);
+      } catch {
+        return fail(Err.INVALID_PARAMS, `batch ops string is not valid JSON; pass an array of 1..${MAX_BATCH_OPS} block operations`);
+      }
+    }
+    if (!Array.isArray(rawOps) || rawOps.length === 0 || rawOps.length > MAX_BATCH_OPS) {
       return fail(Err.INVALID_PARAMS, `batch requires ops array of 1..${MAX_BATCH_OPS} block operations`);
     }
+    const batchOps = JSON.parse(JSON.stringify(rawOps));
     if (args.sheetId !== void 0 && !packet.sheets[args.sheetId]) {
       return fail(Err.SHEET_NOT_FOUND, `sheet ${args.sheetId} not found`);
     }
     try {
+      let stagedAnyAsset = false;
+      for (const item of batchOps) {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          if (await maybeResolveSlotAsset(deps, pid, item.block?.slot)) stagedAnyAsset = true;
+          if (await maybeResolveSlotAsset(deps, pid, item.patch?.slot)) stagedAnyAsset = true;
+        }
+      }
+      if (stagedAnyAsset) {
+        packet = store.load(pid);
+      }
       const working = JSON.parse(JSON.stringify(packet));
       const now = deps.now ? deps.now() : (/* @__PURE__ */ new Date()).toISOString();
       let propSeq = store.listProposals(pid).length + 1;
@@ -6291,8 +6775,8 @@ async function galleyEditBlock(deps, args) {
       const stagedProposals = [];
       const touchedSheetSet = /* @__PURE__ */ new Set();
       let lastSheetId = args.sheetId ?? packet.sheetOrder[0];
-      for (let i = 0; i < args.ops.length; i++) {
-        const rawSub = args.ops[i];
+      for (let i = 0; i < batchOps.length; i++) {
+        const rawSub = batchOps[i];
         if (!rawSub || typeof rawSub !== "object" || Array.isArray(rawSub)) {
           return fail(Err.INVALID_PARAMS, `batch ops[${i}] must be an object`);
         }
@@ -6409,6 +6893,14 @@ async function galleyEditBlock(deps, args) {
     }
   }
   try {
+    const clonedBlock = args.block ? JSON.parse(JSON.stringify(args.block)) : void 0;
+    const clonedPatch = args.patch ? JSON.parse(JSON.stringify(args.patch)) : void 0;
+    let stagedSingleAsset = false;
+    if (clonedBlock && await maybeResolveSlotAsset(deps, pid, clonedBlock.slot)) stagedSingleAsset = true;
+    if (clonedPatch && await maybeResolveSlotAsset(deps, pid, clonedPatch.slot)) stagedSingleAsset = true;
+    if (stagedSingleAsset) {
+      packet = store.load(pid);
+    }
     const working = JSON.parse(JSON.stringify(packet));
     const now = deps.now ? deps.now() : (/* @__PURE__ */ new Date()).toISOString();
     const propSeq = store.listProposals(pid).length + 1;
@@ -6420,10 +6912,10 @@ async function galleyEditBlock(deps, args) {
         beforeId: args.beforeId,
         afterId: args.afterId,
         afterBlockId: args.afterBlockId,
-        block: args.block,
+        block: clonedBlock,
         blockId: args.blockId,
         baseHash: args.baseHash,
-        patch: args.patch,
+        patch: clonedPatch,
         toSheetId: args.toSheetId,
         toBeforeId: args.toBeforeId,
         toAfterId: args.toAfterId
@@ -6883,6 +7375,9 @@ function cleanSnippet(raw, maxLen) {
 }
 function formatBlockEntry(block, previewLen) {
   const tags = [];
+  if (block.origin === "human") {
+    tags.push("human");
+  }
   for (const dep of block.dependsOn ?? []) {
     tags.push(`\u2192${dep.id}`);
   }
@@ -6928,7 +7423,7 @@ function formatGalleyDelta(input) {
       }
     }
     for (const j of recentJournal) {
-      if (j.rev > prevRev && /^(sheet|reviewMode|packet\.title)/.test(j.note)) {
+      if (j.rev > prevRev && /^(sheet|reviewMode|packet\.title|packet\.update|colophon)/.test(j.note)) {
         changedItems.push(cleanSnippet(j.note, 44));
       }
     }
@@ -6969,7 +7464,9 @@ function formatGalleyDelta(input) {
   }
   const renderAttempt = (previewLen, maxBlocksPerSheet) => {
     const lines = [];
-    lines.push(`[dsh-galley \xB7 Packet "${title}" \xB7 rev ${packet.rev} \xB7 mode ${mode}]`);
+    lines.push(
+      `[dsh-galley \xB7 Packet "${title}" \xB7 rev ${packet.rev} \xB7 mode ${mode}] (auto state delta \u2014 continue in user's prompt language)`
+    );
     lines.push("Outline:");
     for (const sid of packet.sheetOrder) {
       const sh = packet.sheets[sid];
@@ -7018,13 +7515,14 @@ function formatGalleyDelta(input) {
     [10, 12],
     [0, 12],
     [0, 8],
-    [0, 5]
+    [0, 5],
+    [0, 3]
   ];
   for (const [pLen, maxB] of candidates) {
     const text = renderAttempt(pLen, maxB);
-    if (text.length <= MAX_INJECT_CHARS) return text;
+    if (text.length <= MAX_INJECT_CHARS && estimateTokens(text) < 220) return text;
   }
-  return renderAttempt(0, 4).slice(0, MAX_INJECT_CHARS);
+  return renderAttempt(0, 3).slice(0, MAX_INJECT_CHARS);
 }
 function scanResumedGalleyState(session) {
   let lastPacketId = null;
@@ -7350,6 +7848,7 @@ async function getToolContext(args, exec) {
   const resolved = resolveGalleyCwd(explicitCwd, sessionCwd);
   const { deps, root } = await getDepsForCwd(resolved);
   const sessionId = sessionIdOf2(exec);
+  if (sessionId) deps.sessionId = sessionId;
   let effectivePacketId = typeof args.packetId === "string" ? args.packetId : void 0;
   let unpinnedSession = false;
   if (effectivePacketId === void 0 && sessionId) {
@@ -7381,179 +7880,26 @@ var PROVENANCE_SCHEMA = {
   },
   required: ["sourceId"]
 };
-var SLOT_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    mode: {
-      type: "string",
-      enum: ["full", "media-right", "media-left", "media-below", "two-column", "card-grid"]
-    },
-    asset: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        id: { type: "string" },
-        path: { type: "string" },
-        alt: { type: "string" },
-        widthCm: { type: "number" }
-      },
-      required: ["id", "path", "alt"]
-    },
-    columns: { type: "integer", enum: [2, 3, 4] },
-    cardHeightCm: { type: "number" }
-  },
-  required: ["mode"]
-};
-var HEADER_FIELDS_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    title: { type: "string" },
-    titel: { type: "string" },
-    subtitle: { type: "string" },
-    untertitel: { type: "string" },
-    subject: { type: "string" },
-    fach: { type: "string" },
-    meta: { type: "string" },
-    group: { type: "string" },
-    klasse: { type: "string" },
-    date: { type: "string" },
-    datum: { type: "string" },
-    name: { type: "string" }
-  }
-};
 var INLINE_BODY_SCHEMA = {
   oneOf: [
     { type: "string" },
     { type: "array", items: { type: "object", additionalProperties: true } }
   ]
 };
-var TABLE_CELL_SCHEMA = {
-  oneOf: [
-    { type: "string" },
-    { type: "object", additionalProperties: true },
-    { type: "array", items: { type: "object", additionalProperties: true } }
-  ]
-};
-var DEPENDS_ON_SCHEMA = {
-  type: "array",
-  items: {
-    oneOf: [
-      { type: "string" },
-      {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          id: { type: "string" },
-          sinceHash: { type: "string" },
-          at: { type: "string" }
-        },
-        required: ["id"]
-      }
-    ]
-  }
-};
-var LINE_NUMBERS_OBJ_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    every: { type: "integer", minimum: 1 },
-    start: { type: "integer", minimum: 1 }
-  },
-  required: ["every"]
-};
 var BLOCK_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  description: "Block object (`{ type, body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }`).",
-  properties: {
-    id: { type: "string" },
-    type: {
-      type: "string",
-      enum: ["header", "heading", "prose", "source_text", "task", "table", "callout", "answer", "figure"]
-    },
-    body: INLINE_BODY_SCHEMA,
-    caption: { type: "string" },
-    title: { type: "string" },
-    titel: { type: "string" },
-    fields: HEADER_FIELDS_SCHEMA,
-    level: { type: "integer", enum: [1, 2, 3] },
-    numbered: { type: "boolean" },
-    tone: { type: "string", enum: ["info", "hint", "warning", "tip", "merksatz", "danger"] },
-    lineNumbers: {
-      oneOf: [{ type: "boolean" }, LINE_NUMBERS_OBJ_SCHEMA]
-    },
-    headers: { type: "array", items: TABLE_CELL_SCHEMA },
-    rows: { type: "array", items: { type: "array", items: TABLE_CELL_SCHEMA } },
-    colWidths: {
-      type: "array",
-      items: { oneOf: [{ type: "string" }, { type: "number" }] }
-    },
-    dependsOn: DEPENDS_ON_SCHEMA,
-    provenance: PROVENANCE_SCHEMA,
-    slot: SLOT_SCHEMA
-  },
-  required: ["type"]
+  additionalProperties: true,
+  description: 'Block object (`{ type: "header"|"heading"|"prose"|"source_text"|"task"|"table"|"callout"|"answer"|"figure", body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, pageBreakBefore?, dependsOn?, provenance?, slot? }`). Keys may appear in any order.'
 };
 var PATCH_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  description: "patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }` \u2014 pass `provenance: null` to clear).",
-  properties: {
-    body: INLINE_BODY_SCHEMA,
-    title: { oneOf: [{ type: "string" }, { type: "null" }] },
-    titel: { type: "string" },
-    subtitle: { type: "string" },
-    untertitel: { type: "string" },
-    subject: { type: "string" },
-    fach: { type: "string" },
-    meta: { type: "string" },
-    group: { type: "string" },
-    klasse: { type: "string" },
-    date: { type: "string" },
-    datum: { type: "string" },
-    name: { type: "string" },
-    fields: HEADER_FIELDS_SCHEMA,
-    level: { type: "integer", enum: [1, 2, 3] },
-    numbered: { type: "boolean" },
-    tone: { type: "string", enum: ["info", "hint", "warning", "tip", "merksatz", "danger"] },
-    lineNumbers: {
-      oneOf: [{ type: "boolean" }, LINE_NUMBERS_OBJ_SCHEMA, { type: "null" }]
-    },
-    headers: { type: "array", items: TABLE_CELL_SCHEMA },
-    rows: { type: "array", items: { type: "array", items: TABLE_CELL_SCHEMA } },
-    colWidths: {
-      oneOf: [
-        { type: "array", items: { oneOf: [{ type: "string" }, { type: "number" }] } },
-        { type: "null" }
-      ]
-    },
-    dependsOn: DEPENDS_ON_SCHEMA,
-    provenance: {
-      oneOf: [PROVENANCE_SCHEMA, { type: "null" }]
-    },
-    slot: SLOT_SCHEMA
-  }
+  additionalProperties: true,
+  description: "patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, pageBreakBefore?, dependsOn?, provenance?, slot? }` \u2014 pass `provenance: null`, `slot: null`, or `pageBreakBefore: null` to clear/reset). Keys may appear in any order."
 };
 var BATCH_OP_ITEM_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  properties: {
-    op: { type: "string", enum: ["insert", "patch", "move", "remove"] },
-    sheetId: { type: "string" },
-    beforeId: { type: "string" },
-    afterId: { type: "string" },
-    afterBlockId: { type: "string" },
-    block: BLOCK_SCHEMA,
-    blockId: { type: "string" },
-    baseHash: { type: "string" },
-    patch: PATCH_SCHEMA,
-    toSheetId: { type: "string" },
-    toBeforeId: { type: "string" },
-    toAfterId: { type: "string" }
-  },
-  required: ["op"]
+  additionalProperties: true,
+  description: 'Batch item (`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }`).'
 };
 function registerGalleyTools(ctx) {
   const tools = ctx.tools;
@@ -7577,7 +7923,10 @@ function registerGalleyTools(ctx) {
       additionalProperties: false,
       properties: {
         cwd: { type: "string", description: "Optional project working directory (defaults to session cwd)." },
-        id: { type: "string", description: "Switch active packet to an existing packetId (exclusive with create fields)." },
+        id: {
+          type: "string",
+          description: "Switch active packet to an existing packetId (exclusive with create fields, except optional `colophon` update)."
+        },
         template: {
           type: "string",
           description: 'Built-in ("worksheet" | "rfc" | "generic") or domain-plugin / workspace template id.'
@@ -7589,8 +7938,8 @@ function registerGalleyTools(ctx) {
           description: 'Optional document print label locale ("en" default; "de" for German print labels).'
         },
         colophon: {
-          oneOf: [{ type: "boolean" }, { type: "string" }],
-          description: "Optional opt-in bottom-margin colophon (`true` for localized neutral default, or custom string)."
+          oneOf: [{ type: "boolean" }, { type: "string" }, { type: "null" }],
+          description: 'Optional bottom-margin footer disclosure (`"eu-ai-reviewed"` default, `"eu-ai-draft"`, `true` for generic colophon, `false`/`null` to disable, or custom string).'
         },
         orientation: { type: "string", enum: ["portrait", "landscape"] },
         targetPages: { type: "integer" },
@@ -7682,7 +8031,7 @@ function registerGalleyTools(ctx) {
   });
   register({
     name: "galley_edit_block",
-    description: `The single writer for blocks AND sheets (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed). (6) Block types (\`8\`): \`header | heading | prose | source_text | task | table | callout | answer\` (\`prose\` is unnumbered text/lead-in; \`callout\` renders an info/hint/warning box with optional \`title\` + \`body\`; \`op: "batch"\` accepts only block ops \`insert | patch | move | remove\`; staged images/plates attach via \`slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }\` on \`prose | task | callout | source_text | table | answer\`, whereas \`header\` and \`heading\` only allow \`mode: "full"\`). Inline \`$...$\` uses Typst math (\`eta\`, \`dot\`, \`frac(a, b)\`, \`P_("ein")\`; common LaTeX is auto-normalized), and \`source_text.body\` must contain only the verbatim quote when \`provenance\` is set.`,
+    description: `The single writer for blocks, sheets, AND packet metadata (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Packet op: \`packet-update\` (\`colophon\`, \`title\`, \`locale\`). Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed). (6) Block types (\`8\`): \`header | heading | prose | source_text | task | table | callout | answer\` (\`prose\` is unnumbered text/lead-in; \`callout\` renders an \`info | hint | warning\` box with optional \`title\` + \`body\` \u2014 aliases \`merksatz\u2192info\`, \`tip\u2192hint\`, \`danger\u2192warning\` canonicalize on save; \`pageBreakBefore: true\` on any block starts a new page cleanly before that block without manual height-guessing; \`op: "batch"\` accepts only block ops \`insert | patch | move | remove\`; staged images/plates attach via \`slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }\`, and \`patch: { slot: null }\` resets to \`{ mode: "full" }\`). Inline \`$...$\` uses Typst math (\`eta\`, \`dot\`, \`frac(a, b)\`, \`P_("ein")\`; common LaTeX incl. \`\\stackrel\`/\`\\overset\`/\`\\longrightarrow\` is auto-normalized), and \`source_text.body\` must contain only the verbatim quote when \`provenance\` is set.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -7695,14 +8044,32 @@ function registerGalleyTools(ctx) {
         },
         op: {
           type: "string",
-          enum: ["insert", "patch", "move", "remove", "batch", "sheet-add", "sheet-update", "sheet-remove"]
+          enum: [
+            "insert",
+            "patch",
+            "move",
+            "remove",
+            "batch",
+            "sheet-add",
+            "sheet-update",
+            "sheet-remove",
+            "packet-update"
+          ]
         },
         ops: {
-          type: "array",
-          minItems: 1,
-          maxItems: MAX_BATCH_OPS,
-          description: `batch: 1..${MAX_BATCH_OPS} block operations (\`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }\`) applied in one atomic commit.`,
-          items: BATCH_OP_ITEM_SCHEMA
+          oneOf: [
+            {
+              type: "array",
+              minItems: 1,
+              maxItems: MAX_BATCH_OPS,
+              items: BATCH_OP_ITEM_SCHEMA
+            },
+            {
+              type: "string",
+              description: "JSON-serialized array fallback for batch ops."
+            }
+          ],
+          description: `batch: 1..${MAX_BATCH_OPS} block operations (\`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }\`) applied in one atomic commit.`
         },
         beforeId: { type: "string", description: "insert: place before this block ID (omit `beforeId`/`afterId` to append to sheet end)." },
         afterId: { type: "string", description: "insert: place immediately after this block ID." },
@@ -7713,7 +8080,16 @@ function registerGalleyTools(ctx) {
         toSheetId: { type: "string", description: "move: target sheet ID for cross-sheet move." },
         toBeforeId: { type: "string", description: "move: place before this block ID." },
         toAfterId: { type: "string", description: "move: place after this block ID." },
-        title: { type: "string", description: "sheet-add / sheet-update: sheet title." },
+        title: { type: "string", description: "sheet-add / sheet-update / packet-update: sheet or packet title." },
+        locale: {
+          type: "string",
+          enum: ["en", "de"],
+          description: 'packet-update: document print label locale ("en" | "de").'
+        },
+        colophon: {
+          oneOf: [{ type: "boolean" }, { type: "string" }, { type: "null" }],
+          description: 'packet-update: footer disclosure ("eu-ai-reviewed" | "eu-ai-draft" | true | false | null | custom string).'
+        },
         targetPages: {
           type: "integer",
           minimum: 0,

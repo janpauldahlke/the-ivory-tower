@@ -1415,6 +1415,9 @@ export function exportSheetDocx(
     if (block.type === 'source_text' && block.lineNumbers && !sectionLineNumbers) {
       sectionLineNumbers = block.lineNumbers
     }
+    if (block.pageBreakBefore === true) {
+      bodyParts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+    }
     const xml = renderBlockWithSlotXml(ctx, block)
     if (xml) bodyParts.push(xml)
     // Word requires a paragraph between adjacent top-level tables so they don't merge.

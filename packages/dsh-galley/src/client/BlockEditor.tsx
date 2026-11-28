@@ -765,7 +765,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
         </div>
       )}
 
-      {/* 8. Dependency edges + explicit Apply bar */}
+      {/* 8. Page-break toggle, Dependency edges + explicit Apply bar */}
       <div
         style={{
           display: 'flex',
@@ -778,13 +778,28 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
           fontSize: 11,
         }}
       >
-        <button
-          type="button"
-          onClick={() => setShowDeps((v) => !v)}
-          style={{ ...smallBtn, opacity: 0.85 }}
-        >
-          Depends on ({draft.dependsOnIds.length}) {showDeps ? '▴' : '▾'}
-        </button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', opacity: 0.9 }}
+            title="Emit #pagebreak(weak: true) before this block"
+          >
+            <input
+              type="checkbox"
+              data-testid={`galley-pagebreak-toggle-${block.id}`}
+              checked={draft.pageBreakBefore}
+              onChange={(e) => updateDraft((p) => ({ ...p, pageBreakBefore: e.target.checked }))}
+            />
+            <span>⤓ Start new page before this block</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setShowDeps((v) => !v)}
+            style={{ ...smallBtn, opacity: 0.85 }}
+          >
+            Depends on ({draft.dependsOnIds.length}) {showDeps ? '▴' : '▾'}
+          </button>
+        </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {draft.dirty && !mediaMissingAsset && (

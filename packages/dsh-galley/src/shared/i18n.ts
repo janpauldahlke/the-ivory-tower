@@ -24,6 +24,8 @@ export interface GalleyPrintStrings {
   namePrefix: string
   taskPrefix: string
   defaultColophon: string
+  euAiReviewedColophon: string
+  euAiDraftColophon: string
   calloutLabels: {
     info: string
     hint: string
@@ -74,6 +76,8 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       namePrefix: 'Name: ',
       taskPrefix: 'Task',
       defaultColophon: 'Typeset with dsh-galley',
+      euAiReviewedColophon: 'AI-assisted & expert-reviewed',
+      euAiDraftColophon: 'AI-assisted draft — pending educator review',
       calloutLabels: {
         info: 'Info',
         hint: 'Hint',
@@ -120,6 +124,8 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       namePrefix: 'Name: ',
       taskPrefix: 'Aufgabe',
       defaultColophon: 'Gesetzt mit dsh-galley',
+      euAiReviewedColophon: 'KI-gestützt erstellt & fachlich geprüft',
+      euAiDraftColophon: 'KI-Entwurf – fachliche Prüfung ausstehend',
       calloutLabels: {
         info: 'Info',
         hint: 'Tipp',
@@ -163,16 +169,48 @@ export function getGalleyStrings(locale?: GalleyLocale | string | null): GalleyL
   return GALLEY_I18N.en
 }
 
+export type ColophonPresetId = 'eu-ai-reviewed' | 'eu-ai-draft'
+
+/**
+ * Normalize raw `colophon` input (coercing `"True"`/`"False"` stringified booleans
+ * and canonicalizing `"reviewed"`/`"draft"` preset aliases).
+ */
+export function normalizeColophonInput(
+  raw: unknown,
+): { ok: true; value: boolean | string | undefined } | { ok: false } {
+  if (raw === undefined) return { ok: true, value: undefined }
+  if (raw === null || raw === false) return { ok: true, value: false }
+  if (raw === true) return { ok: true, value: true }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return { ok: true, value: false }
+    const lower = trimmed.toLowerCase()
+    if (lower === 'true') return { ok: true, value: true }
+    if (lower === 'false' || lower === 'off') return { ok: true, value: false }
+    if (lower === 'reviewed' || lower === 'eu-ai-reviewed') return { ok: true, value: 'eu-ai-reviewed' }
+    if (lower === 'draft' || lower === 'eu-ai-draft') return { ok: true, value: 'eu-ai-draft' }
+    return { ok: true, value: trimmed }
+  }
+  return { ok: false }
+}
+
 /** Resolve opt-in `colophon` (`boolean | string | undefined`) into printable text or `null` when disabled. */
 export function resolveColophonText(
   colophon: boolean | string | null | undefined,
   locale?: GalleyLocale | string | null,
 ): string | null {
   if (colophon === undefined || colophon === null || colophon === false) return null
-  if (colophon === true) return getGalleyStrings(locale).print.defaultColophon
+  const p = getGalleyStrings(locale).print
+  if (colophon === true) return p.defaultColophon
   if (typeof colophon === 'string') {
     const trimmed = colophon.trim()
-    return trimmed.length > 0 ? trimmed : null
+    if (!trimmed) return null
+    const lower = trimmed.toLowerCase()
+    if (lower === 'false' || lower === 'off') return null
+    if (lower === 'true') return p.defaultColophon
+    if (lower === 'reviewed' || lower === 'eu-ai-reviewed') return p.euAiReviewedColophon
+    if (lower === 'draft' || lower === 'eu-ai-draft') return p.euAiDraftColophon
+    return trimmed
   }
   return null
 }

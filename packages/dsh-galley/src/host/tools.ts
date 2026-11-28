@@ -35,7 +35,13 @@ import type {
   GalleyLocale,
   SourceProvenance,
 } from '../shared/types.ts'
-import { getGalleyStrings, GALLEY_I18N, DEFAULT_LOCALE, resolveColophonText } from '../shared/i18n.ts'
+import {
+  getGalleyStrings,
+  GALLEY_I18N,
+  DEFAULT_LOCALE,
+  normalizeColophonInput,
+  resolveColophonText,
+} from '../shared/i18n.ts'
 import {
   GalleyStore,
   StoreError,
@@ -58,6 +64,7 @@ import {
   GalleyServiceRegistry,
   defaultGalleyRegistry,
   BUILTIN_TEMPLATES,
+  type GalleyAssetResolverFn,
   type GalleyHousekeepingReceipt,
   type GalleyService,
   type GalleyStageMediaInput,
@@ -109,6 +116,7 @@ export {
   defaultGalleyRegistry,
   BUILTIN_TEMPLATES,
   getGalleyStrings,
+  normalizeColophonInput,
   resolveColophonText,
   GALLEY_I18N,
   DEFAULT_LOCALE,
@@ -122,6 +130,7 @@ export {
   _resetGalleyWorkspaceForTests,
 }
 export type {
+  GalleyAssetResolverFn,
   GalleyService,
   GalleyStageMediaInput,
   GalleyStagedMediaReceipt,
@@ -646,6 +655,41 @@ const VALID_BLOCK_TYPES = [
   'answer',
 ] as const
 
+const ALLOWED_INSERT_BLOCK_KEYS = new Set([
+  'id',
+  'type',
+  'body',
+  'caption',
+  'title',
+  'titel',
+  'subtitle',
+  'untertitel',
+  'fach',
+  'subject',
+  'klasse',
+  'group',
+  'meta',
+  'datum',
+  'date',
+  'name',
+  'fields',
+  'level',
+  'numbered',
+  'tone',
+  'lineNumbers',
+  'headers',
+  'rows',
+  'colWidths',
+  'pageBreakBefore',
+  'dependsOn',
+  'provenance',
+  'slot',
+  'origin',
+  'updatedAt',
+  'hash',
+  'stale',
+])
+
 const ALLOWED_BASE_PATCH_KEYS = new Set([
   'body',
   'title',
@@ -657,6 +701,7 @@ const ALLOWED_BASE_PATCH_KEYS = new Set([
   'headers',
   'rows',
   'colWidths',
+  'pageBreakBefore',
   'dependsOn',
   'provenance',
   'slot',
@@ -673,6 +718,7 @@ const ALLOWED_PATCH_KEYS_LIST = [
   'headers',
   'rows',
   'colWidths',
+  'pageBreakBefore',
   'dependsOn',
   'provenance',
   'slot',
@@ -734,7 +780,16 @@ export function buildBlock(
   packet: GalleyPacket,
   raw: Record<string, unknown>,
   origin: 'human' | 'agent',
+  opts?: { omitPacketIdInAssetError?: boolean },
 ): { block: Block; error: string | null; message?: string } {
+  const unknownBlockKeys = Object.keys(raw).filter((k) => !ALLOWED_INSERT_BLOCK_KEYS.has(k))
+  if (unknownBlockKeys.length > 0) {
+    return {
+      block: null as unknown as Block,
+      error: 'invalid_op',
+      message: `Unknown block field(s): ${unknownBlockKeys.join(', ')}. Allowed block fields: type, body, title, fields, level, numbered, tone, lineNumbers, headers, rows, colWidths, pageBreakBefore, dependsOn, provenance, slot.`,
+    }
+  }
   const rawTypeStr = String(raw.type ?? '')
   const type = rawTypeStr === 'figure' ? 'prose' : rawTypeStr
   const effectiveRawBody =
@@ -747,7 +802,18 @@ export function buildBlock(
       message: `Unknown block.type "${rawTypeStr}". Valid types: ${VALID_BLOCK_TYPES.join(', ')}.`,
     }
   }
-  const slot = (raw.slot as LayoutSlot) ?? { mode: 'full' }
+  if (
+    raw.pageBreakBefore !== undefined &&
+    raw.pageBreakBefore !== null &&
+    typeof raw.pageBreakBefore !== 'boolean'
+  ) {
+    return {
+      block: null as unknown as Block,
+      error: 'invalid_op',
+      message: 'pageBreakBefore must be boolean or null',
+    }
+  }
+  const slot = (raw.slot as LayoutSlot | null | undefined) ?? { mode: 'full' }
   const slotErr = validateSlot(slot)
   if (slotErr) return { block: null as unknown as Block, error: slotErr }
   // Spec 01 §3: header and heading blocks are always { mode: 'full' }.
@@ -760,13 +826,14 @@ export function buildBlock(
     }
   }
   // A media slot references an asset that must already exist in the packet
-  // (spec 02 §3 GALLEY_ASSET_NOT_FOUND). Assets are staged by the pane; the
-  // tools only validate the reference.
+  // (spec 02 §3 GALLEY_ASSET_NOT_FOUND).
   if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
     return {
       block: null as unknown as Block,
       error: 'asset_not_found',
-      message: `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`,
+      message: opts?.omitPacketIdInAssetError
+        ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.`
+        : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`,
     }
   }
 
@@ -790,6 +857,7 @@ export function buildBlock(
     hash: '',
     dependsOn: normDeps.deps,
     slot,
+    ...(raw.pageBreakBefore === true ? { pageBreakBefore: true } : {}),
     ...(normProv.provenance ? { provenance: normProv.provenance } : {}),
     origin,
     updatedAt: now,
@@ -857,10 +925,31 @@ export function buildBlock(
 
 // ── Proofs ──────────────────────────────────────────────────────────────────
 
+export interface SheetSummaryMeta {
+  title: string
+  orientation: 'portrait' | 'landscape'
+  targetPages: number | null
+}
+
+function buildSheetsMeta(packet: GalleyPacket): Record<SheetId, SheetSummaryMeta> {
+  const out: Record<SheetId, SheetSummaryMeta> = {}
+  for (const sid of packet.sheetOrder) {
+    const sh = packet.sheets[sid]
+    if (!sh) continue
+    out[sid] = {
+      title: sh.title,
+      orientation: sh.geometry.orientation ?? 'portrait',
+      targetPages: sh.geometry.targetPages ?? null,
+    }
+  }
+  return out
+}
+
 function toReceipt(sr: SheetRender, packet: GalleyPacket, sheet?: GalleySheet): SheetProofReceipt {
   const tp = sheet?.geometry?.targetPages
   return {
     ...(sheet?.id ? { sheetId: sheet.id } : {}),
+    ...(sheet ? { title: sheet.title, orientation: sheet.geometry.orientation ?? 'portrait' } : {}),
     pages: sr.pages,
     perPage: sr.perPage,
     lastPageLineCount: sr.lastPageLineCount,
@@ -895,6 +984,8 @@ async function computeProofs(
       const tp = sheet.geometry.targetPages
       out[sid] = {
         sheetId: sid,
+        title: sheet.title,
+        orientation: sheet.geometry.orientation ?? 'portrait',
         pages: 0,
         perPage: [],
         lastPageLineCount: 0,
@@ -917,19 +1008,52 @@ export interface GalleyToolsDeps {
   render?: (sheet: GalleySheet, packet: GalleyPacket, assetBytes?: Record<string, Buffer>) => SheetRender | Promise<SheetRender>
   registry?: GalleyServiceRegistry
   cwd?: string
+  sessionId?: string
   now?: () => string
+}
+
+async function maybeResolveSlotAsset(
+  deps: GalleyToolsDeps,
+  packetId: string,
+  rawSlot: unknown,
+): Promise<boolean> {
+  if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) return false
+  const assetObj = (rawSlot as { asset?: Record<string, unknown> }).asset
+  if (!assetObj || typeof assetObj !== 'object' || typeof assetObj.id !== 'string') return false
+  const assetId = assetObj.id.trim()
+  if (!assetId) return false
+  const current = deps.store.load(packetId)
+  if (current?.assets && assetId in current.assets) {
+    assetObj.path = current.assets[assetId].path
+    return false
+  }
+  const registry = deps.registry ?? defaultGalleyRegistry
+  const staged = await registry.tryResolveAsset(assetId, {
+    cwd: deps.cwd ?? process.cwd(),
+    packetId,
+    ...(deps.sessionId ? { sessionId: deps.sessionId } : {}),
+  })
+  if (staged && staged.ok) {
+    assetObj.id = staged.assetId
+    assetObj.path = staged.path
+    if (typeof assetObj.alt !== 'string' || !assetObj.alt.trim()) {
+      assetObj.alt = staged.assetId
+    }
+    return true
+  }
+  return false
 }
 
 // ── Tool 1: galley_open ─────────────────────────────────────────────────────
 
 export interface OpenArgs {
-  /** Switch active packet to an existing packet id (exclusive with create fields, spec 02 §4.1). */
+  /** Switch active packet to an existing packet id (exclusive with create fields except `colophon`). */
   id?: string
   template?: string
   title?: string
   locale?: GalleyLocale
-  /** Opt-in footer colophon (`true` for neutral localized default, or custom string). */
-  colophon?: boolean | string
+  /** Opt-in footer colophon (`'eu-ai-reviewed'` | `'eu-ai-draft'` | `true` | `false` | `null` | custom string). */
+  colophon?: boolean | string | null
   orientation?: 'portrait' | 'landscape'
   blocks?: Record<string, unknown>[]
   targetPages?: number
@@ -1041,9 +1165,11 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
   rev: number
   title: string
   template: string
+  locale?: GalleyLocale
   colophon?: boolean | string
   reviewMode: ReviewMode
   sheetOrder: SheetId[]
+  sheets: Record<SheetId, SheetSummaryMeta>
   blocks: Record<SheetId, BlockOutline[]>
   active: true
   proofs: Record<SheetId, SheetProofReceipt | null>
@@ -1053,7 +1179,6 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
     if (
       args.template ||
       args.title ||
-      args.colophon !== undefined ||
       args.orientation ||
       args.blocks ||
       args.targetPages !== undefined ||
@@ -1061,8 +1186,19 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
     ) {
       return fail(Err.INVALID_PARAMS, 'id is exclusive with packet creation fields')
     }
-    const existing = store.load(args.id)
+    let existing = store.load(args.id)
     if (!existing) return fail(Err.PACKET_NOT_FOUND, `packet ${args.id} not found`)
+    if (args.colophon !== undefined) {
+      const colNorm = normalizeColophonInput(args.colophon)
+      if (!colNorm.ok) {
+        return fail(Err.INVALID_PARAMS, 'colophon must be a boolean, string, or null')
+      }
+      existing = store.updatePacket(
+        existing.id,
+        { colophon: colNorm.value === undefined ? false : colNorm.value },
+        args.origin ?? 'agent',
+      )
+    }
     store.setActivePacket(existing.id)
     const blocks: Record<SheetId, BlockOutline[]> = {}
     for (const sid of existing.sheetOrder) blocks[sid] = existing.sheets[sid].blocks.map(blockOutline)
@@ -1072,9 +1208,11 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       rev: existing.rev,
       title: existing.title,
       template: existing.template,
+      ...(existing.locale ? { locale: existing.locale } : {}),
       ...(existing.colophon !== undefined ? { colophon: existing.colophon } : {}),
       reviewMode: existing.reviewMode ?? 'auto',
       sheetOrder: existing.sheetOrder,
+      sheets: buildSheetsMeta(existing),
       blocks,
       active: true,
       proofs: await computeProofs(deps, existing),
@@ -1088,25 +1226,33 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
   if (!isLegacyFastPath && !customBlueprint) {
     return fail(Err.INVALID_PARAMS, `unknown template '${template}'`)
   }
-  if (args.colophon !== undefined && typeof args.colophon !== 'boolean' && typeof args.colophon !== 'string') {
-    return fail(Err.INVALID_PARAMS, 'colophon must be a boolean or string')
+  const colophonCheck = normalizeColophonInput(args.colophon)
+  if (!colophonCheck.ok) {
+    return fail(Err.INVALID_PARAMS, 'colophon must be a boolean, string, or null')
   }
 
+  let createdOnDisk = false
+  let createdId = ''
   try {
     const id = 'p-' + base32(randomBytes(8), 8)
+    createdId = id
     const packetLocale: GalleyLocale | undefined =
       (args as { locale?: GalleyLocale }).locale ?? customBlueprint?.locale
     const isDeWorksheet = customBlueprint?.id === 'worksheet' && customBlueprint?.source === 'builtin' && packetLocale === 'de'
     const packetTitle =
       args.title ??
       (isDeWorksheet ? 'Arbeitsblatt' : customBlueprint ? customBlueprint.title : 'Document')
-    const rawColophon = args.colophon !== undefined ? args.colophon : customBlueprint?.colophon
-    const normalizedColophon: boolean | string | undefined =
-      rawColophon === true
-        ? true
-        : typeof rawColophon === 'string' && rawColophon.trim().length > 0
-          ? rawColophon.trim()
-          : undefined
+    let normalizedColophon: boolean | string | undefined
+    if (args.colophon !== undefined) {
+      normalizedColophon =
+        colophonCheck.value === false || colophonCheck.value === undefined ? undefined : colophonCheck.value
+    } else if (customBlueprint?.colophon !== undefined) {
+      const bpNorm = normalizeColophonInput(customBlueprint.colophon)
+      normalizedColophon = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : undefined
+    } else if (args.origin === 'agent') {
+      // EU AI Act transparency default on agent-initiated packets unless `colophon: false` is passed.
+      normalizedColophon = 'eu-ai-reviewed'
+    }
 
     const packet: GalleyPacket = {
       id,
@@ -1213,23 +1359,72 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       packet.sheets[sheetId] = sheet
     }
 
-    const firstSheet = packet.sheets[packet.sheetOrder[0]]
-    for (const raw of args.blocks ?? []) {
-      const normalizedRaw = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
-      const rawSlot = normalizedRaw.slot as { asset?: { id?: string; path?: string } } | undefined
-      if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
-        rawSlot.asset.path = packet.assets[rawSlot.asset.id].path
+    // Check whether any initial block references an external asset prefix (`plt-*`, `src-*`) registered on `ctx.galley`
+    const hasResolvableExternalAsset = (args.blocks ?? []).some((raw) => {
+      const slot = raw?.slot as { asset?: { id?: string } } | undefined
+      const aid = slot?.asset?.id
+      return typeof aid === 'string' && !(aid in packet.assets) && registry.hasAssetResolverFor(aid)
+    })
+
+    if (hasResolvableExternalAsset) {
+      packet.assets = {}
+      store.create(packet)
+      createdOnDisk = true
+      for (const item of preparedAssets) {
+        store.addAsset(id, item.meta, item.bytes, { bumpRev: false })
       }
-      const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin)
-      if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? '?'}: ${error}`)
-      firstSheet.blocks.push(block)
-      packet.nextBlockSeq += 1
-    }
-    // Reset packet.assets before create() so addAsset() enforces MAX_ASSETS_PER_PACKET cleanly.
-    packet.assets = {}
-    store.create(packet)
-    for (const item of preparedAssets) {
-      store.addAsset(id, item.meta, item.bytes, { bumpRev: false })
+      const normalizedBlocks: Record<string, unknown>[] = []
+      for (const raw of args.blocks ?? []) {
+        const cloned = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
+        await maybeResolveSlotAsset(deps, id, cloned.slot)
+        normalizedBlocks.push(cloned)
+      }
+      const withAssets = store.load(id)!
+      const targetSheet = withAssets.sheets[withAssets.sheetOrder[0]]
+      for (const normalizedRaw of normalizedBlocks) {
+        const rawSlot = normalizedRaw.slot as { asset?: { id?: string; path?: string } } | undefined
+        if (rawSlot?.asset?.id && withAssets.assets[rawSlot.asset.id]) {
+          rawSlot.asset.path = withAssets.assets[rawSlot.asset.id].path
+        }
+        const { block, error, message } = buildBlock(withAssets, normalizedRaw, seedOrigin, {
+          omitPacketIdInAssetError: true,
+        })
+        if (error) {
+          store.delete(id)
+          createdOnDisk = false
+          return fail(toStoreCode(error), message ?? `block ${normalizedRaw.id ?? '?'}: ${error}`)
+        }
+        targetSheet.blocks.push(block)
+        withAssets.nextBlockSeq += 1
+      }
+      // Persist initial blocks at rev 1 without extra rev bumps
+      withAssets.rev = 1
+      const now = new Date().toISOString()
+      withAssets.updatedAt = now
+      store.atomicWrite(join(store.root, id, 'packet.json'), JSON.stringify(withAssets, null, 2))
+      store.atomicWrite(join(store.root, id, 'undo.json'), JSON.stringify([JSON.parse(JSON.stringify(withAssets))]))
+    } else {
+      const firstSheet = packet.sheets[packet.sheetOrder[0]]
+      for (const raw of args.blocks ?? []) {
+        const normalizedRaw = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
+        const rawSlot = normalizedRaw.slot as { asset?: { id?: string; path?: string } } | undefined
+        if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
+          rawSlot.asset.path = packet.assets[rawSlot.asset.id].path
+        }
+        const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin, {
+          omitPacketIdInAssetError: true,
+        })
+        if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? '?'}: ${error}`)
+        firstSheet.blocks.push(block)
+        packet.nextBlockSeq += 1
+      }
+      // Reset packet.assets before create() so addAsset() enforces MAX_ASSETS_PER_PACKET cleanly.
+      packet.assets = {}
+      store.create(packet)
+      createdOnDisk = true
+      for (const item of preparedAssets) {
+        store.addAsset(id, item.meta, item.bytes, { bumpRev: false })
+      }
     }
     const loaded = store.load(id)!
     store.setActivePacket(id)
@@ -1241,14 +1436,23 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       rev: loaded.rev,
       title: loaded.title,
       template: loaded.template,
+      ...(loaded.locale ? { locale: loaded.locale } : {}),
       ...(loaded.colophon !== undefined ? { colophon: loaded.colophon } : {}),
       reviewMode: loaded.reviewMode ?? 'auto',
       sheetOrder: loaded.sheetOrder,
+      sheets: buildSheetsMeta(loaded),
       blocks,
       active: true,
       proofs: await computeProofs(deps, loaded),
     }
   } catch (e) {
+    if (createdOnDisk && createdId) {
+      try {
+        store.delete(createdId)
+      } catch {
+        /* ignore rollback cleanup error */
+      }
+    }
     return mapError(e)
   }
 }
@@ -1262,9 +1466,11 @@ export async function galleyStatus(deps: GalleyToolsDeps, args: StatusArgs): Pro
   rev: number
   title: string
   template: string
+  locale?: GalleyLocale
   colophon?: boolean | string
   reviewMode: ReviewMode
   sheetOrder: SheetId[]
+  sheets: Record<SheetId, SheetSummaryMeta>
   blocks: Record<SheetId, BlockOutline[]>
   proposals: GalleyProposal[]
   annotations: GalleyAnnotation[]
@@ -1290,9 +1496,11 @@ export async function galleyStatus(deps: GalleyToolsDeps, args: StatusArgs): Pro
     rev: packet.rev,
     title: packet.title,
     template: packet.template,
+    ...(packet.locale ? { locale: packet.locale } : {}),
     ...(packet.colophon !== undefined ? { colophon: packet.colophon } : {}),
     reviewMode: packet.reviewMode ?? 'auto',
     sheetOrder: packet.sheetOrder,
+    sheets: buildSheetsMeta(packet),
     blocks,
     proposals: deps.store.listProposals(pid).filter((p) => p.status === 'pending'),
     annotations: deps.store.listAnnotations(pid).filter((a) => !a.resolved),
@@ -1390,10 +1598,19 @@ export interface EditBlockArgs {
    * - `sheet-update`/`sheet-remove`: target sheet (defaults to `s1` on single-sheet `sheet-update`).
    */
   sheetId?: SheetId
-  op: 'insert' | 'patch' | 'move' | 'remove' | 'batch' | 'sheet-add' | 'sheet-update' | 'sheet-remove'
+  op:
+    | 'insert'
+    | 'patch'
+    | 'move'
+    | 'remove'
+    | 'batch'
+    | 'sheet-add'
+    | 'sheet-update'
+    | 'sheet-remove'
+    | 'packet-update'
   origin: 'human' | 'agent'
-  // batch:
-  ops?: BatchBlockOp[]
+  // batch (accepts array or JSON-serialized array string fallback):
+  ops?: BatchBlockOp[] | string
   // insert:
   beforeId?: BlockId
   afterId?: BlockId
@@ -1408,11 +1625,13 @@ export interface EditBlockArgs {
   toSheetId?: SheetId
   toBeforeId?: BlockId
   toAfterId?: BlockId
-  // sheet-add / sheet-update:
+  // sheet-add / sheet-update / packet-update:
   title?: string
   targetPages?: number | null
   orientation?: 'portrait' | 'landscape'
   paper?: 'a4' | 'letter'
+  locale?: GalleyLocale
+  colophon?: boolean | string | null
 }
 
 export interface ProposalSummary {
@@ -1663,6 +1882,21 @@ function planAndSimulateBlockOp(
         if (pRes.error) return { kind: 'fail', failure: fail(toStoreCode(pRes.error), 'invalid provenance') }
         proposedPatch.provenance = pRes.provenance
       }
+      if ('slot' in proposedPatch) {
+        if (proposedPatch.slot === null) {
+          proposedPatch.slot = { mode: 'full' }
+        } else {
+          const sErr = validateSlot(proposedPatch.slot as LayoutSlot)
+          if (sErr) return { kind: 'fail', failure: fail(toStoreCode(sErr), 'invalid slot') }
+        }
+      }
+      if ('pageBreakBefore' in proposedPatch) {
+        const pbb = proposedPatch.pageBreakBefore
+        if (pbb !== null && pbb !== undefined && typeof pbb !== 'boolean') {
+          return { kind: 'fail', failure: fail(Err.INVALID_PARAMS, 'pageBreakBefore must be boolean or null') }
+        }
+        proposedPatch.pageBreakBefore = pbb === true ? true : null
+      }
       const beforePatch: Record<string, unknown> = {}
       const rawBlock = target.block as unknown as Record<string, unknown>
       for (const k of Object.keys(proposedPatch)) {
@@ -1819,19 +2053,32 @@ function planAndSimulateBlockOp(
           b.body = inlines
           contentTouched = true
         } else if (k === 'slot') {
-          const slotVal = v as LayoutSlot
-          const e = validateSlot(slotVal)
-          if (e) throw new StoreError(e, 'slot')
-          if ((found.block.type === 'header' || found.block.type === 'heading') && slotVal.mode !== 'full') {
-            throw new StoreError(
-              'invalid_block',
-              'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
-            )
+          if (v === null) {
+            b.slot = { mode: 'full' }
+            contentTouched = true
+          } else {
+            const slotVal = v as LayoutSlot
+            const e = validateSlot(slotVal)
+            if (e) throw new StoreError(e, 'slot')
+            if ((found.block.type === 'header' || found.block.type === 'heading') && slotVal.mode !== 'full') {
+              throw new StoreError(
+                'invalid_block',
+                'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
+              )
+            }
+            if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
+              throw new StoreError('asset_not_found', `asset ${slotVal.asset.id} not found`)
+            }
+            b.slot = slotVal
+            contentTouched = true
           }
-          if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
-            throw new StoreError('asset_not_found', `asset ${slotVal.asset.id} not found`)
+        } else if (k === 'pageBreakBefore') {
+          if (v !== null && v !== undefined && typeof v !== 'boolean') {
+            throw new StoreError('invalid_op', 'pageBreakBefore must be boolean or null')
           }
-          b.slot = slotVal
+          if (v === true) b.pageBreakBefore = true
+          else delete b.pageBreakBefore
+          contentTouched = true
         } else if (k === 'dependsOn') {
           const norm = normalizeDependsOn(p, v, ctx.now)
           if (norm.error) throw new StoreError(norm.error, 'dependsOn must be a valid array')
@@ -1985,6 +2232,9 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
   sheetId: SheetId
   sheetOrder?: SheetId[]
   rev: number
+  title?: string
+  locale?: GalleyLocale
+  colophon?: boolean | string
   /** The block that was written (compact outline), or null (proposal / sheet op path). */
   block: BlockOutline | null
   blocks?: BlockOutline[]
@@ -2001,8 +2251,71 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
   const { store } = deps
   const pid = resolvePacketId(deps, args.packetId)
   if (typeof pid !== 'string') return pid
-  const packet = store.load(pid)!
+  let packet = store.load(pid)!
   const inReviewMode = (packet.reviewMode ?? 'auto') === 'review'
+
+  // Packet-level metadata update (`op: 'packet-update'`, CR-004 §1.5)
+  if (args.op === 'packet-update') {
+    if (inReviewMode && args.origin === 'agent') {
+      return fail(Err.INVALID_PARAMS, 'packet is locked in review mode; unlock auto mode before packet metadata edits')
+    }
+    if (args.title === undefined && args.locale === undefined && args.colophon === undefined) {
+      return fail(Err.INVALID_PARAMS, 'packet-update requires at least one of colophon, title, or locale')
+    }
+    const colCheck = normalizeColophonInput(args.colophon)
+    if (!colCheck.ok) {
+      return fail(Err.INVALID_PARAMS, 'colophon must be boolean, string, or null')
+    }
+    try {
+      const updated = store.updatePacket(
+        pid,
+        {
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.locale !== undefined ? { locale: args.locale } : {}),
+          ...(args.colophon !== undefined
+            ? { colophon: colCheck.value === undefined ? false : colCheck.value }
+            : {}),
+        },
+        args.origin,
+      )
+      const targetSid = args.sheetId && updated.sheets[args.sheetId] ? args.sheetId : updated.sheetOrder[0]
+      const sh = updated.sheets[targetSid]
+      let pktCompileError: string | undefined
+      const proof =
+        deps.render && sh
+          ? await (async () => {
+              try {
+                return toReceipt(
+                  await deps.render!(sh, updated, assetBytesForPacket(deps, updated)),
+                  updated,
+                  sh,
+                )
+              } catch (err) {
+                pktCompileError = summarizeCompileError(err)
+                return null
+              }
+            })()
+          : null
+      return {
+        ok: true,
+        applied: true,
+        packetId: pid,
+        sheetId: targetSid,
+        sheetOrder: updated.sheetOrder,
+        rev: updated.rev,
+        title: updated.title,
+        locale: updated.locale ?? 'en',
+        colophon: updated.colophon ?? false,
+        block: null,
+        proposal: null,
+        proof,
+        ...(pktCompileError ? { compileError: pktCompileError } : {}),
+        staleDependents: staleBlockIds(updated),
+      }
+    } catch (e) {
+      return mapError(e)
+    }
+  }
 
   // Sheet-level ops (`sheet-add` | `sheet-update` | `sheet-remove`) through the single writer
   if (args.op === 'sheet-add' || args.op === 'sheet-update' || args.op === 'sheet-remove') {
@@ -2101,13 +2414,32 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
 
   // Finding 5: `op: 'batch'` — 1..25 block operations in a single atomic commit + single proof pass.
   if (args.op === 'batch') {
-    if (!Array.isArray(args.ops) || args.ops.length === 0 || args.ops.length > MAX_BATCH_OPS) {
+    let rawOps: unknown = args.ops
+    if (typeof rawOps === 'string') {
+      try {
+        rawOps = JSON.parse(rawOps)
+      } catch {
+        return fail(Err.INVALID_PARAMS, `batch ops string is not valid JSON; pass an array of 1..${MAX_BATCH_OPS} block operations`)
+      }
+    }
+    if (!Array.isArray(rawOps) || rawOps.length === 0 || rawOps.length > MAX_BATCH_OPS) {
       return fail(Err.INVALID_PARAMS, `batch requires ops array of 1..${MAX_BATCH_OPS} block operations`)
     }
+    const batchOps: BatchBlockOp[] = JSON.parse(JSON.stringify(rawOps)) as BatchBlockOp[]
     if (args.sheetId !== undefined && !packet.sheets[args.sheetId]) {
       return fail(Err.SHEET_NOT_FOUND, `sheet ${args.sheetId} not found`)
     }
     try {
+      let stagedAnyAsset = false
+      for (const item of batchOps) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          if (await maybeResolveSlotAsset(deps, pid, item.block?.slot)) stagedAnyAsset = true
+          if (await maybeResolveSlotAsset(deps, pid, item.patch?.slot)) stagedAnyAsset = true
+        }
+      }
+      if (stagedAnyAsset) {
+        packet = store.load(pid)!
+      }
       const working = JSON.parse(JSON.stringify(packet)) as GalleyPacket
       const now = deps.now ? deps.now() : new Date().toISOString()
       let propSeq = store.listProposals(pid).length + 1
@@ -2116,8 +2448,8 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
       const touchedSheetSet = new Set<SheetId>()
       let lastSheetId: SheetId = args.sheetId ?? packet.sheetOrder[0]
 
-      for (let i = 0; i < args.ops.length; i++) {
-        const rawSub = args.ops[i]
+      for (let i = 0; i < batchOps.length; i++) {
+        const rawSub = batchOps[i]
         if (!rawSub || typeof rawSub !== 'object' || Array.isArray(rawSub)) {
           return fail(Err.INVALID_PARAMS, `batch ops[${i}] must be an object`)
         }
@@ -2242,6 +2574,14 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
   }
 
   try {
+    const clonedBlock = args.block ? (JSON.parse(JSON.stringify(args.block)) as Record<string, unknown>) : undefined
+    const clonedPatch = args.patch ? (JSON.parse(JSON.stringify(args.patch)) as Record<string, unknown>) : undefined
+    let stagedSingleAsset = false
+    if (clonedBlock && (await maybeResolveSlotAsset(deps, pid, clonedBlock.slot))) stagedSingleAsset = true
+    if (clonedPatch && (await maybeResolveSlotAsset(deps, pid, clonedPatch.slot))) stagedSingleAsset = true
+    if (stagedSingleAsset) {
+      packet = store.load(pid)!
+    }
     const working = JSON.parse(JSON.stringify(packet)) as GalleyPacket
     const now = deps.now ? deps.now() : new Date().toISOString()
     const propSeq = store.listProposals(pid).length + 1
@@ -2253,10 +2593,10 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
         beforeId: args.beforeId,
         afterId: args.afterId,
         afterBlockId: args.afterBlockId,
-        block: args.block,
+        block: clonedBlock,
         blockId: args.blockId,
         baseHash: args.baseHash,
-        patch: args.patch,
+        patch: clonedPatch,
         toSheetId: args.toSheetId,
         toBeforeId: args.toBeforeId,
         toAfterId: args.toAfterId,

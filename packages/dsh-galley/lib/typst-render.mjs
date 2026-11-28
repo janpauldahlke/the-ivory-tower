@@ -8,6 +8,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Task",
       defaultColophon: "Typeset with dsh-galley",
+      euAiReviewedColophon: "AI-assisted & expert-reviewed",
+      euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
       calloutLabels: {
         info: "Info",
         hint: "Hint",
@@ -51,6 +53,8 @@ var GALLEY_I18N = {
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
       defaultColophon: "Gesetzt mit dsh-galley",
+      euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
+      euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
       calloutLabels: {
         info: "Info",
         hint: "Tipp",
@@ -91,10 +95,17 @@ function getGalleyStrings(locale) {
 }
 function resolveColophonText(colophon, locale) {
   if (colophon === void 0 || colophon === null || colophon === false) return null;
-  if (colophon === true) return getGalleyStrings(locale).print.defaultColophon;
+  const p = getGalleyStrings(locale).print;
+  if (colophon === true) return p.defaultColophon;
   if (typeof colophon === "string") {
     const trimmed = colophon.trim();
-    return trimmed.length > 0 ? trimmed : null;
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    if (lower === "false" || lower === "off") return null;
+    if (lower === "true") return p.defaultColophon;
+    if (lower === "reviewed" || lower === "eu-ai-reviewed") return p.euAiReviewedColophon;
+    if (lower === "draft" || lower === "eu-ai-draft") return p.euAiDraftColophon;
+    return trimmed;
   }
   return null;
 }
@@ -208,6 +219,13 @@ var LATEX_MATH_MACROS = {
   int: "integral",
   leftrightarrow: "<->",
   Leftrightarrow: "<==>",
+  longleftrightarrow: "arrow.l.r.long",
+  longrightarrow: "arrow.r.long",
+  longleftarrow: "arrow.l.long",
+  Longrightarrow: "arrow.r.double.long",
+  Longleftarrow: "arrow.l.double.long",
+  rightleftharpoons: "harpoons.rtlb",
+  leftrightharpoons: "harpoons.ltrb",
   Rightarrow: "=>",
   Leftarrow: "arrow.l.double",
   rightarrow: "->",
@@ -382,6 +400,28 @@ function normalizeMathForTypst(raw) {
         continue;
       }
     }
+    const om = /\\(stackrel|overset|underset)\s*\{/.exec(s);
+    if (om) {
+      const cmd = om[1];
+      const openA = om.index + om[0].length - 1;
+      const argA = extractBalancedBraces(s, openA);
+      if (argA) {
+        let posB = argA.endIdx;
+        while (posB < s.length && /\s/.test(s[posB])) posB++;
+        const argB = extractBalancedBraces(s, posB);
+        if (argB) {
+          const prev = om.index > 0 ? s[om.index - 1] : "";
+          const next = s[argB.endIdx] ?? "";
+          const lead = prev && !/\s/.test(prev) ? " " : "";
+          const trail = next && !/\s/.test(next) ? " " : "";
+          const normA = normalizeMathForTypst(argA.content);
+          const normB = normalizeMathForTypst(argB.content);
+          const op = cmd === "underset" ? "_" : "^";
+          s = `${s.slice(0, om.index)}${lead}limits(${normB})${op}(${normA})${trail}${s.slice(argB.endIdx)}`;
+          continue;
+        }
+      }
+    }
     break;
   }
   for (let guard = 0; guard < 32; guard++) {
@@ -474,6 +514,14 @@ function mediaImage(assets, assetId, widthCm) {
   const w = widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0 ? `${widthCm}cm` : "100%";
   return `#image(${JSON.stringify(meta.path)}, width: ${w})`;
 }
+function sideSlotMediaImage(assets, assetId, widthCm) {
+  const meta = assets?.[assetId];
+  if (!meta?.path) return "";
+  const p = JSON.stringify(meta.path);
+  const hasExplicitW = widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0;
+  const wExpr = hasExplicitW ? `calc.min(${widthCm}cm, sz.width)` : "sz.width";
+  return `#block(breakable: false)[#layout(sz => { let img = image(${p}, width: ${wExpr}); if measure(img).height > 9.5cm { image(${p}, width: ${wExpr}, height: 9.5cm, fit: "contain") } else { img } })]`;
+}
 function cardCellsFromBlock(block, renderedFallback) {
   const body = block.body;
   if (!body || body.length === 0) return [renderedFallback];
@@ -509,11 +557,11 @@ function wrapSlot(block, body, assets) {
   const slot = block.slot;
   switch (slot?.mode) {
     case "media-right": {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
       return `#grid(columns: (65%, 35%), column-gutter: 12pt)[${body}][${img}]`;
     }
     case "media-left": {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
       return `#grid(columns: (35%, 65%), column-gutter: 12pt)[${img}][${body}]`;
     }
     case "media-below": {
@@ -539,7 +587,13 @@ function wrapSlot(block, body, assets) {
 }
 function blockTypst(block, index, assets, taskNum, locale) {
   const pStr = getGalleyStrings(locale).print;
-  const lines = [markerComment(block.id), anchorRect(index)];
+  const prefixLines = [
+    markerComment(block.id),
+    ...block.pageBreakBefore ? ["#pagebreak(weak: true)"] : [],
+    anchorRect(index)
+  ];
+  const prefixLen = prefixLines.length;
+  const lines = [...prefixLines];
   switch (block.type) {
     case "header": {
       const f = block.fields ?? {};
@@ -701,8 +755,8 @@ function blockTypst(block, index, assets, taskNum, locale) {
       lines.push(inlineToContent(block.body));
       break;
   }
-  const body = lines.slice(2).join("\n");
-  lines.length = 2;
+  const body = lines.slice(prefixLen).join("\n");
+  lines.length = prefixLen;
   lines.push(wrapSlot(block, body, assets));
   return lines.join("\n");
 }

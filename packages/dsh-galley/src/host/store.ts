@@ -46,7 +46,9 @@ import type {
   GalleyTemplateBlueprint,
   PageGeometry,
   ReviewMode,
+  GalleyLocale,
 } from '../shared/types.ts'
+import { normalizeColophonInput } from '../shared/i18n.ts'
 import { parseInlines } from '../shared/inlineMarkup.ts'
 
 export const UNDO_DEPTH = 50
@@ -131,6 +133,7 @@ export function blockContentProjection(block: Block): Record<string, unknown> {
   if (b.tone !== undefined) out.tone = b.tone
   if (b.title !== undefined) out.title = b.title
   if (b.lineNumbers !== undefined) out.lineNumbers = b.lineNumbers
+  if (b.pageBreakBefore === true) out.pageBreakBefore = true
   if (b.provenance !== undefined) out.provenance = b.provenance
   return out
 }
@@ -361,20 +364,16 @@ export class GalleyStore {
     colophon: boolean | string | null | undefined,
     actor: 'human' | 'agent' = 'human',
   ): GalleyPacket {
-    if (
-      colophon !== null &&
-      colophon !== undefined &&
-      typeof colophon !== 'boolean' &&
-      typeof colophon !== 'string'
-    ) {
+    const norm = normalizeColophonInput(colophon)
+    if (!norm.ok) {
       throw new StoreError('invalid_op', 'colophon must be boolean, string, or null')
     }
     const packet = this.load(id)
     if (!packet) throw new StoreError('not_found', `packet ${id} not found`)
-    if (colophon === true) {
+    if (norm.value === true) {
       packet.colophon = true
-    } else if (typeof colophon === 'string' && colophon.trim().length > 0) {
-      packet.colophon = colophon.trim()
+    } else if (typeof norm.value === 'string' && norm.value.length > 0) {
+      packet.colophon = norm.value
     } else {
       delete packet.colophon
     }
@@ -390,6 +389,63 @@ export class GalleyStore {
     })
     this.atomicWrite(this.journalPath(id), JSON.stringify(journal.slice(-JOURNAL_KEEP)))
     return packet
+  }
+
+  updatePacket(
+    id: string,
+    patch: {
+      title?: string
+      locale?: GalleyLocale
+      colophon?: boolean | string | null
+    },
+    actor: 'human' | 'agent' = 'human',
+  ): GalleyPacket {
+    const diffs: string[] = []
+    let colNorm: boolean | string | undefined
+    if ('colophon' in patch) {
+      const n = normalizeColophonInput(patch.colophon)
+      if (!n.ok) throw new StoreError('invalid_op', 'colophon must be boolean, string, or null')
+      colNorm = n.value
+    }
+    if (patch.locale !== undefined && patch.locale !== 'en' && patch.locale !== 'de') {
+      throw new StoreError('invalid_op', `invalid locale '${String(patch.locale)}' (expected 'en' or 'de')`)
+    }
+    if (patch.title !== undefined && !patch.title.trim()) {
+      throw new StoreError('invalid_op', 'packet title must be non-empty')
+    }
+    return this.commit(
+      id,
+      null,
+      (p) => {
+        if (patch.title !== undefined) {
+          const nextTitle = patch.title.trim()
+          if (nextTitle !== p.title) diffs.push(`title "${p.title}"→"${nextTitle}"`)
+          p.title = nextTitle
+        }
+        if (patch.locale !== undefined) {
+          const prevLoc = p.locale ?? 'en'
+          p.locale = patch.locale
+          if (prevLoc !== patch.locale) diffs.push(`locale ${prevLoc}→${patch.locale}`)
+        }
+        if ('colophon' in patch) {
+          if (colNorm === true) {
+            p.colophon = true
+            diffs.push('colophon=true')
+          } else if (typeof colNorm === 'string' && colNorm.length > 0) {
+            p.colophon = colNorm
+            diffs.push(`colophon=${JSON.stringify(colNorm)}`)
+          } else {
+            delete p.colophon
+            diffs.push('colophon=off')
+          }
+        }
+        return null
+      },
+      {
+        actor,
+        note: () => `packet.update ${diffs.length > 0 ? diffs.join(', ') : 'noop'} (${actor})`,
+      },
+    ).packet
   }
 
   duplicatePacket(id: string, newTitle?: string): GalleyPacket {
@@ -972,6 +1028,11 @@ export class GalleyStore {
       for (const [k, v] of Object.entries(proposal.proposedPatch)) {
         if (k === 'body') {
           b.body = typeof v === 'string' ? parseInlines(v) : Array.isArray(v) ? v : parseInlines(String(v))
+        } else if (k === 'slot') {
+          b.slot = v === null ? { mode: 'full' } : v
+        } else if (k === 'pageBreakBefore') {
+          if (v === true) b.pageBreakBefore = true
+          else delete b.pageBreakBefore
         } else if (k === 'provenance') {
           const provRes = validateProvenance(v)
           if (provRes.error) throw new StoreError(provRes.error, 'invalid provenance')

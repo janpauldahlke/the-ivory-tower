@@ -197,6 +197,13 @@ const LATEX_MATH_MACROS: Readonly<Record<string, string>> = {
   int: 'integral',
   leftrightarrow: '<->',
   Leftrightarrow: '<==>',
+  longleftrightarrow: 'arrow.l.r.long',
+  longrightarrow: 'arrow.r.long',
+  longleftarrow: 'arrow.l.long',
+  Longrightarrow: 'arrow.r.double.long',
+  Longleftarrow: 'arrow.l.double.long',
+  rightleftharpoons: 'harpoons.rtlb',
+  leftrightharpoons: 'harpoons.ltrb',
   Rightarrow: '=>',
   Leftarrow: 'arrow.l.double',
   rightarrow: '->',
@@ -396,6 +403,28 @@ export function normalizeMathForTypst(raw: string): string {
         continue
       }
     }
+    const om = /\\(stackrel|overset|underset)\s*\{/.exec(s)
+    if (om) {
+      const cmd = om[1]
+      const openA = om.index + om[0].length - 1
+      const argA = extractBalancedBraces(s, openA)
+      if (argA) {
+        let posB = argA.endIdx
+        while (posB < s.length && /\s/.test(s[posB])) posB++
+        const argB = extractBalancedBraces(s, posB)
+        if (argB) {
+          const prev = om.index > 0 ? s[om.index - 1] : ''
+          const next = s[argB.endIdx] ?? ''
+          const lead = prev && !/\s/.test(prev) ? ' ' : ''
+          const trail = next && !/\s/.test(next) ? ' ' : ''
+          const normA = normalizeMathForTypst(argA.content)
+          const normB = normalizeMathForTypst(argB.content)
+          const op = cmd === 'underset' ? '_' : '^'
+          s = `${s.slice(0, om.index)}${lead}limits(${normB})${op}(${normA})${trail}${s.slice(argB.endIdx)}`
+          continue
+        }
+      }
+    }
     break
   }
 
@@ -527,6 +556,23 @@ function mediaImage(
   return `#image(${JSON.stringify(meta.path)}, width: ${w})`
 }
 
+/**
+ * Side-slot (`media-right` / `media-left`) image emitter with vertical height clamp (`9.5cm`)
+ * and `breakable: false` so tall/wide slot images never bleed past the bottom page margin (CR-004 §1.6.4).
+ */
+function sideSlotMediaImage(
+  assets: Record<string, unknown> | undefined,
+  assetId: string,
+  widthCm?: number,
+): string {
+  const meta = assets?.[assetId] as { path?: string } | undefined
+  if (!meta?.path) return ''
+  const p = JSON.stringify(meta.path)
+  const hasExplicitW = widthCm !== undefined && Number.isFinite(widthCm) && widthCm > 0
+  const wExpr = hasExplicitW ? `calc.min(${widthCm}cm, sz.width)` : 'sz.width'
+  return `#block(breakable: false)[#layout(sz => { let img = image(${p}, width: ${wExpr}); if measure(img).height > 9.5cm { image(${p}, width: ${wExpr}, height: 9.5cm, fit: "contain") } else { img } })]`
+}
+
 /** Split a block's inline body into discrete card cell contents for `card-grid` (spec 01 §3 / spec 03 §5.2). */
 function cardCellsFromBlock(block: Block, renderedFallback: string): string[] {
   const body = (block as { body?: Inline[] }).body
@@ -567,11 +613,11 @@ function wrapSlot(block: Block, body: string, assets?: Record<string, unknown>):
   const slot = block.slot
   switch (slot?.mode) {
     case 'media-right': {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
       return `#grid(columns: (65%, 35%), column-gutter: 12pt)[${body}][${img}]`
     }
     case 'media-left': {
-      const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
       return `#grid(columns: (35%, 65%), column-gutter: 12pt)[${img}][${body}]`
     }
     case 'media-below': {
@@ -611,7 +657,13 @@ export function blockTypst(
   locale?: GalleyLocale,
 ): string {
   const pStr = getGalleyStrings(locale).print
-  const lines: string[] = [markerComment(block.id), anchorRect(index)]
+  const prefixLines: string[] = [
+    markerComment(block.id),
+    ...(block.pageBreakBefore ? ['#pagebreak(weak: true)'] : []),
+    anchorRect(index),
+  ]
+  const prefixLen = prefixLines.length
+  const lines: string[] = [...prefixLines]
   switch (block.type) {
     case 'header': {
       const f = block.fields ?? ({} as Record<string, string | undefined>)
@@ -799,10 +851,10 @@ export function blockTypst(
       lines.push(inlineToContent(block.body))
       break
   }
-  // Keep marker (lines[0]) + zero-flow anchor (lines[1]) OUTSIDE the layout slot
+  // Keep marker + optional weak pagebreak + zero-flow anchor OUTSIDE the layout slot
   // so multi-column / card-grid wrappers never displace or duplicate the anchor.
-  const body = lines.slice(2).join('\n')
-  lines.length = 2
+  const body = lines.slice(prefixLen).join('\n')
+  lines.length = prefixLen
   lines.push(wrapSlot(block, body, assets))
   return lines.join('\n')
 }

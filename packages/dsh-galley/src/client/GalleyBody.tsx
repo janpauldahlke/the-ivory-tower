@@ -103,6 +103,7 @@ export function GalleyBody(props: {
   const [selectedBlockId, setSelectedBlockId] = useState<BlockId | null>(null)
   const [focusRequest, setFocusRequest] = useState<{ blockId: BlockId; nonce: number } | null>(null)
   const [colophonDraft, setColophonDraft] = useState('')
+  const [editingCustomColophon, setEditingCustomColophon] = useState(false)
   const [showMappenDrawer, setShowMappenDrawer] = useState(false)
   const [renamingPacket, setRenamingPacket] = useState(false)
   const [packetTitleDraft, setPacketTitleDraft] = useState('')
@@ -304,6 +305,8 @@ export function GalleyBody(props: {
           : templateId === 'rfc'
             ? 'Engineering RFC'
             : 'Document'
+    const defaultColophon =
+      typeof bp !== 'string' && bp.colophon !== undefined ? bp.colophon : 'eu-ai-reviewed'
     localRevRef.current = null
     const res = await postJson(
       EDIT_ROUTE,
@@ -311,6 +314,7 @@ export function GalleyBody(props: {
         op: 'open',
         template: templateId,
         title: customTitle?.trim() || defaultTitle,
+        colophon: defaultColophon,
       },
       true,
     )
@@ -354,6 +358,21 @@ export function GalleyBody(props: {
     }
     return n
   }, [activeData])
+
+  const openSheetAnnotations = useMemo(() => {
+    return (activeSheet?.annotations ?? []).filter((a) => !a.resolved)
+  }, [activeSheet])
+
+  const activeFooterMode = useMemo(() => {
+    if (editingCustomColophon) return 'custom'
+    const c = activeData?.colophon
+    if (!c) return 'off'
+    if (c === true) return 'default'
+    const low = c.trim().toLowerCase()
+    if (low === 'eu-ai-reviewed' || low === 'reviewed') return 'eu-ai-reviewed'
+    if (low === 'eu-ai-draft' || low === 'draft') return 'eu-ai-draft'
+    return 'custom'
+  }, [activeData?.colophon, editingCustomColophon])
 
   const paneMode = computePaneMode(paneWidth, layoutOverride)
 
@@ -582,6 +601,64 @@ export function GalleyBody(props: {
           </button>
 
           {activeData && (
+            <label
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}
+              title="EU AI Act / document footer disclosure across all pages"
+            >
+              <span style={{ opacity: 0.72 }}>Footer:</span>
+              <select
+                aria-label="Footer disclosure"
+                data-testid="galley-footer-preset-select"
+                disabled={busy}
+                value={activeFooterMode}
+                onChange={(e) => {
+                  const next = e.target.value
+                  if (next === 'off') {
+                    setEditingCustomColophon(false)
+                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: false })
+                  } else if (next === 'eu-ai-reviewed' || next === 'eu-ai-draft') {
+                    setEditingCustomColophon(false)
+                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: next })
+                  } else if (next === 'default') {
+                    setEditingCustomColophon(false)
+                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: true })
+                  } else if (next === 'custom') {
+                    setEditingCustomColophon(true)
+                    if (
+                      typeof activeData.colophon === 'string' &&
+                      activeData.colophon !== 'eu-ai-reviewed' &&
+                      activeData.colophon !== 'eu-ai-draft'
+                    ) {
+                      setColophonDraft(activeData.colophon)
+                    }
+                  }
+                }}
+                style={{
+                  color: 'inherit',
+                  background: 'transparent',
+                  border: '1px solid rgba(128,128,128,0.32)',
+                  borderRadius: 5,
+                  padding: '2px 5px',
+                  fontSize: 11,
+                  maxWidth: 165,
+                }}
+              >
+                <option value="off" style={{ color: '#111' }}>Off</option>
+                <option value="eu-ai-reviewed" style={{ color: '#111' }}>
+                  {activeData.locale === 'de' ? 'KI-gestützt & geprüft' : 'AI-assisted & expert-reviewed'}
+                </option>
+                <option value="eu-ai-draft" style={{ color: '#111' }}>
+                  {activeData.locale === 'de' ? 'KI-Entwurf (Prüfung offen)' : 'Draft'}
+                </option>
+                {activeFooterMode === 'default' && (
+                  <option value="default" style={{ color: '#111' }}>Typeset with dsh-galley</option>
+                )}
+                <option value="custom" style={{ color: '#111' }}>Custom…</option>
+              </select>
+            </label>
+          )}
+
+          {activeData && (
             <button
               type="button"
               data-testid="galley-export-btn"
@@ -666,6 +743,105 @@ export function GalleyBody(props: {
           <span>{statusToast}</span>
           <button type="button" onClick={() => setStatusToast(null)} style={headerBtn}>
             ✕
+          </button>
+        </div>
+      )}
+
+      {activeData && activeFooterMode === 'custom' && (
+        <div
+          data-testid="galley-custom-footer-bar"
+          style={{
+            padding: '4px 10px',
+            borderBottom: '1px solid rgba(128,128,128,0.22)',
+            background: 'rgba(128,128,128,0.06)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 11,
+          }}
+        >
+          <span>Custom footer:</span>
+          <input
+            aria-label="Custom footer disclosure"
+            placeholder="Custom footer line…"
+            value={
+              colophonDraft ||
+              (typeof activeData.colophon === 'string' &&
+              activeData.colophon !== 'eu-ai-reviewed' &&
+              activeData.colophon !== 'eu-ai-draft'
+                ? activeData.colophon
+                : '')
+            }
+            onChange={(e) => setColophonDraft(e.target.value)}
+            style={{
+              flex: 1,
+              color: 'inherit',
+              background: 'transparent',
+              border: '1px solid rgba(128,128,128,0.32)',
+              borderRadius: 4,
+              padding: '2px 6px',
+              fontSize: 11,
+            }}
+          />
+          <button
+            type="button"
+            disabled={busy || !colophonDraft.trim()}
+            onClick={() => {
+              const trimmed = colophonDraft.trim()
+              if (!trimmed) return
+              setEditingCustomColophon(false)
+              void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: trimmed })
+            }}
+            style={headerBtn}
+          >
+            Set
+          </button>
+        </div>
+      )}
+
+      {/* Top-of-Sheet Open Margin Notes Review Pill (CR-004 §1.3) */}
+      {activeData && activeSheet && openSheetAnnotations.length > 0 && (
+        <div
+          style={{
+            padding: '5px 10px',
+            borderBottom: '1px solid rgba(217, 119, 6, 0.45)',
+            background: 'rgba(217, 119, 6, 0.12)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            fontSize: 11,
+          }}
+        >
+          <button
+            type="button"
+            data-testid="galley-open-annotations-pill"
+            onClick={() => {
+              const firstBid = openSheetAnnotations[0]?.blockId
+              if (!firstBid) return
+              setSelectedBlockId(firstBid)
+              if (paneMode === 'narrow') setNarrowTab('blocks')
+              if (typeof document !== 'undefined') {
+                requestAnimationFrame(() => {
+                  document
+                    .querySelector<HTMLElement>(`[data-testid="galley-block-row-${firstBid}"]`)
+                    ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+                })
+              }
+            }}
+            style={{
+              color: '#d97706',
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              fontWeight: 700,
+              fontSize: 11,
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            📌 {openSheetAnnotations.length} open margin{' '}
+            {openSheetAnnotations.length === 1 ? 'note' : 'notes'} — click to jump
           </button>
         </div>
       )}
@@ -1302,6 +1478,9 @@ export function GalleyBody(props: {
                   }}
                   onResolveAnnotation={async (blockId, annotationId) => {
                     await postJson(EDIT_ROUTE, { op: 'annotate-resolve', blockId, annotationId })
+                  }}
+                  onUnresolveAnnotation={async (blockId, annotationId) => {
+                    await postJson(EDIT_ROUTE, { op: 'annotate-unresolve', blockId, annotationId })
                   }}
                 />
               </div>

@@ -141,6 +141,9 @@ function cleanSnippet(raw: string, maxLen: number): string {
 
 function formatBlockEntry(block: Block, previewLen: number): string {
   const tags: string[] = []
+  if (block.origin === 'human') {
+    tags.push('human')
+  }
   for (const dep of block.dependsOn ?? []) {
     tags.push(`→${dep.id}`)
   }
@@ -206,7 +209,7 @@ export function formatGalleyDelta(input: FormatGalleyDeltaInput): string {
       }
     }
     for (const j of recentJournal) {
-      if (j.rev > prevRev && /^(sheet|reviewMode|packet\.title)/.test(j.note)) {
+      if (j.rev > prevRev && /^(sheet|reviewMode|packet\.title|packet\.update|colophon)/.test(j.note)) {
         changedItems.push(cleanSnippet(j.note, 44))
       }
     }
@@ -253,7 +256,9 @@ export function formatGalleyDelta(input: FormatGalleyDeltaInput): string {
 
   const renderAttempt = (previewLen: number, maxBlocksPerSheet: number): string => {
     const lines: string[] = []
-    lines.push(`[dsh-galley · Packet "${title}" · rev ${packet.rev} · mode ${mode}]`)
+    lines.push(
+      `[dsh-galley · Packet "${title}" · rev ${packet.rev} · mode ${mode}] (auto state delta — continue in user's prompt language)`,
+    )
     lines.push('Outline:')
     for (const sid of packet.sheetOrder) {
       const sh = packet.sheets[sid]
@@ -308,12 +313,13 @@ export function formatGalleyDelta(input: FormatGalleyDeltaInput): string {
     [0, 12],
     [0, 8],
     [0, 5],
+    [0, 3],
   ]
   for (const [pLen, maxB] of candidates) {
     const text = renderAttempt(pLen, maxB)
-    if (text.length <= MAX_INJECT_CHARS) return text
+    if (text.length <= MAX_INJECT_CHARS && estimateTokens(text) < 220) return text
   }
-  return renderAttempt(0, 4).slice(0, MAX_INJECT_CHARS)
+  return renderAttempt(0, 3).slice(0, MAX_INJECT_CHARS)
 }
 
 /**

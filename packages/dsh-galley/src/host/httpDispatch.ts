@@ -391,6 +391,7 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       packetId: packet.id,
       template: packet.template,
       title: packet.title,
+      ...(packet.locale ? { locale: packet.locale } : {}),
       ...(packet.colophon !== undefined ? { colophon: packet.colophon } : {}),
       reviewMode: packet.reviewMode ?? 'auto',
       activeSheetId: packet.sheetOrder[0] ?? 's1',
@@ -426,20 +427,21 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
     const sessionId = extractSessionId(url, body)
 
     const op = typeof body.op === 'string' ? body.op : ''
-    const source: 'human' | 'agent' = body.source === 'agent' || body.origin === 'agent' ? 'agent' : 'human'
+    const source: 'human' | 'agent' =
+      body.source === 'agent' || body.origin === 'agent' || body.actor === 'agent' ? 'agent' : 'human'
     const packetIdArg = typeof body.packetId === 'string' ? body.packetId : undefined
 
     try {
       // 1. Route-only op: open / switch Mappe (`open` or `packet-open`)
       if (op === 'open' || op === 'packet-open') {
         const result = await galleyOpen(
-          { ...deps, registry },
+          { ...deps, registry, ...(sessionId ? { sessionId } : {}) },
           {
             id: typeof body.id === 'string' ? body.id : undefined,
             template: typeof body.template === 'string' ? body.template : undefined,
             title: typeof body.title === 'string' ? body.title : undefined,
             locale: body.locale === 'de' ? 'de' : body.locale === 'en' ? 'en' : undefined,
-            ...(typeof body.colophon === 'boolean' || typeof body.colophon === 'string'
+            ...(body.colophon === null || typeof body.colophon === 'boolean' || typeof body.colophon === 'string'
               ? { colophon: body.colophon }
               : {}),
             orientation: body.orientation === 'landscape' ? 'landscape' : body.orientation === 'portrait' ? 'portrait' : undefined,
@@ -519,6 +521,25 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         const mode = body.reviewMode as ReviewMode
         const updated = store.setReviewMode(pid, mode, source)
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, reviewMode: updated.reviewMode ?? 'auto' })
+        return
+      }
+      if (op === 'packet-update') {
+        const result = await galleyEditBlock(
+          { ...deps, registry, ...(sessionId ? { sessionId } : {}) },
+          {
+            packetId: pid,
+            op: 'packet-update',
+            origin: source,
+            ...(typeof body.title === 'string' ? { title: body.title } : {}),
+            ...(body.locale === 'de' ? { locale: 'de' } : body.locale === 'en' ? { locale: 'en' } : {}),
+            ...('colophon' in body ? { colophon: body.colophon as boolean | string | null } : {}),
+          },
+        )
+        if (!result.ok) {
+          sendFailure(res, result)
+          return
+        }
+        sendJson(res, 200, result)
         return
       }
       if (op === 'packet-set-colophon') {
@@ -717,6 +738,31 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           return
         }
 
+        if (body.insertBlock === true && !targetBlockId) {
+          const staged = registry.stageMedia({
+            cwd: deps.cwd,
+            ...(sessionId ? { sessionId } : {}),
+            packetId: pid,
+            assetId,
+            bytes,
+            mimeType: finalMime,
+            title: typeof body.alt === 'string' && body.alt.trim() ? body.alt.trim() : assetId,
+            ...(typeof body.caption === 'string' ? { caption: body.caption } : {}),
+            slotMode:
+              body.slotMode === 'media-left'
+                ? 'media-left'
+                : body.slotMode === 'media-right'
+                  ? 'media-right'
+                  : 'media-below',
+            insertBlock: true,
+            ...(typeof body.sheetId === 'string' ? { sheetId: body.sheetId } : {}),
+            actor: source,
+          })
+          const reloaded = store.load(pid)!
+          sendJson(res, 200, { ...staged, rev: reloaded.rev, asset: meta })
+          return
+        }
+
         const reloaded = store.load(pid)!
         sendJson(res, 200, { ok: true, packetId: pid, rev: reloaded.rev, asset: meta })
         return
@@ -726,13 +772,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       if (op === 'batch') {
         const explicitSheetId = typeof body.sheetId === 'string' ? (body.sheetId as SheetId) : undefined
         const result = await galleyEditBlock(
-          { ...deps, registry },
+          { ...deps, registry, ...(sessionId ? { sessionId } : {}) },
           {
             packetId: pid,
             ...(explicitSheetId !== undefined ? { sheetId: explicitSheetId } : {}),
             op: 'batch',
             origin: source,
-            ops: Array.isArray(body.ops) ? (body.ops as BatchBlockOp[]) : undefined,
+            ops:
+              Array.isArray(body.ops) || typeof body.ops === 'string'
+                ? (body.ops as BatchBlockOp[] | string)
+                : undefined,
           },
         )
         if (!result.ok) {
@@ -795,10 +844,13 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           if (body.slot !== undefined) patchObj.slot = body.slot
           if (body.dependsOn !== undefined) patchObj.dependsOn = body.dependsOn
           if (body.provenance !== undefined) patchObj.provenance = body.provenance
+          if (body.pageBreakBefore !== undefined) patchObj.pageBreakBefore = body.pageBreakBefore
         }
 
-        const result = await galleyEditBlock(deps, {
-          packetId: pid,
+        const result = await galleyEditBlock(
+          { ...deps, registry, ...(sessionId ? { sessionId } : {}) },
+          {
+            packetId: pid,
           ...(explicitSheetId !== undefined ? { sheetId: explicitSheetId } : {}),
           op,
           origin: source,
