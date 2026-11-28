@@ -176,6 +176,7 @@ sync_tarball_packages() {
     if [ -f "$pkg_dir/lib/index.js" ]; then
       echo "[ivory-3088] packing $pkg -> $TARBALL_DIR"
       tgz_name=$(cd "$pkg_dir" && npm pack --quiet --pack-destination "$TARBALL_DIR" | tail -n 1)
+      rm -rf "${IVORY_HOME:?}/profiles/web/node_modules/${pkg:?}"
       set -- "$@" "$TARBALL_DIR/$tgz_name"
     fi
   done

@@ -5,21 +5,20 @@
 
 ---
 
-## 0. Current Focus — Wave 4 Polish Weld (`9/9` Bricks) → Monorepo + Electron Checkpoint
+## 0. Current Focus — Wave 4 Landed (`9/9` Bricks Synced on `:3088`) → 3 Quick Smoke Checks + Publish → Monorepo + Electron
 
-> **Strategic Checkpoint Target (`2026-11-28 → 2026-11-29`):**
-> 1. **Tonight (`Wave 4`):** Land all `25` Wave-3 dogfood findings (`#0–#24`) across 5 bricks via Firestation → run **3 fast 2-minute smoke checks** on `:3088` → `git push` + `npm publish` (`9/9` bricks cleanly shipped).
+> **Strategic Checkpoint Status (`2026-11-28 → 2026-11-29`):**
+> 1. **Tonight (`Wave 4` — LANDED & PUSH-READY):** All `25` Wave-3 dogfood findings (`#0–#24`) are implemented, unit-tested (`100%` green), locally committed on `main`, packed & synced into `~/.dsh-ivory/profiles/web` (`18/18` host+client SHA256 parity), and `:3088` health-verified → **Ready for operator's 3 fast 2-minute smoke checks below + `git push` + `npm publish`!**
 > 2. **Tomorrow Block 1 (`Monorepo + Agent-Safe Workflow + CI`):** Consolidate `packages/*` under `pnpm-workspace.yaml` with path-scoped `AGENTS.md` / `.cursor/rules/*.mdc` fences + `@ivory-tower/contracts` + GitHub Actions `< 5s` test runner.
 > 3. **Tomorrow Block 2 (`Ivory Studio Menu + Thin Electron Build`):** Ship `dsh-ivory-shell@0.2.0` (`⚙️ Studio` Family/Connections menu + Start Desk `"🔌 Connect AI Model"` onboarding) + build zero-fork `apps/ivory-desktop` (`.AppImage` / `.deb` / `.dmg` / `.exe`).
 
-### Active Execution Batch — Wave 4 Firestation Weld (`5` Sibling CRs Ready)
+### Completed Wave-4 Firestation Weld (`5/5` Sibling CRs Landed Locally — Ready for Push & Publish)
 - **Wave-3 Forensic Evidence (`Findings #0–#24`):** [`reviews/2026-11-28-wave3-dogfood-9of10.md`](./reviews/2026-11-28-wave3-dogfood-9of10.md)
-- **Autonomous Execution Brief:** [`reviews/2026-11-28-HANDOVER-WAVE4-FIRESTATION.md`](./reviews/2026-11-28-HANDOVER-WAVE4-FIRESTATION.md)
-  - [ ] **`dsh-galley` (`0.2.6` → `0.2.7`, `CR-004`):** Unblock `llama.cpp` GBNF property-order lock by relaxing nested `BLOCK_SCHEMA`/`PATCH_SCHEMA` (`#1`) + `slot: null` clear + `JSON.parse` stringified `ops` (`#13`); `actor?: 'agent' | 'human'` on `stageMedia` + `(human)` delta tag (`#9`); **Orange** open vs **Green** approved annotations + top `📌` pill + `Reopen` (`#11`); `pageBreakBefore?: boolean` in Typst & `.docx` (`#15`); `op: 'packet-update'` + toggleable EU AI Act footer presets + `"True"` coercion (`#5, #16, #21`); sheet `title`/`orientation` in receipts (`#6`), `\stackrel`/`\overset` math (`#7a`), delta language tag (`#8`), side-slot height clamp (`#18a`), clean rollback message + `registerAssetResolver` (`#3, #23`).
-  - [ ] **`dsh-fundus` (`0.1.4` → `0.1.5`, `CR-003`):** `.wiki` `preprocessWikiText` + symmetric `**bold**`/`:`/`'''` stripping in `canonicalizeQuote` backwards-compatible with existing SQLite rows (`#2`); multi-passage parent `src-*` fallback (`#17`); snake-case `mission_id` alias (`#22`); `actor: 'human'` on UI stage (`#9`) + `'src-'` `registerAssetResolver`.
-  - [ ] **`dsh-plates` (`0.1.2` → `0.1.3`, `CR-003`):** `actor: 'human'` on UI `op: 'insert'` (`#9`); `"1 -> 2"` numeric node index shorthands in `plates_flow` (`#14`); `venn-2` & `eraBands` pipe hints (`#10, #24`) + `'plt-'` `registerAssetResolver` (`#23`).
-  - [ ] **`dsh-regisseur` (`0.1.2` completion, `CR-002`):** Preserve `9cb9c2b` `tools/execute` `return next()` waterfall hotfix (`#0`) + make `studio_brief.op` optional defaulting to `'update'` / `'read'` (`#12`).
-  - [ ] **`dsh-ivory-shell` (`0.1.1` → `0.1.2`, `CR-002`):** Disable coder `ui-trajectory` (`#19`) + consolidate `StatusBar` Stage Monitor & `"Working…"` on far bottom-right (`#20`).
+  - [x] **`dsh-galley` (`0.2.6` → `0.2.7`, `CR-004`, `116/116` tests):** Unblocked `llama.cpp` GBNF property-order lock by relaxing nested `BLOCK_SCHEMA`/`PATCH_SCHEMA`/`BATCH_OP_ITEM_SCHEMA` (`#1`) + `slot: null` clear + `JSON.parse` stringified `ops` (`#13`); `actor?: 'agent' | 'human'` on `stageMedia` + `(human)` delta tag (`#9`); **Orange** (`#d97706`) open vs **Green** (`#16a34a`, `✓ Approved` + `[Reopen]`) annotations + top `📌` pill + Paper pin (`#11`); `pageBreakBefore?: boolean` in Typst & `.docx` + `BlockEditor` toggle (`#15`); `op: 'packet-update'` + toggleable EU AI Act footer presets + `"True"`/`"False"` coercion (`#5, #16, #21`); sheet `title`/`orientation` in receipts (`#6`), `\stackrel`/`\overset`/`\underset`/`\longrightarrow`/`\rightleftharpoons` math (`#7a`), delta language tag (`#8`), side-slot height clamp (`#18a`), clean rollback message without discarded `packetId` + `registerAssetResolver` (`#3, #23`).
+  - [x] **`dsh-fundus` (`0.1.4` → `0.1.5`, `CR-003`, `28/28` tests):** `.wiki` `preprocessWikiText` + symmetric `**bold**`/`:`/`'''` stripping in `canonicalizeQuote` backwards-compatible with existing SQLite rows (`#2`); multi-passage parent `src-*` fallback (`#17`); snake-case `mission_id` alias (`#22`); `actor: 'human'` on UI stage (`#9`) + `'src-'` `registerAssetResolver`.
+  - [x] **`dsh-plates` (`0.1.2` → `0.1.3`, `CR-003`, `49/49` tests):** `actor: 'human'` on UI `op: 'insert'` (`#9`); `"1 -> 2"` / `"node1 -> node2"` numeric node index shorthands in `plates_flow` (`#14`); `venn-2`, `matching`, `flow`, & `eraBands` pipe hints (`#10, #24`) + `'plt-'` `registerAssetResolver` (`#23`).
+  - [x] **`dsh-regisseur` (`0.1.2` completion, `CR-002`, `21/21` tests):** Preserved `9cb9c2b` `tools/execute` `return next()` waterfall hotfix (`#0`) + made `studio_brief.op` optional defaulting deterministically to `'update'` / `'set_mode'` / `'read'` (`#12`).
+  - [x] **`dsh-ivory-shell` (`0.1.1` → `0.1.2`, `CR-002`, `30/30` tests):** Disabled coder `ui-trajectory` while keeping `ui-settings-general` & `ui-settings-models` active (`#19`) + consolidated `StatusBar` Course/Doc Proof on left and `👁️ Follow` + unified Stage Monitor / Turn Status on far bottom-right (`#20`).
 
 <details>
 <summary><strong>3 Fast Post-Wave-4 Smoke Prompts (`~2 Min Each` Before Publish)</strong></summary>
