@@ -100,12 +100,18 @@ const disposeTool = ctx.tools.register({
 ctx.effect(() => disposeTool, 'fundus: tool fundus_search')
 ```
 
-### Strict Per-`op` Schema Discipline (`eris` Pattern)
-When consolidating multiple operations behind one tool (`op: 'add' | 'remove' | ...`), validate exact per-`op` required fields deterministically at the top of `execute()` returning structured `{ ok: false, code, message }` error receipts (never throwing uncaught exceptions that abort an agent turn). For gateway dispatchers (`studio_call_tool`), `dsh` supports `args: { type: 'object', additionalProperties: true }` directly on `ctx.tools.register` (eliminating double-escaped JSON strings on local models; accept an optional JSON-string fallback if a model passes a string, and validate against the target tool's closed `StudioTailToolSchema` inside `execute()`).
+### Strict Per-`op` Schema Discipline & The Two-Shape GBNF Law (`llama.cpp` + Cloud)
+1. **Root `parameters` & small flat objects (`<= 8` keys):** Keep strictly closed (`type: 'object', additionalProperties: false, properties: { ... }, required: [...]`).
+2. **Wide polymorphic nested bags (`10+` optional keys, such as `block` or `patch` in `galley_edit_block`):** **DO NOT close with `additionalProperties: false` on the wire!** `llama.cpp`'s `json-schema-to-grammar` compiles closed `properties` into a strict declaration-order sequence — if property `#5` (`title`) is emitted before property `#3` (`body`), GBNF masks `"body"` out of the vocabulary for the rest of the object and forces trailing keys (`slot`)! Instead, type wide nested bags as `{ type: 'object', additionalProperties: true, description: '...' }` on the wire (which uses `llama.cpp`'s order-free JSON object rule and passes OpenRouter/Gemini with `0` HTTP 400s) and validate exact allowed keys deterministically at the top of `execute()` returning `{ ok: false, code, message }` receipts.
+3. For gateway dispatchers (`studio_call_tool`), `dsh` supports `args: { type: 'object', additionalProperties: true }` directly on `ctx.tools.register` (accept an optional JSON-string fallback if a model passes a string, and validate against the target tool's closed `StudioTailToolSchema` inside `execute()`).
 
 ---
 
-## 4. KV-Cache-Safe `agent/pre-step`, `ctx.tools.guard` & Bounded `agent/turn-stopping`
+## 4. KV-Cache-Safe `agent/pre-step`, `tools/execute` Waterfall, `ctx.tools.guard` & `agent/turn-stopping`
+
+- **CRITICAL `tools/execute` vs `tools/result` Distinction:**
+  - `'tools/execute'` (`packages/core/tools/src/events.ts:29`) is an **around-dispatch waterfall wrapper**: `(exec, next) => Promise<ToolExecutionResult>`. Any listener on `'tools/execute'` **MUST** wrap observer logic in `try/catch` and **`return typeof next === 'function' ? next() : undefined`**. Returning `undefined` without calling `next()` short-circuits 100% of tool calls with `Cannot read properties of undefined (reading 'isError')`!
+  - `'tools/result'` is a post-commit notification `(exec, result) => undefined` (no `next()`).
 
 - **Append-Only Tail Delta Rule (`agent/pre-step`):** Messages spliced into `decision.messages` are committed to the durable `Session` log as `user/message` events. **Never rewrite or remove an earlier delta message** (doing so busts the KV prefix cache from that earlier turn onward). Splice **zero** messages when state hasn't changed since `lastInjectedDigest` for that `sessionId`, and append **one** new attributed `UserMessage` at the tail only when `(gear, unitGoalRev, galleyDigest)` transitions:
 ```ts

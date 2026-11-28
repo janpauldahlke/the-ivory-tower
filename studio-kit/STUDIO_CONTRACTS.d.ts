@@ -125,6 +125,7 @@ export interface GalleyBlockLike {
   readonly origin: 'human' | 'agent'
   readonly body?: readonly GalleyInlineLike[]
   readonly title?: string
+  readonly pageBreakBefore?: boolean
   readonly slot?: GalleyBlockSlotLike
   readonly provenance?: SourceProvenanceLike
   readonly stale?: { readonly state: string; readonly origin: string; readonly sinceHash: string } | null
@@ -214,6 +215,8 @@ export interface GalleyStageMediaInputLike {
   readonly provenance?: SourceProvenanceLike
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  /** Ownership actor when `insertBlock: true` (`'agent'` default for tools; `'human'` for UI routes). */
+  readonly actor?: 'agent' | 'human'
 }
 
 export interface GalleyStagedMediaReceiptLike {
@@ -257,6 +260,17 @@ export interface GalleyServiceLike {
   stageMedia?(
     input: GalleyStageMediaInputLike,
   ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
+  /**
+   * Optional inward asset auto-staging seam (e.g. `'plt-'` from `dsh-plates`, `'src-'` from `dsh-fundus`)
+   * so referencing an unmounted ID in `slot.asset.id` stages cleanly without breaking acyclic dependencies.
+   */
+  registerAssetResolver?(
+    prefix: string,
+    fn: (
+      assetOrRefId: string,
+      ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+    ) => Promise<GalleyStagedMediaReceiptLike | null> | GalleyStagedMediaReceiptLike | null,
+  ): () => void
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
