@@ -650,15 +650,22 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
     },
   )
 
-  // 2a. `tools/execute` Live Organ Activity Tracker
+  // 2a. `tools/execute` Live Organ Activity Tracker (around-dispatch waterfall: MUST delegate via `next()`)
   const disposeToolsExecute = registerGlobalEvent(
     ctx,
     'tools/execute',
-    (exec: GuardExecLike) => {
-      if (!exec) return
-      const { sessionId } = extractAgentSessionContext(exec.agent)
-      if (!sessionId) return
-      deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments)
+    (exec: GuardExecLike, next?: () => Promise<unknown>) => {
+      try {
+        if (exec) {
+          const { sessionId } = extractAgentSessionContext(exec.agent)
+          if (sessionId) {
+            deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments)
+          }
+        }
+      } catch {
+        /* observer must never disrupt tool execution */
+      }
+      return typeof next === 'function' ? next() : undefined
     },
   )
 

@@ -157,8 +157,20 @@ describe('CR-001 Wave-2 dogfood polish (dsh-regisseur@0.1.1)', () => {
       const s0 = await (await fetch(`${base}${API_ROUTES.STATE}?sessionId=sess-stage`)).json()
       assert.equal(s0.liveActivity, null)
 
-      // Step 1: Web Mission (exact tab kind 'web-missions'!)
-      onExec({ name: 'mission_start', arguments: { note: 'Paulskirche 1848' }, agent })
+      // Step 1: Web Mission (exact tab kind 'web-missions'!) — MUST delegate around-dispatch waterfall `next()`!
+      const expectedExecOut = { content: [{ type: 'text', text: 'ok' }], isError: false }
+      const execOut1 = await onExec(
+        { name: 'mission_start', arguments: { note: 'Paulskirche 1848' }, agent },
+        async () => expectedExecOut,
+      )
+      assert.strictEqual(execOut1, expectedExecOut, 'tools/execute wrapper MUST return next() result untouched')
+      assert.equal(execOut1.isError, false)
+      // Non-organ tool (e.g. working_directory) MUST ALSO delegate `next()` untouched!
+      const wdOut = await onExec(
+        { name: 'working_directory', arguments: {}, agent },
+        async () => expectedExecOut,
+      )
+      assert.strictEqual(wdOut, expectedExecOut)
       onResult(
         { name: 'mission_start', arguments: { note: 'Paulskirche 1848' }, agent },
         { isError: false, value: { ok: true, mission_id: 'm-1848abcd' } },

@@ -463,7 +463,7 @@ describe('M2 — Real Ephemeral node:http Server Routes', () => {
       const health = await healthRes.json()
       assert.equal(health.ok, true)
       assert.equal(health.plugin, 'dsh-regisseur')
-      assert.equal(health.version, '0.1.1')
+      assert.equal(health.version, '0.1.2')
 
       // 2. GET /state (missing sessionId -> 400; with sessionId -> 200)
       const badState = await fetch(`${base}${API_ROUTES.STATE}`)

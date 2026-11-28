@@ -31,7 +31,7 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",

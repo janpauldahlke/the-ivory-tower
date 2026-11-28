@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-regisseur'
-export const VERSION = '0.1.1'
+export const VERSION = '0.1.2'
 
 export const API_ROUTES = Object.freeze({
   HEALTH: '/api/regisseur/health',

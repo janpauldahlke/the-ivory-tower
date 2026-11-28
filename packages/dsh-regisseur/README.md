@@ -1,6 +1,6 @@
 # dsh-regisseur
 
-> **Version:** `0.1.1` — Cache-safe single-agent Studio orchestrator for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite.
+> **Version:** `0.1.2` — Cache-safe single-agent Studio orchestrator for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite.
 
 `dsh-regisseur` coordinates Studio posture modes (`Plan · Build · Review`), a sub-millisecond **Okapi BM25 Tail Tool Gateway**, a compaction-proof **Studio Brief**, a `.dsh/*` internal store shield, and a bounded **Preflight Self-Repair Exit Gate** — without ever mutating token-`0` system prompts or invalidating KV prefix caches.
 

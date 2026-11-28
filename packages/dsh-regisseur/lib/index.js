@@ -3,7 +3,7 @@ import path3 from "node:path";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -1567,11 +1567,17 @@ function installAgentLifecycleHooks(ctx, deps) {
   const disposeToolsExecute = registerGlobalEvent(
     ctx,
     "tools/execute",
-    (exec) => {
-      if (!exec) return;
-      const { sessionId } = extractAgentSessionContext(exec.agent);
-      if (!sessionId) return;
-      deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments);
+    (exec, next) => {
+      try {
+        if (exec) {
+          const { sessionId } = extractAgentSessionContext(exec.agent);
+          if (sessionId) {
+            deps.activityTracker.recordStart(sessionId, exec.name, exec.arguments);
+          }
+        }
+      } catch {
+      }
+      return typeof next === "function" ? next() : void 0;
     }
   );
   const disposeToolsResult = registerGlobalEvent(
