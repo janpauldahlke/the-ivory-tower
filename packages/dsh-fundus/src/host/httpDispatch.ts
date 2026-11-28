@@ -136,19 +136,56 @@ export function createFundusHttpHandler(
           return
         }
         const op = String(body.op || 'ingest')
+        const exec = {
+          cwd: typeof body.cwd === 'string' && body.cwd.trim() ? body.cwd.trim() : undefined,
+          sessionId:
+            typeof body.sessionId === 'string' && body.sessionId.trim()
+              ? body.sessionId.trim()
+              : undefined,
+        }
         let result: Record<string, unknown>
-        if (op === 'ingest') {
-          result = await vault.executeTailTool('fundus_ingest', body)
+        if (
+          (op === 'ingest' || op === 'tag_media') &&
+          typeof body.fileBase64 === 'string' &&
+          body.fileBase64.trim()
+        ) {
+          const stripped = body.fileBase64.trim().replace(/^data:[^;]+;base64,/, '')
+          const bytes = Buffer.from(stripped, 'base64')
+          const filename =
+            typeof body.filename === 'string' && body.filename.trim()
+              ? body.filename.trim()
+              : 'upload.txt'
+          result = vault.ingestBuffer({
+            bytes,
+            filename,
+            meta: {
+              title: typeof body.title === 'string' ? body.title : undefined,
+              citation: typeof body.citation === 'string' ? body.citation : undefined,
+              author: typeof body.author === 'string' ? body.author : undefined,
+              publishedDate: typeof body.publishedDate === 'string' ? body.publishedDate : undefined,
+              language: typeof body.language === 'string' ? body.language : undefined,
+              license: typeof body.license === 'string' ? body.license : undefined,
+              originUrl: typeof body.originUrl === 'string' ? body.originUrl : undefined,
+              tags: Array.isArray(body.tags) ? (body.tags as string[]) : undefined,
+            },
+            caption: typeof body.caption === 'string' ? body.caption : undefined,
+            attribution: typeof body.attribution === 'string' ? body.attribution : undefined,
+            cwd: exec.cwd,
+          })
+        } else if (op === 'ingest') {
+          result = await vault.executeTailTool('fundus_ingest', body, exec)
         } else if (op === 'import_mission') {
-          result = await vault.executeTailTool('fundus_import_mission', body)
+          result = await vault.executeTailTool('fundus_import_mission', body, exec)
         } else if (op === 'tag_media') {
-          result = await vault.executeTailTool('fundus_tag_media', body)
+          result = await vault.executeTailTool('fundus_tag_media', body, exec)
+        } else if (op === 'stage_media') {
+          result = await vault.executeTailTool('fundus_stage_media', body, exec)
         } else if (op === 'delete') {
-          result = await vault.executeTailTool('fundus_delete', body)
+          result = await vault.executeTailTool('fundus_delete', body, exec)
         } else {
           result = { ok: false, code: 'UNKNOWN_OP', message: `Unknown op ${op}` }
         }
-        if (result.ok) opts?.onMutate?.()
+        if (result.ok && op !== 'stage_media') opts?.onMutate?.()
         sendJson(res, result.ok ? 200 : 400, result)
         return
       }

@@ -136,7 +136,7 @@ async function withServer(routes, fn) {
 }
 
 describe('host face — tools, galley, http', () => {
-  it('registers only 2 Prime-11 tools and 4 tail tools; sync preflight; HTTP routes', async () => {
+  it('registers only 2 Prime-11 tools and 5 tail tools; sync preflight; HTTP routes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fundus-host-'))
     const annotations = []
     const { ctx, tools, routes, shelf, effects, getPreflight, getProvided } = createMockCtx({
@@ -168,7 +168,7 @@ describe('host face — tools, galley, http', () => {
 
       const fundus = getProvided().value
       const tails = fundus.listTailTools()
-      assert.equal(tails.length, 4)
+      assert.equal(tails.length, 5)
       for (const t of tails) {
         assert.equal(t.parametersSchema.additionalProperties, false)
       }
@@ -226,7 +226,7 @@ describe('host face — tools, galley, http', () => {
         const hj = await health.json()
         assert.equal(hj.ok, true)
         assert.equal(hj.plugin, 'dsh-fundus')
-        assert.equal(hj.version, '0.1.3')
+        assert.equal(hj.version, '0.1.4')
 
         const search = await fetch(
           `http://127.0.0.1:${port}/api/fundus/search?q=spinning&limit=5`,

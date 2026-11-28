@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-fundus'
-export const VERSION = '0.1.3'
+export const VERSION = '0.1.4'
 
 export interface HealthProbe {
   ok: true
@@ -114,12 +114,75 @@ export interface GalleyPreflightWarningLike {
   readonly message: string
 }
 
+export interface GalleyAssetMetaLike {
+  readonly id: string
+  readonly path: string
+  readonly bytesSha256: string
+  readonly mimeType: string
+  readonly widthPx?: number
+  readonly heightPx?: number
+}
+
+export interface GalleyStageMediaInputLike {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly assetId?: string
+  readonly bytes: Buffer
+  readonly mimeType: string
+  readonly title: string
+  readonly caption?: string
+  readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
+  readonly provenance?: SourceProvenanceLike
+  readonly insertBlock?: boolean
+  readonly sheetId?: string
+}
+
+export interface GalleyStagedMediaReceiptLike {
+  readonly ok: true
+  readonly packetId: string
+  readonly assetId: string
+  readonly path: string
+  readonly mimeType: string
+  readonly widthPx: number
+  readonly heightPx: number
+  readonly insertedBlockId?: string | null
+  readonly recommendedSlot: {
+    readonly mode: 'media-below' | 'media-right' | 'media-left'
+    readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+  }
+  readonly recommendedBlock: {
+    readonly type: 'prose'
+    readonly body: string
+    readonly slot: {
+      readonly mode: 'media-below' | 'media-right' | 'media-left'
+      readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    }
+    readonly provenance?: SourceProvenanceLike
+  }
+}
+
 export interface GalleyServiceLike {
   registerPreflight(
     id: string,
     check: (packet: GalleyPacketLike, cwd: string) => GalleyPreflightWarningLike[],
   ): () => void
+  stageMedia?(
+    input: GalleyStageMediaInputLike,
+  ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
+  getSessionPacketId?(cwd: string | undefined, sessionId: string): string | null
   getStore(cwd?: string): {
+    getActivePacket?(): string | null
+    load?(packetId: string): (GalleyPacketLike & {
+      readonly assets?: Readonly<Record<string, GalleyAssetMetaLike>>
+      readonly nextAssetSeq?: number
+    }) | null
+    addAsset?(
+      packetId: string,
+      meta: GalleyAssetMetaLike,
+      bytes: Buffer,
+      opts?: { bumpRev?: boolean },
+    ): GalleyAssetMetaLike
     listAnnotations?(packetId: string): ReadonlyArray<{
       readonly id: string
       readonly blockId: string

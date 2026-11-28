@@ -161,22 +161,30 @@ function registerPrimeTools(innerCtx: Context, tools: ToolsServiceLike, vault: F
 
 function attachGalley(ctx: Context, vault: FundusVault): void {
   withOptionalService<GalleyServiceLike>(ctx, 'galley', (innerCtx, galley) => {
-    if (!galley.registerPreflight) return
-    const dispose = galley.registerPreflight(
-      'fundus-quotes',
-      (packet: GalleyPacketLike, cwd: string) => {
-        let annotations:
-          | ReturnType<NonNullable<ReturnType<GalleyServiceLike['getStore']>['listAnnotations']>>
-          | undefined
-        try {
-          annotations = galley.getStore?.(cwd)?.listAnnotations?.(packet.id)
-        } catch {
-          annotations = undefined
-        }
-        return vault.checkQuotes(packet, cwd, annotations)
+    vault.setGalleyAdapter(galley)
+    const disposePreflight = galley.registerPreflight
+      ? galley.registerPreflight(
+          'fundus-quotes',
+          (packet: GalleyPacketLike, cwd: string) => {
+            let annotations:
+              | ReturnType<NonNullable<ReturnType<GalleyServiceLike['getStore']>['listAnnotations']>>
+              | undefined
+            try {
+              annotations = galley.getStore?.(cwd)?.listAnnotations?.(packet.id)
+            } catch {
+              annotations = undefined
+            }
+            return vault.checkQuotes(packet, cwd, annotations)
+          },
+        )
+      : undefined
+    innerCtx.effect(
+      () => () => {
+        disposePreflight?.()
+        vault.setGalleyAdapter(null)
       },
+      'fundus: galley quote preflight & stageMedia',
     )
-    innerCtx.effect(() => dispose, 'fundus: galley quote preflight')
   })
 }
 

@@ -19,29 +19,170 @@ type Hit = {
 }
 type Filter = 'all' | 'passage' | 'source' | 'media'
 
-function resolvePaneLocale(ctx?: { get?: (k: string) => unknown }): LocaleCode {
+type LocaleServiceLike = {
+  current?: string
+  locale?: string
+  lang?: string
+  getLocale?: () => string
+  subscribe?: (fn: () => void) => (() => void) | void
+}
+
+export interface FundusSlotProps {
+  ctx?: { get?: (k: string) => unknown }
+  sessionId?: string
+  useSessions?: <T>(
+    selector: (snap: { byId?: Record<string, { cwd?: string | null } | undefined> }) => T,
+  ) => T
+  useWorkspaces?: <T>(
+    selector: (snap: {
+      items?: ReadonlyArray<{ path?: string | null; sessionIds?: readonly string[] }>
+    }) => T,
+  ) => T
+}
+
+function useNoopSessions<T>(
+  selector: (snap: { byId?: Record<string, { cwd?: string | null } | undefined> }) => T,
+): T {
+  return selector({ byId: {} })
+}
+
+function useNoopWorkspaces<T>(
+  selector: (snap: { items?: ReadonlyArray<{ path?: string | null; sessionIds?: readonly string[] }> }) => T,
+): T {
+  return selector({ items: [] })
+}
+
+function readLocaleCode(ctx?: { get?: (k: string) => unknown }): LocaleCode {
   try {
     const loc =
-      typeof ctx?.get === 'function' ? (ctx.get('locale') as { lang?: string } | undefined) : undefined
-    return loc?.lang === 'de' ? 'de' : 'en'
+      typeof ctx?.get === 'function' ? (ctx.get('locale') as LocaleServiceLike | undefined) : undefined
+    const raw =
+      loc?.current ??
+      loc?.locale ??
+      loc?.lang ??
+      loc?.getLocale?.() ??
+      (typeof navigator !== 'undefined' ? navigator.language : 'en')
+    return String(raw).toLowerCase().startsWith('de') ? 'de' : 'en'
   } catch {
     return 'en'
   }
 }
 
-export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
-  const locale: LocaleCode = resolvePaneLocale(props.ctx)
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return typeof globalThis.btoa === 'function' ? globalThis.btoa(bin) : ''
+}
+
+async function readBrowserFileBase64(file: File): Promise<string> {
+  if (typeof file.arrayBuffer === 'function') {
+    const buf = await file.arrayBuffer()
+    return arrayBufferToBase64(buf)
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : ''
+      resolve(res.replace(/^data:[^;]+;base64,/, ''))
+    }
+    reader.onerror = () => reject(new Error('File read failed'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function insertFundusRefInComposer(id: string, title: string): void {
+  const safeTitle = title.replace(/"/g, "'").trim()
+  const token = `[Source ${id} "${safeTitle}"] `
+  if (typeof document !== 'undefined') {
+    const el = document.querySelector<HTMLElement>('[data-composer-input]')
+    if (el) {
+      el.focus()
+      try {
+        if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, token)) {
+          return
+        }
+      } catch {
+        /* fall back to value/clipboard */
+      }
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const start = el.selectionStart ?? el.value.length
+        const end = el.selectionEnd ?? el.value.length
+        const nextVal = el.value.slice(0, start) + token + el.value.slice(end)
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+        if (setter) setter.call(el, nextVal)
+        else el.value = nextVal
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+        el.setSelectionRange(start + token.length, start + token.length)
+        return
+      }
+    }
+  }
+  void globalThis.navigator?.clipboard?.writeText?.(token)
+}
+
+export function FundusPane(props: FundusSlotProps = {}) {
+  const {
+    ctx,
+    sessionId: rawSessionId,
+    useSessions = useNoopSessions,
+    useWorkspaces = useNoopWorkspaces,
+  } = props
+
+  const [locale, setLocale] = useState<LocaleCode>(() => readLocaleCode(ctx))
+  useEffect(() => {
+    setLocale(readLocaleCode(ctx))
+    try {
+      const loc =
+        typeof ctx?.get === 'function' ? (ctx.get('locale') as LocaleServiceLike | undefined) : undefined
+      const unsub = loc?.subscribe?.(() => setLocale(readLocaleCode(ctx)))
+      return typeof unsub === 'function' ? unsub : undefined
+    } catch {
+      return undefined
+    }
+  }, [ctx])
+
+  const cleanSessionId =
+    typeof rawSessionId === 'string' && rawSessionId.trim() ? rawSessionId.trim() : null
+  const sessionCwd = useSessions((snap) => {
+    if (!cleanSessionId) return null
+    const c = snap?.byId?.[cleanSessionId]?.cwd
+    return typeof c === 'string' && c.trim() && c.trim() !== '/' ? c.trim() : null
+  })
+  const workspaceCwd = useWorkspaces((snap) => {
+    const items = snap?.items ?? []
+    if (cleanSessionId) {
+      const match = items.find((w) => w.sessionIds?.includes(cleanSessionId))
+      if (match?.path && match.path.trim() && match.path.trim() !== '/') return match.path.trim()
+    }
+    const first = items[0]?.path
+    return typeof first === 'string' && first.trim() && first.trim() !== '/' ? first.trim() : null
+  })
+  const resolvedCwd = sessionCwd || workspaceCwd || null
+
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [hits, setHits] = useState<Hit[]>([])
   const [stats, setStats] = useState({ sources: 0, passages: 0, media: 0 })
   const [expanded, setExpanded] = useState<string | null>(null)
   const [detail, setDetail] = useState('')
+  const [showImport, setShowImport] = useState(false)
+  const [importPathDraft, setImportPathDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [lightboxItem, setLightboxItem] = useState<(Hit & { attribution?: string }) | null>(null)
+
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dialogRef = useRef<{ showModal?: () => void; close?: () => void } | null>(null)
 
   const load = useCallback(async (q: string, kind: Filter) => {
     try {
-      const res = await fetch(`/api/fundus/search?q=${encodeURIComponent(q || '*')}&kind=${kind}&limit=20`)
+      const res = await fetch(`/api/fundus/search?q=${encodeURIComponent(q || '*')}&kind=${kind}&limit=25`)
       const json = (await res.json()) as { hits?: Hit[]; stats?: typeof stats }
       setHits(json.hits ?? [])
       if (json.stats) setStats(json.stats)
@@ -57,6 +198,146 @@ export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
       if (timer.current) clearTimeout(timer.current)
     }
   }, [query, filter, load])
+
+  const openLightbox = async (hit: Hit) => {
+    setLightboxItem(hit)
+    setTimeout(() => {
+      try {
+        dialogRef.current?.showModal?.()
+      } catch {
+        /* already open or unsupported in headless env */
+      }
+    }, 0)
+    try {
+      const res = await fetch(`/api/fundus/item?id=${encodeURIComponent(hit.sourceId)}`)
+      if (res.ok) {
+        const full = (await res.json()) as { attribution?: string; caption?: string; license?: string }
+        setLightboxItem((cur) =>
+          cur && cur.sourceId === hit.sourceId
+            ? {
+                ...cur,
+                caption: full.caption ?? cur.caption,
+                license: full.license ?? cur.license,
+                attribution: full.attribution ?? '',
+              }
+            : cur,
+        )
+      }
+    } catch {
+      /* keep card metadata */
+    }
+  }
+
+  const closeLightbox = () => {
+    try {
+      dialogRef.current?.close?.()
+    } catch {
+      /* ignore */
+    }
+    setLightboxItem(null)
+  }
+
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return
+    setBusy(true)
+    setNotice(null)
+    let okCount = 0
+    try {
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i]
+        if (!file) continue
+        const fileBase64 = await readBrowserFileBase64(file)
+        if (!fileBase64) continue
+        const res = await fetch('/api/fundus/ingest', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            op: 'ingest',
+            filename: file.name,
+            fileBase64,
+            ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+            ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+          }),
+        })
+        if (res.ok) okCount += 1
+      }
+      await load(query, filter)
+      setNotice(t(locale, 'importedCount').replace('{count}', String(okCount)))
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Import failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleImportPath = async () => {
+    const trimmed = importPathDraft.trim()
+    if (!trimmed) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/fundus/ingest', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          op: 'ingest',
+          filePath: trimmed,
+          ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+          ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+        }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        ingestedSources?: number
+        sourceId?: string
+        message?: string
+      }
+      if (!res.ok || json.ok === false) {
+        setNotice(json.message ?? `HTTP ${res.status}`)
+      } else {
+        const count = json.ingestedSources ?? (json.sourceId ? 1 : 0)
+        setImportPathDraft('')
+        await load(query, filter)
+        setNotice(t(locale, 'importedCount').replace('{count}', String(count)))
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Import failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleInsertMediaIntoGalley = async (hit: Hit) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/fundus/ingest', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          op: 'stage_media',
+          sourceId: hit.sourceId,
+          insertBlock: true,
+          ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+          ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+        }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        assetId?: string
+        message?: string
+      }
+      if (!res.ok || json.ok === false) {
+        setNotice(json.message ?? `HTTP ${res.status}`)
+      } else {
+        setNotice(t(locale, 'insertedNotice').replace('{assetId}', String(json.assetId ?? 'a1')))
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Stage failed')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const expand = async (hit: Hit) => {
     if (expanded === hit.id) {
@@ -96,10 +377,73 @@ export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
     <div className="dsh-fundus-pane">
       <div className="dsh-fundus-head">
         <span>{formatStats(locale, stats)}</span>
-        <button type="button" className="dsh-fundus-refresh" onClick={() => void load(query, filter)}>
-          ↻
-        </button>
+        <span style={{ display: 'inline-flex', gap: 4 }}>
+          <button
+            type="button"
+            className="dsh-fundus-btn"
+            data-testid="fundus-import-toggle"
+            onClick={() => setShowImport((v) => !v)}
+          >
+            {t(locale, 'importBtn')}
+          </button>
+          <button
+            type="button"
+            className="dsh-fundus-refresh"
+            title={t(locale, 'refresh')}
+            onClick={() => void load(query, filter)}
+          >
+            ↻
+          </button>
+        </span>
       </div>
+
+      {showImport ? (
+        <div className="dsh-fundus-import" data-testid="fundus-import-bar">
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ fontWeight: 600 }}>{t(locale, 'importFilesLabel')}</span>
+            <input
+              type="file"
+              multiple
+              disabled={busy}
+              accept=".md,.txt,.wiki,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg"
+              onChange={(e: { target: { files: FileList | null; value: string } }) => {
+                void handleUploadFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <input
+              className="dsh-fundus-path-in"
+              value={importPathDraft}
+              placeholder={t(locale, 'importPathPlaceholder')}
+              disabled={busy}
+              onChange={(e: { target: { value: string } }) => setImportPathDraft(e.target.value)}
+              onKeyDown={(e: { key: string }) => {
+                if (e.key === 'Enter') void handleImportPath()
+              }}
+            />
+            <button
+              type="button"
+              className="dsh-fundus-btn"
+              disabled={busy || !importPathDraft.trim()}
+              onClick={() => void handleImportPath()}
+            >
+              {t(locale, 'importPathAction')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="dsh-fundus-notice" data-testid="fundus-notice">
+          <span>{notice}</span>
+          <button type="button" className="dsh-fundus-btn" onClick={() => setNotice(null)}>
+            ✕
+          </button>
+        </div>
+      ) : null}
+
       <input
         className="dsh-fundus-search"
         value={query}
@@ -118,21 +462,56 @@ export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
         {hits.map((hit) => (
           <article key={hit.id} className="dsh-fundus-card" onClick={() => void expand(hit)}>
             {hit.kind === 'media' ? (
-              <img className="dsh-fundus-thumb" src={`/api/fundus/blob?sourceId=${hit.sourceId}`} alt="" width={48} height={48} />
+              <img
+                className="dsh-fundus-media-preview"
+                src={`/api/fundus/blob?sourceId=${encodeURIComponent(hit.sourceId)}`}
+                alt={hit.title}
+                onClick={(e: { stopPropagation: () => void }) => {
+                  e.stopPropagation()
+                  void openLightbox(hit)
+                }}
+              />
             ) : null}
             <div className="dsh-fundus-card-body">
               <header>
                 <strong>{hit.title}</strong>
-                <button
-                  type="button"
-                  className="dsh-fundus-id"
-                  onClick={(e: { stopPropagation: () => void }) => {
-                    e.stopPropagation()
-                    void navigator.clipboard?.writeText(hit.id)
-                  }}
-                >
-                  {hit.id}
-                </button>
+                <span className="dsh-fundus-actions">
+                  {hit.kind === 'media' && (resolvedCwd || cleanSessionId) ? (
+                    <button
+                      type="button"
+                      className="dsh-fundus-btn"
+                      disabled={busy}
+                      onClick={(e: { stopPropagation: () => void }) => {
+                        e.stopPropagation()
+                        void handleInsertMediaIntoGalley(hit)
+                      }}
+                    >
+                      {t(locale, 'insertIntoDoc')}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="dsh-fundus-btn"
+                    title={t(locale, 'refInChat')}
+                    onClick={(e: { stopPropagation: () => void }) => {
+                      e.stopPropagation()
+                      insertFundusRefInComposer(hit.id, hit.title)
+                    }}
+                  >
+                    💬
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-fundus-id"
+                    title={t(locale, 'copyId')}
+                    onClick={(e: { stopPropagation: () => void }) => {
+                      e.stopPropagation()
+                      void navigator.clipboard?.writeText(hit.id)
+                    }}
+                  >
+                    {hit.id}
+                  </button>
+                </span>
               </header>
               <div className="dsh-fundus-meta">
                 {hit.kind === 'passage'
@@ -141,7 +520,7 @@ export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
                     ? `${hit.passageCount ?? 0} passages`
                     : `${hit.widthPx ?? '?'}×${hit.heightPx ?? '?'} · ${hit.mimeType}`}
               </div>
-              <p>{hit.kind === 'media' ? hit.caption : hit.snippet}</p>
+              <p style={{ margin: '4px 0' }}>{hit.kind === 'media' ? hit.caption : hit.snippet}</p>
               <footer>
                 {hit.license}
                 {hit.tags?.length ? ` · ${hit.tags.join(', ')}` : ''}
@@ -151,6 +530,40 @@ export function FundusPane(props: { ctx?: { get?: (k: string) => unknown } }) {
           </article>
         ))}
       </div>
+
+      <dialog
+        ref={dialogRef as unknown as undefined}
+        className="dsh-fundus-dialog"
+        onClose={() => setLightboxItem(null)}
+        onClick={(e: { target: unknown; currentTarget: unknown }) => {
+          if (e.target === e.currentTarget) closeLightbox()
+        }}
+      >
+        {lightboxItem ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <strong>{lightboxItem.title}</strong>
+              <button type="button" className="dsh-fundus-btn" onClick={closeLightbox}>
+                ✕ {t(locale, 'closeLightbox')}
+              </button>
+            </div>
+            <img
+              src={`/api/fundus/blob?sourceId=${encodeURIComponent(lightboxItem.sourceId)}`}
+              alt={lightboxItem.title}
+              style={{ maxWidth: '86vw', maxHeight: '68vh', objectFit: 'contain', background: 'var(--f-desk)' }}
+            />
+            <div className="dsh-fundus-meta">
+              {`${lightboxItem.widthPx ?? '?'}×${lightboxItem.heightPx ?? '?'} · ${lightboxItem.mimeType ?? ''}`}
+              {lightboxItem.license ? ` · ${lightboxItem.license}` : ''}
+              {lightboxItem.attribution ? ` · ${lightboxItem.attribution}` : ''}
+            </div>
+            {lightboxItem.caption ? <div style={{ fontSize: 12 }}>{lightboxItem.caption}</div> : null}
+            {lightboxItem.tags?.length ? (
+              <div className="dsh-fundus-meta">{lightboxItem.tags.join(', ')}</div>
+            ) : null}
+          </div>
+        ) : null}
+      </dialog>
     </div>
   )
 }

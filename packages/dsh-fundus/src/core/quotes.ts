@@ -99,6 +99,7 @@ export function verifyQuote(
   }
 
   const provHash = input.provenance.quoteSha256
+  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId})`
 
   if (sourceId.startsWith('pas-') && actualHash === expectedSha) {
     if (provHash === undefined || provHash === expectedSha || provHash === actualHash) {
@@ -116,42 +117,61 @@ export function verifyQuote(
       sourceId,
       canonicalSha256: actualHash,
       expectedSha256: expectedSha,
-      message: `quoteSha256 mismatch for ${sourceId}`,
+      message: hashMismatchMessage,
     }
   }
 
-  const parts = canon.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0)
-  if (parts.length === 0 || parts.some((p) => p.length < 12)) {
+  const checkExcerptSegments = (
+    candidate: string,
+  ): { ok: true } | { ok: false; message: string } => {
+    const parts = candidate.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0)
+    if (parts.length === 0 || parts.some((p) => p.length < 12)) {
+      return {
+        ok: false,
+        message: 'Quoted text diverges from verbatim archive source (segment too short or empty)',
+      }
+    }
+    let searchFrom = 0
+    for (const part of parts) {
+      const idx = expectedBody.indexOf(part, searchFrom)
+      if (idx < 0) {
+        const preview = part.length > 48 ? `${part.slice(0, 48)}…` : part
+        return {
+          ok: false,
+          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`,
+        }
+      }
+      searchFrom = idx + part.length
+    }
+    return { ok: true }
+  }
+
+  let segCheck = checkExcerptSegments(canon)
+  let strippedHash: string | undefined
+  if (!segCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
+    const unwrapped = canon.slice(1, -1).trim()
+    const retry = checkExcerptSegments(unwrapped)
+    if (retry.ok) {
+      segCheck = retry
+      strippedHash = computeQuoteSha256(unwrapped)
+    }
+  }
+
+  if (!segCheck.ok) {
     return {
       ok: false,
       code: 'FUNDUS_QUOTE_DRIFT',
       sourceId,
       canonicalSha256: actualHash,
       expectedSha256: expectedSha,
-      message: `Quoted text diverges from verbatim archive source (segment too short or empty)`,
+      message: segCheck.message,
     }
-  }
-
-  let searchFrom = 0
-  for (const part of parts) {
-    const idx = expectedBody.indexOf(part, searchFrom)
-    if (idx < 0) {
-      const preview = part.length > 48 ? `${part.slice(0, 48)}…` : part
-      return {
-        ok: false,
-        code: 'FUNDUS_QUOTE_DRIFT',
-        sourceId,
-        canonicalSha256: actualHash,
-        expectedSha256: expectedSha,
-        message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`,
-      }
-    }
-    searchFrom = idx + part.length
   }
 
   if (
     provHash === undefined ||
     provHash === actualHash ||
+    (strippedHash !== undefined && provHash === strippedHash) ||
     (expectedSha !== undefined && provHash === expectedSha)
   ) {
     return {
@@ -169,6 +189,6 @@ export function verifyQuote(
     sourceId,
     canonicalSha256: actualHash,
     expectedSha256: expectedSha,
-    message: `quoteSha256 mismatch for ${sourceId}`,
+    message: hashMismatchMessage,
   }
 }

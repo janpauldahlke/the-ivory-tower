@@ -9,6 +9,7 @@ import type {
   GalleyInlineLike,
   GalleyPacketLike,
   GalleyPreflightWarningLike,
+  GalleyServiceLike,
   SourceProvenanceLike,
   StudioTailToolDescriptor,
   StudioTailToolExecContext,
@@ -73,7 +74,7 @@ function extOf(filePath: string): string {
 
 function kindFromExt(ext: string): FundusSourceKind | 'media-file' | null {
   if (ext === 'md') return 'markdown'
-  if (ext === 'txt' || ext === 'wiki') return 'text'
+  if (ext === 'txt' || ext === 'wiki' || ext === 'csv') return 'text'
   if (ext === 'json') return 'json-pack'
   if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return 'media-file'
   return null
@@ -220,6 +221,7 @@ export class FundusVault {
   readonly vaultDir: string
   readonly maxPassageChars: number
   private visionAdapters = new Map<string, FundusVisionAdapter>()
+  private galleyAdapter: GalleyServiceLike | null = null
 
   constructor(config: ResolvedFundusConfig) {
     this.vaultDir = config.vaultDir
@@ -329,6 +331,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     }
   }
 
+  setGalleyAdapter(galley: GalleyServiceLike | null): void {
+    this.galleyAdapter = galley
+  }
+
+  private isMediaSource(sourceId: string): boolean {
+    const row = this.db
+      .prepare('SELECT 1 AS ok FROM media_meta WHERE source_id = ?')
+      .get(sourceId) as { ok?: number } | undefined
+    return Boolean(row?.ok)
+  }
+
   private lookupPassage(passageId: string): { canonical_body: string; quote_sha256: string } | null {
     const row = this.db
       .prepare('SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?')
@@ -387,6 +400,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
               message: `Block ${block.id} (source_text) has no provenance metadata attached.`,
             })
           }
+          continue
+        }
+        const provSourceId = String(block.provenance.sourceId ?? '').trim()
+        if (
+          provSourceId.startsWith('src-') &&
+          block.type !== 'source_text' &&
+          this.isMediaSource(provSourceId)
+        ) {
+          // Verified archive media provenance on a figure/prose/task block has no text passages to match.
           continue
         }
         const text = galleyInlinesToText(block.body)
@@ -775,8 +797,101 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     )
   }
 
+  ingestBuffer(input: {
+    bytes: Buffer
+    filename: string
+    meta?: IngestMeta
+    caption?: string
+    attribution?: string
+    cwd?: string
+  }): Record<string, unknown> {
+    if (!Buffer.isBuffer(input.bytes) || input.bytes.length === 0) {
+      return { ok: false, code: 'EMPTY_CONTENT', message: 'Uploaded file is empty' }
+    }
+    const cleanName = basename(input.filename || 'upload.txt')
+    const ext = extOf(cleanName)
+    const kind = kindFromExt(ext)
+    const courseTag = input.cwd ? detectCourseTag(input.cwd) : null
+    const baseTags = courseTag
+      ? mergeTags(input.meta?.tags ?? [], [courseTag])
+      : normalizeTags(input.meta?.tags)
+    const effectiveMeta: IngestMeta = { ...(input.meta ?? {}), tags: baseTags }
+
+    const mediaSniff = sniffMedia(input.bytes)
+    if (kind === 'media-file' || (!kind && mediaSniff.ok)) {
+      if (!mediaSniff.ok) return mediaSniff as unknown as Record<string, unknown>
+      const blob = this.blobs.putBlob(input.bytes, mediaSniff.ext)
+      const sourceId = sourceIdFor('media', blob.sha256)
+      const title = effectiveMeta.title || basename(cleanName, extname(cleanName)) || cleanName
+      const caption = (input.caption ?? effectiveMeta.citation ?? title).trim()
+      this.upsertSourcePassages({
+        sourceId,
+        kind: 'media',
+        title,
+        meta: {
+          ...effectiveMeta,
+          originPath: cleanName,
+        },
+        blob,
+        tags: baseTags,
+        passages: [],
+        media: {
+          mimeType: mediaSniff.mimeType,
+          widthPx: mediaSniff.widthPx,
+          heightPx: mediaSniff.heightPx,
+          caption,
+          attribution: input.attribution ?? '',
+        },
+      })
+      return {
+        ok: true,
+        kind: 'media',
+        sourceId,
+        sha256: blob.sha256,
+        mimeType: mediaSniff.mimeType,
+        widthPx: mediaSniff.widthPx,
+        heightPx: mediaSniff.heightPx,
+        deduplicated: blob.deduplicated,
+      }
+    }
+
+    if (!kind) {
+      return {
+        ok: false,
+        code: 'UNSUPPORTED_FILE',
+        message: `Unsupported extension .${ext || '?'}`,
+      }
+    }
+
+    const raw = input.bytes.toString('utf8')
+    if (!raw.trim()) {
+      return { ok: false, code: 'EMPTY_CONTENT', message: `File is empty: ${cleanName}` }
+    }
+    if (kind === 'json-pack') {
+      return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: cleanName })
+    }
+    const fm = kind === 'markdown' ? parseYamlFrontmatter(raw) : {}
+    const mergedTags = mergeTags(baseTags, fm.tags ?? [])
+    return this.ingestText(
+      raw,
+      {
+        title: effectiveMeta.title || fm.title || basename(cleanName, extname(cleanName)) || cleanName,
+        citation: effectiveMeta.citation || fm.citation,
+        author: effectiveMeta.author || fm.author,
+        publishedDate: effectiveMeta.publishedDate || fm.publishedDate,
+        language: effectiveMeta.language || fm.language,
+        license: effectiveMeta.license || fm.license,
+        originUrl: effectiveMeta.originUrl || fm.originUrl,
+        originPath: cleanName,
+        tags: mergedTags,
+      },
+      kind,
+    )
+  }
+
   ingestDirectory(dirPath: string, meta: IngestMeta = {}): Record<string, unknown> {
     const sourceIds: string[] = []
+    const byKind = { documents: 0, media: 0 }
     let totalPassages = 0
     let deduplicatedBlobs = 0
     let ingestedSources = 0
@@ -811,13 +926,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         })
         if (res.ok) {
           if (Array.isArray(res.sourceIds)) {
+            const count = Number(res.ingestedSources ?? res.sourceIds.length)
             sourceIds.push(...(res.sourceIds as string[]))
-            ingestedSources += Number(res.ingestedSources ?? res.sourceIds.length)
+            ingestedSources += count
+            byKind.documents += count
             totalPassages += Number(res.totalPassages ?? 0)
             deduplicatedBlobs += Number(res.deduplicatedBlobs ?? 0)
           } else if (res.sourceId) {
             sourceIds.push(String(res.sourceId))
             ingestedSources += 1
+            if (kind === 'media-file') byKind.media += 1
+            else byKind.documents += 1
             totalPassages += Number(res.passageCount ?? 0)
             if (res.deduplicated) deduplicatedBlobs += 1
           }
@@ -827,7 +946,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
     }
     walk(dirPath, rootTags)
-    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, skippedFiles, sourceIds }
+    return {
+      ok: true,
+      ingestedSources,
+      byKind,
+      totalPassages,
+      deduplicatedBlobs,
+      skippedFiles,
+      sourceIds,
+      vaultStats: this.getStats(),
+    }
   }
 
   importMission(args: {
@@ -1152,8 +1280,35 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       return hits
     }
 
+    const vaultStats = this.getStats()
+    const buildSearchReceipt = (
+      rawRows: HitRow[],
+      exactTotal?: number,
+    ): Record<string, unknown> => {
+      const hasMore = rawRows.length > limit
+      const pageRows = rawRows.slice(0, limit)
+      const returnedCount = pageRows.length
+      const totalMatches =
+        exactTotal !== undefined
+          ? Math.max(exactTotal, returnedCount)
+          : hasMore
+            ? returnedCount + 1
+            : returnedCount
+      return {
+        ok: true,
+        query: input.query,
+        totalMatches,
+        returnedCount,
+        hasMore,
+        vaultStats,
+        hits: mapHits(pageRows),
+      }
+    }
+
     if (kind === 'source') {
       if (isBrowseQuery(input.query)) {
+        const totalSql = `SELECT COUNT(*) AS c FROM sources s WHERE 1=1 ${filterSql}`
+        const exactTotal = (this.db.prepare(totalSql).get(...params) as { c: number }).c
         const sql = `
           SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
                  s.license, s.tags_json, s.passage_count,
@@ -1163,12 +1318,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           ORDER BY s.updated_at DESC, s.source_id ASC
           LIMIT ?
         `
-        const rows = this.db.prepare(sql).all(...params, limit) as HitRow[]
-        return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+        const rows = this.db.prepare(sql).all(...params, limit + 1) as HitRow[]
+        return buildSearchReceipt(rows, exactTotal)
       }
       const { andExpr, orExpr, tokens } = sanitizeFts5Query(input.query)
       if (!tokens.length) {
-        return { ok: true, query: input.query, totalMatches: 0, hits: [] }
+        return buildSearchReceipt([], 0)
+      }
+      const queryCap = limit + 1
+      const countSourceMatch = (expr: string): number => {
+        const cSql = `
+          SELECT COUNT(DISTINCT s.source_id) AS c
+          FROM fundus_fts f
+          JOIN sources s ON s.source_id = f.source_id
+          WHERE fundus_fts MATCH ? ${filterSql}
+        `
+        return (this.db.prepare(cSql).get(expr, ...params) as { c: number }).c
       }
       const runSourceMatch = (expr: string) => {
         const sql = `
@@ -1183,22 +1348,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           ORDER BY rank ASC, s.source_id ASC
           LIMIT ?
         `
-        const rawRows = this.db.prepare(sql).all(expr, ...params, limit * 8) as HitRow[]
+        const rawRows = this.db.prepare(sql).all(expr, ...params, queryCap * 8) as HitRow[]
         const seen = new Set<string>()
         const deduped: HitRow[] = []
         for (const r of rawRows) {
           if (seen.has(r.source_id)) continue
           seen.add(r.source_id)
           deduped.push(r)
-          if (deduped.length >= limit) break
+          if (deduped.length >= queryCap) break
         }
         return deduped
       }
+      let activeExpr = andExpr
       let rows = runSourceMatch(andExpr)
       if (rows.length === 0 && tokens.length > 1) {
+        activeExpr = orExpr
         rows = runSourceMatch(orExpr)
       }
-      if (rows.length < limit) {
+      const ftsTotal = rows.length > 0 ? countSourceMatch(activeExpr) : 0
+      if (rows.length < queryCap) {
         const subToks = substringFallbackTokens(tokens)
         if (subToks.length) {
           const seen = new Set(rows.map((r) => r.source_id))
@@ -1225,19 +1393,26 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           `
           const extra = this.db
             .prepare(sql)
-            .all(...params, ...likeParams, limit * 4) as HitRow[]
+            .all(...params, ...likeParams, queryCap * 4) as HitRow[]
           for (const r of extra) {
             if (seen.has(r.source_id)) continue
             seen.add(r.source_id)
             rows.push(r)
-            if (rows.length >= limit) break
+            if (rows.length >= queryCap) break
           }
         }
       }
-      return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+      return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length))
     }
 
     if (isBrowseQuery(input.query)) {
+      const totalSql = `
+        SELECT COUNT(*) AS c
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        WHERE 1=1 ${filterSql}
+      `
+      const exactTotal = (this.db.prepare(totalSql).get(...params) as { c: number }).c
       const sql = `
         SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
                p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
@@ -1250,15 +1425,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ORDER BY s.updated_at DESC, f.entry_id ASC
         LIMIT ?
       `
-      const rows = this.db.prepare(sql).all(...params, limit) as HitRow[]
-      return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+      const rows = this.db.prepare(sql).all(...params, limit + 1) as HitRow[]
+      return buildSearchReceipt(rows, exactTotal)
     }
 
     const { andExpr, orExpr, tokens } = sanitizeFts5Query(input.query)
     if (!tokens.length) {
-      return { ok: true, query: input.query, totalMatches: 0, hits: [] }
+      return buildSearchReceipt([], 0)
     }
 
+    const queryCap = limit + 1
+    const countMatch = (expr: string): number => {
+      const cSql = `
+        SELECT COUNT(*) AS c
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        WHERE fundus_fts MATCH ? ${filterSql}
+      `
+      return (this.db.prepare(cSql).get(expr, ...params) as { c: number }).c
+    }
     const runMatch = (expr: string) => {
       const sql = `
         SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
@@ -1273,19 +1458,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ORDER BY rank ASC, f.entry_id ASC
         LIMIT ?
       `
-      return this.db.prepare(sql).all(expr, ...params, limit) as HitRow[]
+      return this.db.prepare(sql).all(expr, ...params, queryCap) as HitRow[]
     }
 
+    let activeExpr = andExpr
     let rows = runMatch(andExpr)
     if (rows.length === 0 && tokens.length > 1) {
+      activeExpr = orExpr
       rows = runMatch(orExpr)
     }
-    if (rows.length < limit) {
+    const ftsTotal = rows.length > 0 ? countMatch(activeExpr) : 0
+    if (rows.length < queryCap) {
       const subToks = substringFallbackTokens(tokens)
       if (subToks.length) {
         const seen = new Set(rows.map((r) => r.entry_id))
         const likePatterns = subToks.map(likeContainsPattern)
-        const need = limit - rows.length
+        const need = queryCap - rows.length
 
         const tagLangFilters: string[] = []
         const tagLangParams: Array<string | number | null> = []
@@ -1306,7 +1494,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             if (seen.has(r.entry_id)) continue
             seen.add(r.entry_id)
             rows.push(r)
-            if (rows.length >= limit) return true
+            if (rows.length >= queryCap) return true
           }
           return false
         }
@@ -1330,7 +1518,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             .prepare(sql)
             .all(...bodyParams, ...tagLangParams, need * 4) as HitRow[]
           if (appendExtra(extra)) {
-            return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+            return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length))
           }
         }
 
@@ -1360,7 +1548,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         }
       }
     }
-    return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) }
+    return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length))
   }
 
   read(input: { id: string; includePassages?: boolean }): Record<string, unknown> {
@@ -1426,6 +1614,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       blobPath,
       passageCount: src.passage_count,
       sha256: src.blob_sha256,
+      blobSha256: src.blob_sha256,
     }
     if (media) {
       Object.assign(base, {
@@ -1456,6 +1645,193 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }))
     }
     return base
+  }
+
+  async stageMediaToGalley(
+    args: {
+      sourceId?: string
+      packetId?: string
+      slotMode?: 'media-below' | 'media-right' | 'media-left'
+      insertBlock?: boolean
+      sheetId?: string
+    },
+    exec?: StudioTailToolExecContext,
+  ): Promise<Record<string, unknown>> {
+    const sourceId = String(args.sourceId ?? '').trim()
+    if (!/^src-[0-9a-f]{12}$/.test(sourceId)) {
+      return {
+        ok: false,
+        code: 'INVALID_ID',
+        message: 'sourceId (src-<12hex>) is required',
+      }
+    }
+    const src = this.db
+      .prepare('SELECT * FROM sources WHERE source_id = ?')
+      .get(sourceId) as Record<string, unknown> | undefined
+    if (!src) {
+      return { ok: false, code: 'NOT_FOUND', message: `Unknown Fundus source ${sourceId}` }
+    }
+    const media = this.db
+      .prepare('SELECT * FROM media_meta WHERE source_id = ?')
+      .get(sourceId) as Record<string, unknown> | undefined
+    if (!media) {
+      return {
+        ok: false,
+        code: 'NOT_MEDIA',
+        message: `Source ${sourceId} is a text source, not media (use fundus_read for text passages)`,
+      }
+    }
+    const bytes = this.blobs.readBlob(String(src.blob_rel_path))
+    if (!bytes || bytes.length === 0) {
+      return { ok: false, code: 'BLOB_MISSING', message: `Media blob missing on disk for ${sourceId}` }
+    }
+    if (!this.galleyAdapter) {
+      return {
+        ok: false,
+        code: 'GALLEY_UNAVAILABLE',
+        message: 'Galley service is not mounted in this profile',
+      }
+    }
+
+    const title = String(src.title || sourceId)
+    const rawCaption = String(media.caption || title).trim()
+    const attribution = String(media.attribution || src.citation || src.license || '').trim()
+    const captionWithAttribution =
+      attribution && !rawCaption.includes(attribution)
+        ? `${rawCaption} (${attribution})`
+        : rawCaption
+    const slotMode: 'media-below' | 'media-right' | 'media-left' =
+      args.slotMode === 'media-right' || args.slotMode === 'media-left'
+        ? args.slotMode
+        : 'media-below'
+    const provenance: SourceProvenanceLike = {
+      sourceId,
+      ...(attribution || title ? { citation: attribution || title } : {}),
+    }
+    const explicitPacketId =
+      typeof args.packetId === 'string' && args.packetId.trim() ? args.packetId.trim() : undefined
+    const sheetId =
+      typeof args.sheetId === 'string' && args.sheetId.trim() ? args.sheetId.trim() : undefined
+    const insertBlock = Boolean(args.insertBlock)
+
+    if (typeof this.galleyAdapter.stageMedia === 'function') {
+      try {
+        const receipt = await this.galleyAdapter.stageMedia({
+          cwd: exec?.cwd,
+          sessionId: exec?.sessionId,
+          packetId: explicitPacketId,
+          bytes,
+          mimeType: String(media.mime_type || 'image/png'),
+          title,
+          caption: captionWithAttribution,
+          slotMode,
+          provenance,
+          insertBlock,
+          sheetId,
+        })
+        return {
+          ok: true,
+          sourceId,
+          packetId: receipt.packetId,
+          assetId: receipt.assetId,
+          path: receipt.path,
+          mimeType: receipt.mimeType,
+          widthPx: receipt.widthPx,
+          heightPx: receipt.heightPx,
+          insertedBlockId: receipt.insertedBlockId ?? null,
+          recommendedSlot: receipt.recommendedSlot,
+          recommendedBlock: receipt.recommendedBlock,
+        }
+      } catch (err) {
+        const errCode = (err as { code?: string })?.code
+        const msg = err instanceof Error ? err.message : String(err)
+        return {
+          ok: false,
+          code: errCode === 'no_active_packet' ? 'NO_ACTIVE_PACKET' : 'STAGE_FAILED',
+          message: msg,
+        }
+      }
+    }
+
+    // Fallback when peer Galley lacks `stageMedia` (standalone / older Galley)
+    try {
+      const store = this.galleyAdapter.getStore(exec?.cwd)
+      const sessionPid =
+        !explicitPacketId && exec?.sessionId && typeof this.galleyAdapter.getSessionPacketId === 'function'
+          ? this.galleyAdapter.getSessionPacketId(exec.cwd, exec.sessionId)
+          : null
+      const pid = explicitPacketId ?? sessionPid ?? store.getActivePacket?.() ?? null
+      if (!pid) {
+        return {
+          ok: false,
+          code: 'NO_ACTIVE_PACKET',
+          message: 'No active Galley packet for this session (call galley_open first)',
+        }
+      }
+      const pkt = store.load?.(pid)
+      if (!pkt || typeof store.addAsset !== 'function') {
+        return { ok: false, code: 'PACKET_NOT_FOUND', message: `Packet ${pid} not found` }
+      }
+      const existingAssets = pkt.assets ?? {}
+      let n = pkt.nextAssetSeq ?? Object.keys(existingAssets).length + 1
+      while (`a${n}` in existingAssets) n++
+      const assetId = `a${n}`
+      const mimeType = String(media.mime_type || 'image/png')
+      const ext =
+        mimeType === 'image/jpeg'
+          ? 'jpg'
+          : mimeType === 'image/gif'
+            ? 'gif'
+            : mimeType === 'image/svg+xml'
+              ? 'svg'
+              : mimeType === 'image/webp'
+                ? 'webp'
+                : 'png'
+      const relPath = `assets/${assetId}.${ext}`
+      const widthPx = typeof media.width_px === 'number' ? media.width_px : 800
+      const heightPx = typeof media.height_px === 'number' ? media.height_px : 600
+      store.addAsset(
+        pid,
+        {
+          id: assetId,
+          path: relPath,
+          bytesSha256: String(src.blob_sha256),
+          mimeType,
+          widthPx,
+          heightPx,
+        },
+        bytes,
+      )
+      const recommendedSlot = {
+        mode: slotMode,
+        asset: { id: assetId, path: relPath, alt: title },
+      } as const
+      const recommendedBlock = {
+        type: 'prose' as const,
+        body: captionWithAttribution,
+        slot: recommendedSlot,
+        provenance,
+      }
+      return {
+        ok: true,
+        sourceId,
+        packetId: pid,
+        assetId,
+        path: relPath,
+        mimeType,
+        widthPx,
+        heightPx,
+        insertedBlockId: null,
+        recommendedSlot,
+        recommendedBlock,
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        code: 'STAGE_FAILED',
+        message: err instanceof Error ? err.message : String(err),
+      }
+    }
   }
 
   listTailTools(): readonly StudioTailToolDescriptor[] {
@@ -1539,6 +1915,36 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         },
         execute(args, exec) {
           return self.executeTailTool('fundus_tag_media', args, exec)
+        },
+      },
+      {
+        name: 'fundus_stage_media',
+        owner: PLUGIN,
+        category: 'archive-intake',
+        description:
+          'Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block.',
+        searchTerms: ['media', 'image', 'photo', 'map', 'stage', 'galley', 'insert', 'bild', 'foto', 'karte'],
+        parametersSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['sourceId'],
+          properties: {
+            sourceId: { type: 'string', description: 'Fundus media source id (src-<12hex>)' },
+            packetId: { type: 'string', description: 'Optional target Galley packet id (defaults to active session packet)' },
+            slotMode: {
+              type: 'string',
+              enum: ['media-below', 'media-right', 'media-left'],
+              description: 'Layout slot mode (default media-below)',
+            },
+            insertBlock: {
+              type: 'boolean',
+              description: 'When true, also append a prose+media block directly onto the sheet',
+            },
+            sheetId: { type: 'string', description: 'Optional target sheet id when insertBlock is true' },
+          },
+        },
+        execute(args, exec) {
+          return self.executeTailTool('fundus_stage_media', args, exec)
         },
       },
       {
@@ -1635,6 +2041,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           cwd: exec?.cwd,
         })
       }
+      case 'fundus_stage_media':
+        return this.stageMediaToGalley(
+          {
+            sourceId: typeof args.sourceId === 'string' ? args.sourceId : undefined,
+            packetId: typeof args.packetId === 'string' ? args.packetId : undefined,
+            slotMode:
+              args.slotMode === 'media-right' ||
+              args.slotMode === 'media-left' ||
+              args.slotMode === 'media-below'
+                ? args.slotMode
+                : undefined,
+            insertBlock: Boolean(args.insertBlock),
+            sheetId: typeof args.sheetId === 'string' ? args.sheetId : undefined,
+          },
+          exec,
+        )
       case 'fundus_delete': {
         if (typeof args.sourceId !== 'string') {
           return { ok: false, code: 'MISSING_FIELDS', message: 'sourceId is required' }

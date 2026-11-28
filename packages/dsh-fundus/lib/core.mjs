@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.3";
+var VERSION = "0.1.4";
 
 // src/core/config.ts
 import { homedir } from "node:os";
@@ -516,6 +516,7 @@ function verifyQuote(input, lookup) {
     expectedBody = joined;
   }
   const provHash = input.provenance.quoteSha256;
+  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId})`;
   if (sourceId.startsWith("pas-") && actualHash === expectedSha) {
     if (provHash === void 0 || provHash === expectedSha || provHash === actualHash) {
       return {
@@ -532,37 +533,52 @@ function verifyQuote(input, lookup) {
       sourceId,
       canonicalSha256: actualHash,
       expectedSha256: expectedSha,
-      message: `quoteSha256 mismatch for ${sourceId}`
+      message: hashMismatchMessage
     };
   }
-  const parts = canon.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0);
-  if (parts.length === 0 || parts.some((p) => p.length < 12)) {
+  const checkExcerptSegments = (candidate) => {
+    const parts = candidate.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0);
+    if (parts.length === 0 || parts.some((p) => p.length < 12)) {
+      return {
+        ok: false,
+        message: "Quoted text diverges from verbatim archive source (segment too short or empty)"
+      };
+    }
+    let searchFrom = 0;
+    for (const part of parts) {
+      const idx = expectedBody.indexOf(part, searchFrom);
+      if (idx < 0) {
+        const preview = part.length > 48 ? `${part.slice(0, 48)}\u2026` : part;
+        return {
+          ok: false,
+          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`
+        };
+      }
+      searchFrom = idx + part.length;
+    }
+    return { ok: true };
+  };
+  let segCheck = checkExcerptSegments(canon);
+  let strippedHash;
+  if (!segCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
+    const unwrapped = canon.slice(1, -1).trim();
+    const retry = checkExcerptSegments(unwrapped);
+    if (retry.ok) {
+      segCheck = retry;
+      strippedHash = computeQuoteSha256(unwrapped);
+    }
+  }
+  if (!segCheck.ok) {
     return {
       ok: false,
       code: "FUNDUS_QUOTE_DRIFT",
       sourceId,
       canonicalSha256: actualHash,
       expectedSha256: expectedSha,
-      message: `Quoted text diverges from verbatim archive source (segment too short or empty)`
+      message: segCheck.message
     };
   }
-  let searchFrom = 0;
-  for (const part of parts) {
-    const idx = expectedBody.indexOf(part, searchFrom);
-    if (idx < 0) {
-      const preview = part.length > 48 ? `${part.slice(0, 48)}\u2026` : part;
-      return {
-        ok: false,
-        code: "FUNDUS_QUOTE_DRIFT",
-        sourceId,
-        canonicalSha256: actualHash,
-        expectedSha256: expectedSha,
-        message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`
-      };
-    }
-    searchFrom = idx + part.length;
-  }
-  if (provHash === void 0 || provHash === actualHash || expectedSha !== void 0 && provHash === expectedSha) {
+  if (provHash === void 0 || provHash === actualHash || strippedHash !== void 0 && provHash === strippedHash || expectedSha !== void 0 && provHash === expectedSha) {
     return {
       ok: true,
       code: "VERIFIED_EXCERPT",
@@ -577,7 +593,7 @@ function verifyQuote(input, lookup) {
     sourceId,
     canonicalSha256: actualHash,
     expectedSha256: expectedSha,
-    message: `quoteSha256 mismatch for ${sourceId}`
+    message: hashMismatchMessage
   };
 }
 
@@ -643,7 +659,7 @@ function extOf(filePath) {
 }
 function kindFromExt(ext) {
   if (ext === "md") return "markdown";
-  if (ext === "txt" || ext === "wiki") return "text";
+  if (ext === "txt" || ext === "wiki" || ext === "csv") return "text";
   if (ext === "json") return "json-pack";
   if (["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(ext)) return "media-file";
   return null;
@@ -755,6 +771,7 @@ var FundusVault = class {
   vaultDir;
   maxPassageChars;
   visionAdapters = /* @__PURE__ */ new Map();
+  galleyAdapter = null;
   constructor(config) {
     this.vaultDir = config.vaultDir;
     this.maxPassageChars = config.maxPassageChars;
@@ -848,6 +865,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       this.visionAdapters.delete(adapter.id);
     };
   }
+  setGalleyAdapter(galley) {
+    this.galleyAdapter = galley;
+  }
+  isMediaSource(sourceId) {
+    const row = this.db.prepare("SELECT 1 AS ok FROM media_meta WHERE source_id = ?").get(sourceId);
+    return Boolean(row?.ok);
+  }
   lookupPassage(passageId) {
     const row = this.db.prepare("SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?").get(passageId);
     return row ?? null;
@@ -884,6 +908,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
               message: `Block ${block.id} (source_text) has no provenance metadata attached.`
             });
           }
+          continue;
+        }
+        const provSourceId = String(block.provenance.sourceId ?? "").trim();
+        if (provSourceId.startsWith("src-") && block.type !== "source_text" && this.isMediaSource(provSourceId)) {
           continue;
         }
         const text = galleyInlinesToText(block.body);
@@ -1216,8 +1244,88 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       kind
     );
   }
+  ingestBuffer(input) {
+    if (!Buffer.isBuffer(input.bytes) || input.bytes.length === 0) {
+      return { ok: false, code: "EMPTY_CONTENT", message: "Uploaded file is empty" };
+    }
+    const cleanName = basename(input.filename || "upload.txt");
+    const ext = extOf(cleanName);
+    const kind = kindFromExt(ext);
+    const courseTag = input.cwd ? detectCourseTag(input.cwd) : null;
+    const baseTags = courseTag ? mergeTags(input.meta?.tags ?? [], [courseTag]) : normalizeTags(input.meta?.tags);
+    const effectiveMeta = { ...input.meta ?? {}, tags: baseTags };
+    const mediaSniff = sniffMedia(input.bytes);
+    if (kind === "media-file" || !kind && mediaSniff.ok) {
+      if (!mediaSniff.ok) return mediaSniff;
+      const blob = this.blobs.putBlob(input.bytes, mediaSniff.ext);
+      const sourceId = sourceIdFor("media", blob.sha256);
+      const title = effectiveMeta.title || basename(cleanName, extname(cleanName)) || cleanName;
+      const caption = (input.caption ?? effectiveMeta.citation ?? title).trim();
+      this.upsertSourcePassages({
+        sourceId,
+        kind: "media",
+        title,
+        meta: {
+          ...effectiveMeta,
+          originPath: cleanName
+        },
+        blob,
+        tags: baseTags,
+        passages: [],
+        media: {
+          mimeType: mediaSniff.mimeType,
+          widthPx: mediaSniff.widthPx,
+          heightPx: mediaSniff.heightPx,
+          caption,
+          attribution: input.attribution ?? ""
+        }
+      });
+      return {
+        ok: true,
+        kind: "media",
+        sourceId,
+        sha256: blob.sha256,
+        mimeType: mediaSniff.mimeType,
+        widthPx: mediaSniff.widthPx,
+        heightPx: mediaSniff.heightPx,
+        deduplicated: blob.deduplicated
+      };
+    }
+    if (!kind) {
+      return {
+        ok: false,
+        code: "UNSUPPORTED_FILE",
+        message: `Unsupported extension .${ext || "?"}`
+      };
+    }
+    const raw = input.bytes.toString("utf8");
+    if (!raw.trim()) {
+      return { ok: false, code: "EMPTY_CONTENT", message: `File is empty: ${cleanName}` };
+    }
+    if (kind === "json-pack") {
+      return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: cleanName });
+    }
+    const fm = kind === "markdown" ? parseYamlFrontmatter(raw) : {};
+    const mergedTags = mergeTags(baseTags, fm.tags ?? []);
+    return this.ingestText(
+      raw,
+      {
+        title: effectiveMeta.title || fm.title || basename(cleanName, extname(cleanName)) || cleanName,
+        citation: effectiveMeta.citation || fm.citation,
+        author: effectiveMeta.author || fm.author,
+        publishedDate: effectiveMeta.publishedDate || fm.publishedDate,
+        language: effectiveMeta.language || fm.language,
+        license: effectiveMeta.license || fm.license,
+        originUrl: effectiveMeta.originUrl || fm.originUrl,
+        originPath: cleanName,
+        tags: mergedTags
+      },
+      kind
+    );
+  }
   ingestDirectory(dirPath, meta = {}) {
     const sourceIds = [];
+    const byKind = { documents: 0, media: 0 };
     let totalPassages = 0;
     let deduplicatedBlobs = 0;
     let ingestedSources = 0;
@@ -1251,13 +1359,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         });
         if (res.ok) {
           if (Array.isArray(res.sourceIds)) {
+            const count = Number(res.ingestedSources ?? res.sourceIds.length);
             sourceIds.push(...res.sourceIds);
-            ingestedSources += Number(res.ingestedSources ?? res.sourceIds.length);
+            ingestedSources += count;
+            byKind.documents += count;
             totalPassages += Number(res.totalPassages ?? 0);
             deduplicatedBlobs += Number(res.deduplicatedBlobs ?? 0);
           } else if (res.sourceId) {
             sourceIds.push(String(res.sourceId));
             ingestedSources += 1;
+            if (kind === "media-file") byKind.media += 1;
+            else byKind.documents += 1;
             totalPassages += Number(res.passageCount ?? 0);
             if (res.deduplicated) deduplicatedBlobs += 1;
           }
@@ -1267,7 +1379,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
     };
     walk(dirPath, rootTags);
-    return { ok: true, ingestedSources, totalPassages, deduplicatedBlobs, skippedFiles, sourceIds };
+    return {
+      ok: true,
+      ingestedSources,
+      byKind,
+      totalPassages,
+      deduplicatedBlobs,
+      skippedFiles,
+      sourceIds,
+      vaultStats: this.getStats()
+    };
   }
   importMission(args) {
     const root = resolveMissionsRoot(args.cwd, args.missionsDir);
@@ -1524,8 +1645,26 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
       return hits;
     };
+    const vaultStats = this.getStats();
+    const buildSearchReceipt = (rawRows, exactTotal) => {
+      const hasMore = rawRows.length > limit;
+      const pageRows = rawRows.slice(0, limit);
+      const returnedCount = pageRows.length;
+      const totalMatches = exactTotal !== void 0 ? Math.max(exactTotal, returnedCount) : hasMore ? returnedCount + 1 : returnedCount;
+      return {
+        ok: true,
+        query: input.query,
+        totalMatches,
+        returnedCount,
+        hasMore,
+        vaultStats,
+        hits: mapHits(pageRows)
+      };
+    };
     if (kind === "source") {
       if (isBrowseQuery(input.query)) {
+        const totalSql = `SELECT COUNT(*) AS c FROM sources s WHERE 1=1 ${filterSql}`;
+        const exactTotal = this.db.prepare(totalSql).get(...params).c;
         const sql = `
           SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
                  s.license, s.tags_json, s.passage_count,
@@ -1535,13 +1674,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           ORDER BY s.updated_at DESC, s.source_id ASC
           LIMIT ?
         `;
-        const rows3 = this.db.prepare(sql).all(...params, limit);
-        return { ok: true, query: input.query, totalMatches: rows3.length, hits: mapHits(rows3) };
+        const rows3 = this.db.prepare(sql).all(...params, limit + 1);
+        return buildSearchReceipt(rows3, exactTotal);
       }
       const { andExpr: andExpr2, orExpr: orExpr2, tokens: tokens2 } = sanitizeFts5Query(input.query);
       if (!tokens2.length) {
-        return { ok: true, query: input.query, totalMatches: 0, hits: [] };
+        return buildSearchReceipt([], 0);
       }
+      const queryCap2 = limit + 1;
+      const countSourceMatch = (expr) => {
+        const cSql = `
+          SELECT COUNT(DISTINCT s.source_id) AS c
+          FROM fundus_fts f
+          JOIN sources s ON s.source_id = f.source_id
+          WHERE fundus_fts MATCH ? ${filterSql}
+        `;
+        return this.db.prepare(cSql).get(expr, ...params).c;
+      };
       const runSourceMatch = (expr) => {
         const sql = `
           SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
@@ -1555,22 +1704,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           ORDER BY rank ASC, s.source_id ASC
           LIMIT ?
         `;
-        const rawRows = this.db.prepare(sql).all(expr, ...params, limit * 8);
+        const rawRows = this.db.prepare(sql).all(expr, ...params, queryCap2 * 8);
         const seen = /* @__PURE__ */ new Set();
         const deduped = [];
         for (const r of rawRows) {
           if (seen.has(r.source_id)) continue;
           seen.add(r.source_id);
           deduped.push(r);
-          if (deduped.length >= limit) break;
+          if (deduped.length >= queryCap2) break;
         }
         return deduped;
       };
+      let activeExpr2 = andExpr2;
       let rows2 = runSourceMatch(andExpr2);
       if (rows2.length === 0 && tokens2.length > 1) {
+        activeExpr2 = orExpr2;
         rows2 = runSourceMatch(orExpr2);
       }
-      if (rows2.length < limit) {
+      const ftsTotal2 = rows2.length > 0 ? countSourceMatch(activeExpr2) : 0;
+      if (rows2.length < queryCap2) {
         const subToks = substringFallbackTokens(tokens2);
         if (subToks.length) {
           const seen = new Set(rows2.map((r) => r.source_id));
@@ -1592,18 +1744,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             ORDER BY s.source_id ASC
             LIMIT ?
           `;
-          const extra = this.db.prepare(sql).all(...params, ...likeParams, limit * 4);
+          const extra = this.db.prepare(sql).all(...params, ...likeParams, queryCap2 * 4);
           for (const r of extra) {
             if (seen.has(r.source_id)) continue;
             seen.add(r.source_id);
             rows2.push(r);
-            if (rows2.length >= limit) break;
+            if (rows2.length >= queryCap2) break;
           }
         }
       }
-      return { ok: true, query: input.query, totalMatches: rows2.length, hits: mapHits(rows2) };
+      return buildSearchReceipt(rows2, Math.max(ftsTotal2, rows2.length));
     }
     if (isBrowseQuery(input.query)) {
+      const totalSql = `
+        SELECT COUNT(*) AS c
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        WHERE 1=1 ${filterSql}
+      `;
+      const exactTotal = this.db.prepare(totalSql).get(...params).c;
       const sql = `
         SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
                p.locator, p.quote_sha256, substr(COALESCE(p.body, f.body), 1, 240) AS snippet,
@@ -1616,13 +1775,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ORDER BY s.updated_at DESC, f.entry_id ASC
         LIMIT ?
       `;
-      const rows2 = this.db.prepare(sql).all(...params, limit);
-      return { ok: true, query: input.query, totalMatches: rows2.length, hits: mapHits(rows2) };
+      const rows2 = this.db.prepare(sql).all(...params, limit + 1);
+      return buildSearchReceipt(rows2, exactTotal);
     }
     const { andExpr, orExpr, tokens } = sanitizeFts5Query(input.query);
     if (!tokens.length) {
-      return { ok: true, query: input.query, totalMatches: 0, hits: [] };
+      return buildSearchReceipt([], 0);
     }
+    const queryCap = limit + 1;
+    const countMatch = (expr) => {
+      const cSql = `
+        SELECT COUNT(*) AS c
+        FROM fundus_fts f
+        JOIN sources s ON s.source_id = f.source_id
+        WHERE fundus_fts MATCH ? ${filterSql}
+      `;
+      return this.db.prepare(cSql).get(expr, ...params).c;
+    };
     const runMatch = (expr) => {
       const sql = `
         SELECT f.entry_id, f.entry_kind, f.source_id, s.title, s.citation, s.license, s.tags_json,
@@ -1637,18 +1806,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ORDER BY rank ASC, f.entry_id ASC
         LIMIT ?
       `;
-      return this.db.prepare(sql).all(expr, ...params, limit);
+      return this.db.prepare(sql).all(expr, ...params, queryCap);
     };
+    let activeExpr = andExpr;
     let rows = runMatch(andExpr);
     if (rows.length === 0 && tokens.length > 1) {
+      activeExpr = orExpr;
       rows = runMatch(orExpr);
     }
-    if (rows.length < limit) {
+    const ftsTotal = rows.length > 0 ? countMatch(activeExpr) : 0;
+    if (rows.length < queryCap) {
       const subToks = substringFallbackTokens(tokens);
       if (subToks.length) {
         const seen = new Set(rows.map((r) => r.entry_id));
         const likePatterns = subToks.map(likeContainsPattern);
-        const need = limit - rows.length;
+        const need = queryCap - rows.length;
         const tagLangFilters = [];
         const tagLangParams = [];
         if (tag) {
@@ -1667,7 +1839,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             if (seen.has(r.entry_id)) continue;
             seen.add(r.entry_id);
             rows.push(r);
-            if (rows.length >= limit) return true;
+            if (rows.length >= queryCap) return true;
           }
           return false;
         };
@@ -1686,7 +1858,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           `;
           const extra = this.db.prepare(sql).all(...bodyParams, ...tagLangParams, need * 4);
           if (appendExtra(extra)) {
-            return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) };
+            return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length));
           }
         }
         if (kind === "all" || kind === "media") {
@@ -1710,7 +1882,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         }
       }
     }
-    return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) };
+    return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length));
   }
   read(input) {
     const id = String(input.id ?? "").trim();
@@ -1766,7 +1938,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       tags: normalizeTags(JSON.parse(String(src.tags_json || "[]"))),
       blobPath,
       passageCount: src.passage_count,
-      sha256: src.blob_sha256
+      sha256: src.blob_sha256,
+      blobSha256: src.blob_sha256
     };
     if (media) {
       Object.assign(base, {
@@ -1795,6 +1968,155 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }));
     }
     return base;
+  }
+  async stageMediaToGalley(args, exec) {
+    const sourceId = String(args.sourceId ?? "").trim();
+    if (!/^src-[0-9a-f]{12}$/.test(sourceId)) {
+      return {
+        ok: false,
+        code: "INVALID_ID",
+        message: "sourceId (src-<12hex>) is required"
+      };
+    }
+    const src = this.db.prepare("SELECT * FROM sources WHERE source_id = ?").get(sourceId);
+    if (!src) {
+      return { ok: false, code: "NOT_FOUND", message: `Unknown Fundus source ${sourceId}` };
+    }
+    const media = this.db.prepare("SELECT * FROM media_meta WHERE source_id = ?").get(sourceId);
+    if (!media) {
+      return {
+        ok: false,
+        code: "NOT_MEDIA",
+        message: `Source ${sourceId} is a text source, not media (use fundus_read for text passages)`
+      };
+    }
+    const bytes = this.blobs.readBlob(String(src.blob_rel_path));
+    if (!bytes || bytes.length === 0) {
+      return { ok: false, code: "BLOB_MISSING", message: `Media blob missing on disk for ${sourceId}` };
+    }
+    if (!this.galleyAdapter) {
+      return {
+        ok: false,
+        code: "GALLEY_UNAVAILABLE",
+        message: "Galley service is not mounted in this profile"
+      };
+    }
+    const title = String(src.title || sourceId);
+    const rawCaption = String(media.caption || title).trim();
+    const attribution = String(media.attribution || src.citation || src.license || "").trim();
+    const captionWithAttribution = attribution && !rawCaption.includes(attribution) ? `${rawCaption} (${attribution})` : rawCaption;
+    const slotMode = args.slotMode === "media-right" || args.slotMode === "media-left" ? args.slotMode : "media-below";
+    const provenance = {
+      sourceId,
+      ...attribution || title ? { citation: attribution || title } : {}
+    };
+    const explicitPacketId = typeof args.packetId === "string" && args.packetId.trim() ? args.packetId.trim() : void 0;
+    const sheetId = typeof args.sheetId === "string" && args.sheetId.trim() ? args.sheetId.trim() : void 0;
+    const insertBlock = Boolean(args.insertBlock);
+    if (typeof this.galleyAdapter.stageMedia === "function") {
+      try {
+        const receipt = await this.galleyAdapter.stageMedia({
+          cwd: exec?.cwd,
+          sessionId: exec?.sessionId,
+          packetId: explicitPacketId,
+          bytes,
+          mimeType: String(media.mime_type || "image/png"),
+          title,
+          caption: captionWithAttribution,
+          slotMode,
+          provenance,
+          insertBlock,
+          sheetId
+        });
+        return {
+          ok: true,
+          sourceId,
+          packetId: receipt.packetId,
+          assetId: receipt.assetId,
+          path: receipt.path,
+          mimeType: receipt.mimeType,
+          widthPx: receipt.widthPx,
+          heightPx: receipt.heightPx,
+          insertedBlockId: receipt.insertedBlockId ?? null,
+          recommendedSlot: receipt.recommendedSlot,
+          recommendedBlock: receipt.recommendedBlock
+        };
+      } catch (err) {
+        const errCode = err?.code;
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          code: errCode === "no_active_packet" ? "NO_ACTIVE_PACKET" : "STAGE_FAILED",
+          message: msg
+        };
+      }
+    }
+    try {
+      const store = this.galleyAdapter.getStore(exec?.cwd);
+      const sessionPid = !explicitPacketId && exec?.sessionId && typeof this.galleyAdapter.getSessionPacketId === "function" ? this.galleyAdapter.getSessionPacketId(exec.cwd, exec.sessionId) : null;
+      const pid = explicitPacketId ?? sessionPid ?? store.getActivePacket?.() ?? null;
+      if (!pid) {
+        return {
+          ok: false,
+          code: "NO_ACTIVE_PACKET",
+          message: "No active Galley packet for this session (call galley_open first)"
+        };
+      }
+      const pkt = store.load?.(pid);
+      if (!pkt || typeof store.addAsset !== "function") {
+        return { ok: false, code: "PACKET_NOT_FOUND", message: `Packet ${pid} not found` };
+      }
+      const existingAssets = pkt.assets ?? {};
+      let n = pkt.nextAssetSeq ?? Object.keys(existingAssets).length + 1;
+      while (`a${n}` in existingAssets) n++;
+      const assetId = `a${n}`;
+      const mimeType = String(media.mime_type || "image/png");
+      const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/gif" ? "gif" : mimeType === "image/svg+xml" ? "svg" : mimeType === "image/webp" ? "webp" : "png";
+      const relPath = `assets/${assetId}.${ext}`;
+      const widthPx = typeof media.width_px === "number" ? media.width_px : 800;
+      const heightPx = typeof media.height_px === "number" ? media.height_px : 600;
+      store.addAsset(
+        pid,
+        {
+          id: assetId,
+          path: relPath,
+          bytesSha256: String(src.blob_sha256),
+          mimeType,
+          widthPx,
+          heightPx
+        },
+        bytes
+      );
+      const recommendedSlot = {
+        mode: slotMode,
+        asset: { id: assetId, path: relPath, alt: title }
+      };
+      const recommendedBlock = {
+        type: "prose",
+        body: captionWithAttribution,
+        slot: recommendedSlot,
+        provenance
+      };
+      return {
+        ok: true,
+        sourceId,
+        packetId: pid,
+        assetId,
+        path: relPath,
+        mimeType,
+        widthPx,
+        heightPx,
+        insertedBlockId: null,
+        recommendedSlot,
+        recommendedBlock
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        code: "STAGE_FAILED",
+        message: err instanceof Error ? err.message : String(err)
+      };
+    }
   }
   listTailTools() {
     const self = this;
@@ -1877,6 +2199,35 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         },
         execute(args, exec) {
           return self.executeTailTool("fundus_tag_media", args, exec);
+        }
+      },
+      {
+        name: "fundus_stage_media",
+        owner: PLUGIN,
+        category: "archive-intake",
+        description: "Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block.",
+        searchTerms: ["media", "image", "photo", "map", "stage", "galley", "insert", "bild", "foto", "karte"],
+        parametersSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["sourceId"],
+          properties: {
+            sourceId: { type: "string", description: "Fundus media source id (src-<12hex>)" },
+            packetId: { type: "string", description: "Optional target Galley packet id (defaults to active session packet)" },
+            slotMode: {
+              type: "string",
+              enum: ["media-below", "media-right", "media-left"],
+              description: "Layout slot mode (default media-below)"
+            },
+            insertBlock: {
+              type: "boolean",
+              description: "When true, also append a prose+media block directly onto the sheet"
+            },
+            sheetId: { type: "string", description: "Optional target sheet id when insertBlock is true" }
+          }
+        },
+        execute(args, exec) {
+          return self.executeTailTool("fundus_stage_media", args, exec);
         }
       },
       {
@@ -1968,6 +2319,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           cwd: exec?.cwd
         });
       }
+      case "fundus_stage_media":
+        return this.stageMediaToGalley(
+          {
+            sourceId: typeof args.sourceId === "string" ? args.sourceId : void 0,
+            packetId: typeof args.packetId === "string" ? args.packetId : void 0,
+            slotMode: args.slotMode === "media-right" || args.slotMode === "media-left" || args.slotMode === "media-below" ? args.slotMode : void 0,
+            insertBlock: Boolean(args.insertBlock),
+            sheetId: typeof args.sheetId === "string" ? args.sheetId : void 0
+          },
+          exec
+        );
       case "fundus_delete": {
         if (typeof args.sourceId !== "string") {
           return { ok: false, code: "MISSING_FIELDS", message: "sourceId is required" };
