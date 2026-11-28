@@ -27,6 +27,9 @@
 - id: ui-plugin-manager
   disabled: true
 
+- id: ui-trajectory
+  disabled: true
+
 - id: ui-settings-web-search
   disabled: true
 

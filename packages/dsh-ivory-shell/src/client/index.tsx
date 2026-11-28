@@ -16,6 +16,7 @@ import {
   createIvoryDeskStore,
   insertComposerMention,
   openCourseConversation,
+  readCurrentLocale,
   restoreMainConversationPanel,
   safeClientGet,
 } from './deskClient.ts'
@@ -45,6 +46,7 @@ export {
   isManualRightbarTabTarget,
   openCourseConversation,
   readAutoFollowPref,
+  readCurrentLocale,
   restoreMainConversationPanel,
   shouldTriggerAutoFollow,
   writeAutoFollowPref,

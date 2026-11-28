@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",

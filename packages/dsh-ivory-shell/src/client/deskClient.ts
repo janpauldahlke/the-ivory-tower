@@ -329,11 +329,10 @@ export function safeClientGet<T>(ctx: Context, key: string): T | undefined {
 
 export function readCurrentLocale(ctx: Context): IvoryLocale {
   const locSvc = safeClientGet<Context['locale']>(ctx, 'locale')
-  const raw =
-    locSvc?.current ??
-    locSvc?.locale ??
-    locSvc?.getLocale?.() ??
-    (typeof navigator !== 'undefined' ? navigator.language : 'en')
+  const explicit = [locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0,
+  )
+  const raw = explicit ?? (typeof navigator !== 'undefined' ? navigator.language : 'en')
   return normalizeLocale(raw)
 }
 

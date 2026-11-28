@@ -1,6 +1,6 @@
 # dsh-ivory-shell
 
-> **Version:** `0.1.1` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`)
+> **Version:** `0.1.2` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`)
 
 `dsh-ivory-shell` transforms DeepSeek Harness into a **calm, paper-first Document, Research & Curriculum Co-Authoring Studio** with **zero upstream fork**.
 
@@ -14,7 +14,7 @@
    - `sidebar.workspaces` — **Noun-First Studio Shelf**: Course switcher (`+ New course`), `[+ New]`, live Galley **`DOCUMENTS`** (`○ draft · ◐ staged · ● clean · ▲ stale`), extensible companion sections (`SOURCES` / `UNIT PLAN`), and Course-scoped **`CONVERSATIONS`** disclosure — guarded by a **Turn-Busy Lock** (`◐ Working… · Stop to switch`) whenever a turn is streaming while keeping `Stop` unlocked.
    - `conversation.hero.brand.mark` & `conversation.hero.frame` — Centered **`720px` Paper Start Desk** with starter task cards (live `GalleyTemplateBlueprint` cards or 3 domain-neutral fallbacks) and a **Continue** row, preserving `{children}` in a stable Fiber slot across `hero === true ↔ false` so the composer `<textarea>` never remounts.
    - `conversation.input.dock` — **Staged Review Banner** (`◐ Nothing was overwritten. {count} drafts await your hand.` + `[Review]`) when the session's active Galley document holds pending proposals.
-   - `shell.bottom` — **Quiet Bottom Status Bar** (`26px`) showing live connection/turn status on the left and Course + active document proof state on the right.
+   - `shell.bottom` — **Quiet Bottom Status Bar** (`26px`) anchoring Course + active document proof state on the left and consolidating polite `👁️ Follow` + unified Stage Monitor / Turn Status at the far bottom-right.
 5. **Bilingual EN / DE Support:** Complete key-matched English and German client dictionaries (`src/shared/i18n.ts`) plus Plugin Manager display manifests (`locale/en.json`, `locale/de.json`, `icon.svg`).
 
 ## Host Service (`ctx.ivoryShell`) & HTTP Routes

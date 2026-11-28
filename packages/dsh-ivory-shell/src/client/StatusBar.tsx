@@ -1,8 +1,8 @@
 /**
  * Quiet Bottom Status Bar (`shell.bottom`, `priority: -10`).
- * Left: truthful turn state (`● Ready` / `◐ Working…`) with workspace/session tooltip.
- * Right: live multi-organ stage monitor (`🔍 Web Mission` / `🏛️ Fundus` / `📐 Plates` / `📄 Galley`),
- * polite `👁️ Follow` toggle, active Course title, and active Galley document proof summary.
+ * Left: calm workspace/noun anchor (`{courseTitle}` + active Galley document proof summary).
+ * Right: polite `👁️ Follow` toggle + unified live execution pill (`◐` + live organ stage pill
+ * when active, or `◐ Working…` / `● Ready` when idle — zero duplicate `"Working…"` text).
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
@@ -254,33 +254,23 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     if (runtime.activeCwd) leftTooltipParts.push(runtime.activeCwd)
     const leftTooltip = leftTooltipParts.join(' · ')
 
+    const showLiveStagePill = Boolean(runtime.isTurnBusy && liveActivity)
+
     return (
       <footer className="ivory-status-bar" data-testid="ivory-status-bar">
-        <div className="ivory-status-side" title={leftTooltip || undefined}>
-          <span className="ivory-dot" data-status={runtime.anySessionBusy ? 'staged' : 'clean'}>
-            {runtime.anySessionBusy ? '◐' : '●'}
-          </span>
-          <span>
-            {runtime.anySessionBusy
-              ? translate(locale, 'statusWorking')
-              : translate(locale, 'statusReady')}
-          </span>
+        <div className="ivory-status-side" data-testid="ivory-status-left">
+          <span>{courseTitle}</span>
+          {activeDoc ? (
+            <>
+              <span>·</span>
+              <span data-testid="ivory-status-doc-summary">
+                {formatActiveDocProof(activeDoc, locale)}
+              </span>
+            </>
+          ) : null}
         </div>
 
-        <div className="ivory-status-side">
-          {runtime.isTurnBusy && liveActivity ? (
-            <button
-              type="button"
-              className="ivory-status-pill"
-              data-testid="ivory-live-stage-pill"
-              data-organ={liveActivity.organ}
-              title={liveActivity.label || liveActivity.tool}
-              onClick={() => openRightTabSafe(ctx, liveActivity.organ)}
-            >
-              {formatLiveStagePill(liveActivity, locale)}
-            </button>
-          ) : null}
-
+        <div className="ivory-status-side" data-testid="ivory-status-right">
           <button
             type="button"
             className="ivory-status-pill"
@@ -292,15 +282,36 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
             {translate(locale, 'followLabel')}
           </button>
 
-          <span>{courseTitle}</span>
-          {activeDoc ? (
-            <>
-              <span>·</span>
-              <span data-testid="ivory-status-doc-summary">
-                {formatActiveDocProof(activeDoc, locale)}
+          {showLiveStagePill && liveActivity ? (
+            <button
+              type="button"
+              className="ivory-status-pill"
+              data-testid="ivory-live-stage-pill"
+              data-organ={liveActivity.organ}
+              title={liveActivity.label || liveActivity.tool}
+              onClick={() => openRightTabSafe(ctx, liveActivity.organ)}
+            >
+              <span className="ivory-dot" data-status="staged">
+                ◐
               </span>
-            </>
-          ) : null}
+              <span>{formatLiveStagePill(liveActivity, locale)}</span>
+            </button>
+          ) : (
+            <span
+              className="ivory-status-side"
+              data-testid="ivory-turn-status"
+              title={leftTooltip || undefined}
+            >
+              <span className="ivory-dot" data-status={runtime.anySessionBusy ? 'staged' : 'clean'}>
+                {runtime.anySessionBusy ? '◐' : '●'}
+              </span>
+              <span>
+                {runtime.anySessionBusy
+                  ? translate(locale, 'statusWorking')
+                  : translate(locale, 'statusReady')}
+              </span>
+            </span>
+          )}
         </div>
       </footer>
     )

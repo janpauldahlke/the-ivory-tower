@@ -34,6 +34,7 @@ __export(index_exports, {
   name: () => name,
   openCourseConversation: () => openCourseConversation,
   readAutoFollowPref: () => readAutoFollowPref,
+  readCurrentLocale: () => readCurrentLocale,
   restoreMainConversationPanel: () => restoreMainConversationPanel,
   shouldTriggerAutoFollow: () => shouldTriggerAutoFollow,
   writeAutoFollowPref: () => writeAutoFollowPref
@@ -42,7 +43,7 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
@@ -1034,7 +1035,10 @@ function safeClientGet(ctx, key) {
 }
 function readCurrentLocale(ctx) {
   const locSvc = safeClientGet(ctx, "locale");
-  const raw = locSvc?.current ?? locSvc?.locale ?? locSvc?.getLocale?.() ?? (typeof navigator !== "undefined" ? navigator.language : "en");
+  const explicit = [locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
+    (v) => typeof v === "string" && v.trim().length > 0
+  );
+  const raw = explicit ?? (typeof navigator !== "undefined" ? navigator.language : "en");
   return normalizeLocale(raw);
 }
 function useIvoryLocale(ctx) {
@@ -2098,24 +2102,16 @@ function createStatusBar(ctx, deskStore) {
     if (runtime.activeSessionId) leftTooltipParts.push(runtime.activeSessionId);
     if (runtime.activeCwd) leftTooltipParts.push(runtime.activeCwd);
     const leftTooltip = leftTooltipParts.join(" \xB7 ");
+    const showLiveStagePill = Boolean(runtime.isTurnBusy && liveActivity);
     return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", title: leftTooltip || void 0, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
+        activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
+        ] }) : null
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", children: [
-        runtime.isTurnBusy && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "ivory-status-pill",
-            "data-testid": "ivory-live-stage-pill",
-            "data-organ": liveActivity.organ,
-            title: liveActivity.label || liveActivity.tool,
-            onClick: () => openRightTabSafe(ctx, liveActivity.organ),
-            children: formatLiveStagePill(liveActivity, locale)
-          }
-        ) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "button",
           {
@@ -2128,11 +2124,32 @@ function createStatusBar(ctx, deskStore) {
             children: translate(locale, "followLabel")
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
-        activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
-        ] }) : null
+        showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-status-pill",
+            "data-testid": "ivory-live-stage-pill",
+            "data-organ": liveActivity.organ,
+            title: liveActivity.label || liveActivity.tool,
+            onClick: () => openRightTabSafe(ctx, liveActivity.organ),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
+            ]
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "span",
+          {
+            className: "ivory-status-side",
+            "data-testid": "ivory-turn-status",
+            title: leftTooltip || void 0,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+            ]
+          }
+        )
       ] })
     ] });
   };
