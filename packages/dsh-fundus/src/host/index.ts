@@ -225,13 +225,30 @@ function attachHttp(ctx: Context, vault: FundusVault, onMutate: () => void): voi
   })
 }
 
-export function apply(ctx: Context): void {
+function getLogger(ctx: Context) {
   try {
-    const raw =
-      (ctx.config && typeof ctx.config === 'object' && (ctx.config as { fundus?: unknown }).fundus) ||
-      {}
+    if (typeof ctx.logger === 'function') return ctx.logger(PLUGIN)
+    if (ctx.logger && typeof ctx.logger === 'object') return ctx.logger as ReturnType<NonNullable<Context['logger']>>
+  } catch {
+    /* ignore */
+  }
+  return undefined
+}
+
+export function apply(ctx: Context, rawConfig?: Record<string, unknown>): void {
+  try {
+    let raw: unknown = rawConfig
+    if (raw === undefined) {
+      try {
+        const cfg = (ctx as { config?: { fundus?: unknown } }).config
+        raw = cfg && typeof cfg === 'object' ? cfg.fundus : undefined
+      } catch {
+        /* Cordis 5 throws on ctx.config without inject */
+        raw = undefined
+      }
+    }
     const config = resolveFundusConfig(
-      (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>,
+      (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>,
     )
     if (!config.enabled) return
 
@@ -264,18 +281,8 @@ export function apply(ctx: Context): void {
       'fundus: vault close',
     )
 
-    try {
-      ctx.logger?.(PLUGIN)?.debug?.('%s@%s mounted vault=%s', PLUGIN, VERSION, vault.vaultDir)
-    } catch {
-      /* never throw from apply */
-    }
+    getLogger(ctx)?.debug?.('%s@%s mounted vault=%s', PLUGIN, VERSION, vault.vaultDir)
   } catch (err) {
-    try {
-      ctx
-        .logger?.(PLUGIN)
-        ?.error?.('fundus apply failed: %s', err instanceof Error ? err.message : err)
-    } catch {
-      /* ignore */
-    }
+    getLogger(ctx)?.error?.('fundus apply failed: %s', err instanceof Error ? err.message : err)
   }
 }

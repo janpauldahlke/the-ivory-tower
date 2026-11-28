@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.2";
+var VERSION = "0.1.3";
 
 // src/core/config.ts
 import { homedir } from "node:os";
@@ -2324,11 +2324,27 @@ function attachHttp(ctx, vault, onMutate) {
     innerCtx.effect(() => unregister, "fundus: /api/fundus/*");
   });
 }
-function apply(ctx) {
+function getLogger(ctx) {
   try {
-    const raw = ctx.config && typeof ctx.config === "object" && ctx.config.fundus || {};
+    if (typeof ctx.logger === "function") return ctx.logger(PLUGIN);
+    if (ctx.logger && typeof ctx.logger === "object") return ctx.logger;
+  } catch {
+  }
+  return void 0;
+}
+function apply(ctx, rawConfig) {
+  try {
+    let raw = rawConfig;
+    if (raw === void 0) {
+      try {
+        const cfg = ctx.config;
+        raw = cfg && typeof cfg === "object" ? cfg.fundus : void 0;
+      } catch {
+        raw = void 0;
+      }
+    }
     const config = resolveFundusConfig(
-      raw && typeof raw === "object" ? raw : {}
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}
     );
     if (!config.enabled) return;
     const vault = openFundusVault(config);
@@ -2355,15 +2371,9 @@ function apply(ctx) {
       },
       "fundus: vault close"
     );
-    try {
-      ctx.logger?.(PLUGIN)?.debug?.("%s@%s mounted vault=%s", PLUGIN, VERSION, vault.vaultDir);
-    } catch {
-    }
+    getLogger(ctx)?.debug?.("%s@%s mounted vault=%s", PLUGIN, VERSION, vault.vaultDir);
   } catch (err) {
-    try {
-      ctx.logger?.(PLUGIN)?.error?.("fundus apply failed: %s", err instanceof Error ? err.message : err);
-    } catch {
-    }
+    getLogger(ctx)?.error?.("fundus apply failed: %s", err instanceof Error ? err.message : err);
   }
 }
 export {

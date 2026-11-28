@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-fundus'
-export const VERSION = '0.1.2'
+export const VERSION = '0.1.3'
 
 export interface HealthProbe {
   ok: true

@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.2";
+var VERSION = "0.1.3";
 
 // src/core/config.ts
 import { homedir } from "node:os";
