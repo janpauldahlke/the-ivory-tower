@@ -169,7 +169,8 @@ sync_tarball_packages() {
     dsh-fundus \
     dsh-plates \
     dsh-compaction-studio \
-    dsh-ivory-shell
+    dsh-ivory-shell \
+    dsh-regisseur
   do
     pkg_dir="$DEV_ROOT/$pkg"
     if [ -f "$pkg_dir/lib/index.js" ]; then

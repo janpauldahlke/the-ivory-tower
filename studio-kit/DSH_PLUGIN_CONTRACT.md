@@ -181,3 +181,45 @@ ctx.effect(() => disposeStop, 'regisseur: turn-stopping gate')
     - `"prepare": "node build.mjs"` *(fail loud — never swallow build errors)*
     - `"test": "node build.mjs && node --test \"test/**/*.test.mjs\""`
     - `"prepublishOnly": "npm run build && npm test"`
+
+---
+
+## 7. Host `ctx.webServer` Routes & Client `ctx.slots` / `ctx.locale` Contracts
+
+### 7.1 `ctx.webServer.register` — Always Use the Duck-Typed Node `(req, res)` Handler
+Upstream `@deepseek-ai/dsh-host-webserver` accepts either `WebResourceRoute` (`resource: (req: Request) => Promise<Response>`, which **hard-rejects non-`GET`/`HEAD` requests with `405`**) or `WebRoute` (`handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>`). Always use `handler`:
+- Supports `GET`, `POST`, `DELETE`, and streaming with **zero `@deepseek-ai/*` runtime imports**.
+- Lets `node --test` verify `httpDispatch.ts` directly on an ephemeral `node:http.createServer` (`port: 0`) in `< 20 ms`.
+```ts
+const unregister = webServer.register({
+  kind: 'exact',
+  path: '/api/my-brick/state',
+  handler: (req, res) => { void handleState(req, res) },
+})
+innerCtx.effect(() => unregister, 'my-brick: /api/my-brick/state')
+```
+
+### 7.2 Client `ctx.slots` (`slots.inject` + 2-Arg `slots.register`) & Composer Stacking Rule
+- `slots.register(options, Component)` takes **two arguments**: `(options, Component)`.
+- Child slots owned by lazy/reusable factories (such as `'conversation.input.dock'` in `ui-conversation` or `'sidebar.right.pane.tab'` in `ui-sidebar-right`) throw if registered before their parent declares them or across HMR reloads. Wrap registration in `slots.inject` when available, falling back to `slots.register` for minimal VM test harnesses:
+```ts
+const mount = () =>
+  slots.register(
+    { name: 'conversation.input.dock', id: 'my-pill', order: -5 },
+    MyComponent,
+  )
+const dispose = typeof slots.inject === 'function'
+  ? slots.inject('conversation.input.dock', mount)
+  : mount()
+ctx.effect(() => dispose, 'my-brick: slot conversation.input.dock')
+```
+- **Composer Compositor Trap (`conversation.input.*` / `conversation.composer.*`):** The sticky composer creates its own stacking/compositor layer, trapping `position: fixed` descendants inside the footer band. Keep dock strips inline or portal fixed overlays to `document.body`.
+
+### 7.3 Standard Slot Selector Hooks (`SlotStandardPropsLike`) & `ctx.locale`
+- Standard props injected into session/global slot components expose **selector hooks** (`(selector: (snap) => T) => T`), never plain objects:
+  - `props.sessionId?: string`
+  - `props.useWorkspaces?.((snap) => snap)` → `{ items: [{ workspaceId, path, title, sessionIds, updatedAt }], archivedSessionIds, phase }`
+  - `props.useSessions?.((snap) => snap)` → `{ ids: string[], byId: Record<string, { id, cwd, title?, blank, running, updatedAt, retainedBy? }>, phase }`
+  - `props.useSessionStatus?.((snap) => snap)` → `ReadonlyMap<string, { running?: boolean }>`
+- **Never default `cwd` to `'/'`!** Resolve `activeSession?.cwd || activeWorkspace?.path || null`; when `null`, skip workspace-scoped fetches cleanly.
+- **Reactive Locale (`ctx.locale`):** Read via `try { ctx.get?.('locale') } catch {}` (`loc?.current ?? loc?.locale ?? loc?.getLocale?.() ?? navigator.language`) and subscribe to changes via `loc?.subscribe?.(listener)`.

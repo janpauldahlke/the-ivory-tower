@@ -26,19 +26,6 @@
 2. **Midday (2FA Ready):** `git push` + `npm publish` all verified bricks (`dsh-plates@0.1.0`, `dsh-galley@0.2.3`, `dsh-fundus@0.1.1`, `dsh-compaction-studio@0.1.1`, `dsh-ivory-shell@0.1.0`, `dsh-regisseur@0.1.0`, `dsh-almanac@0.1.0`).
 3. **Afternoon (Optional Learning Lab):** Execute **§3.0 (`pnpm workspaces` + `@ivory-tower/contracts`)** once all 10 repos are green and tagged.
 
-<details>
-<summary><strong>Copy-Paste <code>:3088</code> Dogfood Prompts (Saved Here for Zero Token Re-Read)</strong></summary>
-
-- **Prompt A (Geschichte 9b — Hyperinflation 1923 · Mission → Worksheet + Answer Key):**
-  `Wir entwerfen für Geschichte Klasse 9b (45 Min.) ein druckfertiges Arbeitsblatt zum Krisenjahr 1923 (Ruhrkampf & Hyperinflation). Prüfe zuerst mit fundus_search bestehende Quellen, führe eine kurze Web-Mission (max. 3 seriöse Treffer wie LeMO/DHM oder bpb) für echte Zahlen und ein kurzes Quellenzitat durch, öffne in Galley ein Paket (locale: "de", Sheet 1 Arbeitsblatt targetPages: 1, Sheet 2 Erwartungshorizont mit dependsOn targetPages: 1), halte overflowLinesOnLastPage: 0 ein, exportiere .pdf + .docx und gib am Ende 5 Punkte technisches Integrations-Feedback.`
-- **Prompt B (Physik EF — Photovoltaik & Wirkungsgrad · Typst Math + `dependsOn` Staleness):**
-  `Erstelle für Physik EF (45 Min.) eine 2-seitige Galley-Mappe "Solarzelle, Bestrahlungsstärke & Wirkungsgrad" (locale: "de"): recherchiere reale Richtwerte zur Globalstrahlung in Deutschland, baue Sheet 1 mit Typst-Formelkasten (math-Inlines), Vergleichstabelle und 3 Aufgaben inkl. cloze, Sheet 2 Musterlösung mit dependsOn. Ändere danach in Aufgabe 2 die Modulfläche per patch, prüfe die stale-Markierung in Sheet 2, ziehe die Lösung nach bis stale: false und overflow: 0 gilt, exportiere .pdf + .docx und gib 5 Punkte Tool-Feedback.`
-- **Prompt C (Politik Q1 — Kommunale Wärmewende · Landscape Verlaufsplan + `galley_annotate` Lektorat):**
-  `Plane eine kontroverse Politik/Wirtschaft-Doppelstunde (Q1, 90 Min.) zur kommunalen Wärmeplanung: Sheet 1 im Querformat (landscape, targetPages: 1) als tabellarischer Verlaufsplan, Sheet 2 im Hochformat mit kontrastierenden Rollenkarten (card-grid oder two-column). Prüfe danach im Lektorats-Stil Zeitbudget und Beutelsbacher Konsens per galley_read_block und hänge mindestens 2 präzise Randnotizen via galley_annotate an. Exportiere .pdf + .docx + 5 Punkte Feedback.`
-- **Prompt D (Wave-2 Boss Prompt — BM25 `Regisseur` + `Fundus` Intake + `Plates` `media-below` + `Galley`):**
-  `Baue eine Unterrichtsmappe "Industrialisierung & Eisenbahnbau in Deutschland (1835–1913)" (Geschichte 9b, locale: "de"): 1. Entdecke via studio_find_tool die Archiv- und Bildtafel-Werkzeuge. 2. Führe eine kurze Web-Mission zu den Streckenkilometern (1835–1913) durch, importiere sie via studio_call_tool (fundus_import_mission) und binde ein Zitat mit echter provenance ein. 3. Erzeuge via studio_call_tool eine plates_timeline (1834–1871), ein plates_chart (Streckennetz) und eine plates_exercise (matching + Lösungs-Tafel) und binde sie mit slot mode "media-below" auf Sheet 1 & Sheet 2 ein. 4. Prüfe preflightWarnings = 0 und targetPagesMet = true, exportiere .pdf + .docx und berichte über BM25-Discovery, Plates-SVGs und media-below.`
-
-</details>
 
 ---
 
@@ -88,8 +75,8 @@
 - **Shared Plugin Conformance Runner (`dsh-build-tools/test/harness.mjs` / `@ivory-tower/test-kit`):** Add `verifyHostPlugin(apply)` + `verifyClientPlugin(apply)` validating real root JSON Schemas on `ctx.tools.register` (and `output.schema` subset), real callable `title()`/`guide` definitions on `sidebarRightTabs.register`, `sidebar.right.pane.tab` slot wiring, and real selector-hook invocations on UI slot components — catching 90% of Lane-2/Lane-3 mock hallucinations automatically in `npm test`.
 
 ### 3.1 `dsh-galley` (`0.2.4+`)
-- **Direct-Manipulation Paper (`ProofView` Click-to-Block):** Retain `(pageIndex, yTopPt, yBottomPt, blockId)` hit-bands from `#010000..#ff0000` Typst SVG anchors → hover highlight + click-on-paper to focus block `<textarea>`.
-- **Opt-In Studio / Transparency Footer Colophon:** Configurable `colophon?: boolean | string` (opt-in per packet/template) placing a subtle `7.5pt` `#8A8379` bottom-margin line in PDF & `.docx`.
+-  DONE in ec2b725 **Direct-Manipulation Paper (`ProofView` Click-to-Block):** Retain `(pageIndex, yTopPt, yBottomPt, blockId)` hit-bands from `#010000..#ff0000` Typst SVG anchors → hover highlight + click-on-paper to focus block `<textarea>`. 
+-  DONE in ec2b725  **Opt-In Studio / Transparency Footer Colophon:** Configurable `colophon?: boolean | string` (opt-in per packet/template) placing a subtle `7.5pt` `#8A8379` bottom-margin line in PDF & `.docx`.
 - **Explicit `[👁️ Student-Eye Check]` Action (Button / Command Only):** User-triggered blind check reading `Sheet 1` *without* `Sheet 2` answer key → `galley_annotate`.
 - **Multi-Level Differentiation (`G / M / E` Sheets), B&W Copier Profile & Optional `.docx` `<a14:svgBlip>` Dual-Blip.**
 

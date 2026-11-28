@@ -210,6 +210,11 @@ export interface GalleyServiceLike {
     readonly source?: 'builtin' | 'plugin' | 'workspace'
   }>
   registerPreflight(id: string, check: GalleyPreflightCheckFn): () => void
+  runPreflight?(
+    packet: GalleyPacketLike,
+    proofs?: Readonly<Record<string, { readonly overflowLinesOnLastPage?: number } | null>>,
+    cwd?: string,
+  ): GalleyPreflightWarningLike[]
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
@@ -368,11 +373,73 @@ export interface PlatesServiceLike extends StudioTailToolProvider {
     readonly cwd: string
     list(): readonly PlateRecordLike[]
     readSvg(plateId: string): string | null
-    runHousekeeping(opts?: { nowMs?: number; galley?: GalleyServiceLike }): {
+    runHousekeeping(opts?: {
+      nowMs?: number
+      galley?: GalleyServiceLike
+      protectId?: string
+      dryRun?: boolean
+    }): {
       readonly removedPlates: readonly string[]
       readonly removedOrphanFiles: number
       readonly prunedMountLinks: number
+      readonly dryRun?: boolean
     }
   }
   checkPlatesLayout(packet: GalleyPacketLike, cwd: string): GalleyPreflightWarningLike[]
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 6. `ctx.regisseur` Seam (`dsh-regisseur@0.1.0+`)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type RegisseurMode = 'plan' | 'build' | 'review'
+export type RegisseurLock = 'auto' | 'human'
+
+export interface StudioBriefLike {
+  readonly goal: string
+  readonly audience: string
+  readonly constraints: readonly string[]
+  readonly decisions: readonly string[]
+  readonly pinnedRefs: readonly string[]
+  readonly openQuestions: readonly string[]
+}
+
+export interface SessionRegisseurRecordLike {
+  readonly sessionId: string
+  readonly mode: RegisseurMode
+  readonly lockedBy: RegisseurLock
+  readonly briefRev: number
+  readonly brief: StudioBriefLike
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export interface RegisseurServiceLike {
+  registerTailProvider(id: string, provider: StudioTailToolProvider): () => void
+  registerHousekeeper(
+    id: string,
+    fn: (
+      cwd: string,
+      opts?: { dryRun?: boolean },
+    ) => Promise<Record<string, unknown>> | Record<string, unknown>,
+  ): () => void
+  getSessionState(cwd: string | undefined, sessionId: string): SessionRegisseurRecordLike
+  setSessionMode(
+    cwd: string | undefined,
+    sessionId: string,
+    mode: RegisseurMode,
+    lock?: RegisseurLock,
+  ): SessionRegisseurRecordLike
+  sweep(
+    cwd: string,
+    opts?: { dryRun?: boolean },
+  ): Promise<{ readonly ok: true; readonly results: Record<string, unknown> }>
+  getMetrics(): {
+    readonly findCalls: number
+    readonly callDispatches: number
+    readonly schemaRejections: number
+    readonly guardDenials: number
+    readonly repairSteers: number
+    readonly avgFindMs: number
+  }
 }
