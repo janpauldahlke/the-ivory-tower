@@ -1,6 +1,6 @@
 {
   "name": "dsh-fundus",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unified local studio archive for DeepSeek Harness: SQLite FTS5 source vault, verbatim SourcePassage quote hashes, media catalog, and web-missions intake.",
   "type": "module",
   "main": "lib/index.js",

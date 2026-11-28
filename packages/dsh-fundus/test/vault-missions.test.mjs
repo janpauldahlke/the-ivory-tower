@@ -91,6 +91,36 @@ describe('vault FTS5 + missions', () => {
     }
   })
 
+  it('recalls compound-word substrings when FTS tokenization misses mid-token hits', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fundus-compound-'))
+    const vault = openFundusVault({ enabled: true, vaultDir: dir, maxPassageChars: 900 })
+    try {
+      vault.ingestText(
+        'Der Industriestrompreis stieg im Vergleich zum Vorjahr deutlich an.',
+        { title: 'Strommarkt', tags: ['energy'], language: 'de' },
+      )
+      vault.ingestText(
+        'Das Eisenbahnnetz verband die Industrieregionen mit den Häfen.',
+        { title: 'Verkehr', tags: ['rail'], language: 'de' },
+      )
+      const strom = vault.search({ query: 'Strompreis', limit: 5 })
+      assert.equal(strom.ok, true)
+      assert.ok(
+        strom.hits.some((h) => String(h.snippet ?? h.title ?? '').includes('Industriestrompreis')),
+        'Strompreis should find Industriestrompreis via substring fallback',
+      )
+      const rail = vault.search({ query: 'Eisenbahn', limit: 5 })
+      assert.equal(rail.ok, true)
+      assert.ok(
+        rail.hits.some((h) => String(h.snippet ?? h.title ?? '').includes('Eisenbahnnetz')),
+        'Eisenbahn should find Eisenbahnnetz via substring fallback',
+      )
+    } finally {
+      vault.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('imports only quality=full mission pages and reports skippedNonFull', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fundus-mis-'))
     const missions = join(dir, 'missions')

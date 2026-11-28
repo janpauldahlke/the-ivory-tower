@@ -96,19 +96,25 @@ function registerPrimeTools(innerCtx: Context, tools: ToolsServiceLike, vault: F
     description:
       'Search indexed documents, verbatim source passages, and tagged media in the local Fundus archive (FTS5/BM25, zero vision tokens).',
     parameters: {
-      query: {
-        type: 'string',
-        required: true,
-        description: 'Keywords or phrase; use "*" to list recent entries',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: { type: 'string', description: 'Keywords or phrase; use "*" to list recent entries' },
+        kind: {
+          type: 'string',
+          enum: ['all', 'passage', 'source', 'media'],
+          description: 'Filter by entry kind (default all)',
+        },
+        tag: { type: 'string', description: 'Exact tag filter (case-insensitive)' },
+        language: { type: 'string', description: 'ISO language code filter' },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 25,
+          description: 'Max hits 1..25 (default 8)',
+        },
       },
-      kind: {
-        type: 'string',
-        enum: ['all', 'passage', 'source', 'media'],
-        description: 'Filter by entry kind (default all)',
-      },
-      tag: { type: 'string', description: 'Exact tag filter (case-insensitive)' },
-      language: { type: 'string', description: 'ISO language code filter' },
-      limit: { type: 'integer', description: 'Max hits 1..25 (default 8)' },
+      required: ['query'],
     },
     output: { schema: { type: 'object' }, render: renderJson },
     async execute(args: Record<string, unknown>) {
@@ -128,15 +134,19 @@ function registerPrimeTools(innerCtx: Context, tools: ToolsServiceLike, vault: F
     description:
       'Read a verbatim SourcePassage (pas-*) or source/media metadata (src-*) with ready-to-paste provenance.',
     parameters: {
-      id: {
-        type: 'string',
-        required: true,
-        description: 'Passage id pas-<12hex> or source/media id src-<12hex>',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: {
+          type: 'string',
+          description: 'Passage id pas-<12hex> or source/media id src-<12hex>',
+        },
+        includePassages: {
+          type: 'boolean',
+          description: 'When reading src-*, include up to 50 passages',
+        },
       },
-      includePassages: {
-        type: 'boolean',
-        description: 'When reading src-*, include up to 50 passages',
-      },
+      required: ['id'],
     },
     output: { schema: { type: 'object' }, render: renderJson },
     async execute(args: Record<string, unknown>) {

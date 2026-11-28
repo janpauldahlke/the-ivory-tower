@@ -155,6 +155,16 @@ describe('host face — tools, galley, http', () => {
         ['fundus_read', 'fundus_search'],
       )
       assert.equal(tools[0].output.render.length, 2)
+      for (const t of tools) {
+        assert.equal(t.parameters.type, 'object')
+        assert.equal(t.parameters.additionalProperties, false)
+        assert.ok(Array.isArray(t.parameters.required))
+        assert.equal(typeof t.parameters.properties, 'object')
+        for (const prop of Object.values(t.parameters.properties)) {
+          assert.equal(typeof prop.type, 'string')
+          assert.equal('required' in prop, false)
+        }
+      }
 
       const fundus = getProvided().value
       const tails = fundus.listTailTools()
@@ -216,7 +226,7 @@ describe('host face — tools, galley, http', () => {
         const hj = await health.json()
         assert.equal(hj.ok, true)
         assert.equal(hj.plugin, 'dsh-fundus')
-        assert.equal(hj.version, '0.1.0')
+        assert.equal(hj.version, '0.1.1')
 
         const search = await fetch(
           `http://127.0.0.1:${port}/api/fundus/search?q=spinning&limit=5`,

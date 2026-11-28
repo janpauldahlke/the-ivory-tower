@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 
 // src/core/config.ts
 import { homedir } from "node:os";
@@ -582,6 +582,7 @@ function verifyQuote(input, lookup) {
 }
 
 // src/core/search.ts
+var MIN_SUBSTRING_TOKEN_LEN = 4;
 function sanitizeFts5Query(raw) {
   const tokens = [];
   const re = /[\p{L}\p{N}]{2,}|[0-9]/gu;
@@ -602,6 +603,15 @@ function sanitizeFts5Query(raw) {
 function isBrowseQuery(query) {
   const q = query.trim();
   return q === "" || q === "*";
+}
+function substringFallbackTokens(tokens) {
+  return tokens.filter((t) => t.length >= MIN_SUBSTRING_TOKEN_LEN);
+}
+function escapeLikePattern(raw) {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+function likeContainsPattern(token) {
+  return `%${escapeLikePattern(token.toLowerCase())}%`;
 }
 
 // src/core/vault.ts
@@ -1533,6 +1543,37 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       if (rows2.length === 0 && tokens2.length > 1) {
         rows2 = runSourceMatch(orExpr2);
       }
+      if (rows2.length < limit) {
+        const subToks = substringFallbackTokens(tokens2);
+        if (subToks.length) {
+          const seen = new Set(rows2.map((r) => r.source_id));
+          const likePatterns = subToks.map(likeContainsPattern);
+          const likeClauses = likePatterns.map(
+            () => `(lower(s.title) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM passages p2 WHERE p2.source_id = s.source_id AND lower(p2.body) LIKE ? ESCAPE '\\'))`
+          ).join(" OR ");
+          const likeParams = [];
+          for (const pat of likePatterns) {
+            likeParams.push(pat, pat);
+          }
+          const sql = `
+            SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
+                   s.license, s.tags_json, s.passage_count,
+                   (SELECT substr(p.body, 1, 240) FROM passages p WHERE p.source_id = s.source_id ORDER BY p.ordinal ASC LIMIT 1) AS snippet
+            FROM sources s
+            WHERE 1=1 ${filterSql}
+              AND (${likeClauses})
+            ORDER BY s.source_id ASC
+            LIMIT ?
+          `;
+          const extra = this.db.prepare(sql).all(...params, ...likeParams, limit * 4);
+          for (const r of extra) {
+            if (seen.has(r.source_id)) continue;
+            seen.add(r.source_id);
+            rows2.push(r);
+            if (rows2.length >= limit) break;
+          }
+        }
+      }
       return { ok: true, query: input.query, totalMatches: rows2.length, hits: mapHits(rows2) };
     }
     if (isBrowseQuery(input.query)) {
@@ -1574,6 +1615,73 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     let rows = runMatch(andExpr);
     if (rows.length === 0 && tokens.length > 1) {
       rows = runMatch(orExpr);
+    }
+    if (rows.length < limit) {
+      const subToks = substringFallbackTokens(tokens);
+      if (subToks.length) {
+        const seen = new Set(rows.map((r) => r.entry_id));
+        const likePatterns = subToks.map(likeContainsPattern);
+        const need = limit - rows.length;
+        const tagLangFilters = [];
+        const tagLangParams = [];
+        if (tag) {
+          tagLangFilters.push(
+            `EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) = ?)`
+          );
+          tagLangParams.push(tag);
+        }
+        if (language) {
+          tagLangFilters.push(`s.language = ?`);
+          tagLangParams.push(language);
+        }
+        const tagLangSql = tagLangFilters.length ? `AND ${tagLangFilters.join(" AND ")}` : "";
+        const appendExtra = (extra) => {
+          for (const r of extra) {
+            if (seen.has(r.entry_id)) continue;
+            seen.add(r.entry_id);
+            rows.push(r);
+            if (rows.length >= limit) return true;
+          }
+          return false;
+        };
+        if (kind === "all" || kind === "passage") {
+          const bodyClauses = likePatterns.map(() => `(lower(p.body) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`).join(" OR ");
+          const bodyParams = [];
+          for (const pat of likePatterns) bodyParams.push(pat, pat);
+          const sql = `
+            SELECT p.passage_id AS entry_id, 'passage' AS entry_kind, p.source_id, s.title, s.citation,
+                   s.license, s.tags_json, p.locator, p.quote_sha256, substr(p.body, 1, 240) AS snippet
+            FROM passages p
+            JOIN sources s ON s.source_id = p.source_id
+            WHERE (${bodyClauses}) ${tagLangSql}
+            ORDER BY p.passage_id ASC
+            LIMIT ?
+          `;
+          const extra = this.db.prepare(sql).all(...bodyParams, ...tagLangParams, need * 4);
+          if (appendExtra(extra)) {
+            return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) };
+          }
+        }
+        if (kind === "all" || kind === "media") {
+          const mediaClauses = likePatterns.map(
+            () => `(lower(COALESCE(m.caption, '')) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`
+          ).join(" OR ");
+          const mediaParams = [];
+          for (const pat of likePatterns) mediaParams.push(pat, pat);
+          const sql = `
+            SELECT s.source_id AS entry_id, 'media' AS entry_kind, s.source_id, s.title, s.citation,
+                   s.license, s.tags_json, m.mime_type, m.width_px, m.height_px, m.caption,
+                   substr(COALESCE(m.caption, s.title), 1, 240) AS snippet
+            FROM media_meta m
+            JOIN sources s ON s.source_id = m.source_id
+            WHERE (${mediaClauses}) ${tagLangSql}
+            ORDER BY s.source_id ASC
+            LIMIT ?
+          `;
+          const extra = this.db.prepare(sql).all(...mediaParams, ...tagLangParams, need * 4);
+          appendExtra(extra);
+        }
+      }
     }
     return { ok: true, query: input.query, totalMatches: rows.length, hits: mapHits(rows) };
   }
@@ -2071,19 +2179,25 @@ function registerPrimeTools(innerCtx, tools, vault) {
     name: "fundus_search",
     description: "Search indexed documents, verbatim source passages, and tagged media in the local Fundus archive (FTS5/BM25, zero vision tokens).",
     parameters: {
-      query: {
-        type: "string",
-        required: true,
-        description: 'Keywords or phrase; use "*" to list recent entries'
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        query: { type: "string", description: 'Keywords or phrase; use "*" to list recent entries' },
+        kind: {
+          type: "string",
+          enum: ["all", "passage", "source", "media"],
+          description: "Filter by entry kind (default all)"
+        },
+        tag: { type: "string", description: "Exact tag filter (case-insensitive)" },
+        language: { type: "string", description: "ISO language code filter" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 25,
+          description: "Max hits 1..25 (default 8)"
+        }
       },
-      kind: {
-        type: "string",
-        enum: ["all", "passage", "source", "media"],
-        description: "Filter by entry kind (default all)"
-      },
-      tag: { type: "string", description: "Exact tag filter (case-insensitive)" },
-      language: { type: "string", description: "ISO language code filter" },
-      limit: { type: "integer", description: "Max hits 1..25 (default 8)" }
+      required: ["query"]
     },
     output: { schema: { type: "object" }, render: renderJson },
     async execute(args) {
@@ -2101,15 +2215,19 @@ function registerPrimeTools(innerCtx, tools, vault) {
     name: "fundus_read",
     description: "Read a verbatim SourcePassage (pas-*) or source/media metadata (src-*) with ready-to-paste provenance.",
     parameters: {
-      id: {
-        type: "string",
-        required: true,
-        description: "Passage id pas-<12hex> or source/media id src-<12hex>"
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: {
+          type: "string",
+          description: "Passage id pas-<12hex> or source/media id src-<12hex>"
+        },
+        includePassages: {
+          type: "boolean",
+          description: "When reading src-*, include up to 50 passages"
+        }
       },
-      includePassages: {
-        type: "boolean",
-        description: "When reading src-*, include up to 50 passages"
-      }
+      required: ["id"]
     },
     output: { schema: { type: "object" }, render: renderJson },
     async execute(args) {

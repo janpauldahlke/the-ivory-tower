@@ -17,7 +17,14 @@ export {
 } from './quotes.ts'
 export { chunkTextIntoPassages } from './chunker.ts'
 export { sniffMedia } from './media.ts'
-export { sanitizeFts5Query, isBrowseQuery } from './search.ts'
+export {
+  sanitizeFts5Query,
+  isBrowseQuery,
+  substringFallbackTokens,
+  escapeLikePattern,
+  likeContainsPattern,
+  MIN_SUBSTRING_TOKEN_LEN,
+} from './search.ts'
 export {
   listMissionIds,
   loadMissionPages,
