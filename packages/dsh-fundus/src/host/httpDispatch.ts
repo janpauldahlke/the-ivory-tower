@@ -179,7 +179,22 @@ export function createFundusHttpHandler(
         } else if (op === 'tag_media') {
           result = await vault.executeTailTool('fundus_tag_media', body, exec)
         } else if (op === 'stage_media') {
-          result = await vault.executeTailTool('fundus_stage_media', body, exec)
+          result = await vault.stageMediaToGalley(
+            {
+              sourceId: typeof body.sourceId === 'string' ? body.sourceId : undefined,
+              packetId: typeof body.packetId === 'string' ? body.packetId : undefined,
+              slotMode:
+                body.slotMode === 'media-right' ||
+                body.slotMode === 'media-left' ||
+                body.slotMode === 'media-below'
+                  ? body.slotMode
+                  : undefined,
+              insertBlock: Boolean(body.insertBlock),
+              sheetId: typeof body.sheetId === 'string' ? body.sheetId : undefined,
+              actor: body.actor === 'agent' ? 'agent' : 'human',
+            },
+            exec,
+          )
         } else if (op === 'delete') {
           result = await vault.executeTailTool('fundus_delete', body, exec)
         } else {

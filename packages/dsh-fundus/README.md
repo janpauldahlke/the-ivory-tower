@@ -1,10 +1,10 @@
 # dsh-fundus
 
-> **Status:** `0.1.4` — Tier-1 Unified Local Studio Archive for **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** / [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+> **Status:** `0.1.5` — Tier-1 Unified Local Studio Archive for **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** / [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 Indexes documents (`.md`, `.txt`, `.wiki`, `.csv`, `.json`), `dsh-web-missions` receipts, and tagged media in `~/.ivory-tower/fundus/` (`node:sqlite` FTS5 + BM25), verifies primary-source quote provenance via `ctx.galley.registerPreflight('fundus-quotes')`, stages media into Galley (`fundus_stage_media`), and exposes a **Sources & Media** right-sidebar workbench with import bar, `<dialog>` lightbox, and composer reference injection.
 
-## What ships in `0.1.4`
+## What ships in `0.1.5`
 
 - **Hermetic vault:** content-addressed `blobs/sha256/…`, deterministic `src-*` / `pas-*` ids, idempotent re-ingest
 - **Prime-11 tools:** `fundus_search`, `fundus_read` (read-only)

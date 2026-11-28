@@ -272,6 +272,6 @@ describe('chunker', () => {
     const chunks = chunkTextIntoPassages(md, { maxPassageChars: 900 })
     assert.ok(chunks.length >= 2)
     assert.match(chunks[0].locator, /^§1 ¶/)
-    assert.equal(VERSION, '0.1.4')
+    assert.equal(VERSION, '0.1.5')
   })
 })

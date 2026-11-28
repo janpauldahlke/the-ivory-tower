@@ -12,6 +12,30 @@ export interface ChunkOptions {
 
 const HEADING_RE = /^(#{1,4})\s+(.+)$/
 
+/**
+ * Deterministic MediaWiki (`.wiki`) preprocessor (CR-003 §1.1):
+ * - Converts `== Heading ==` .. `===== Heading =====` into Markdown `#`..`####` headings
+ *   so `chunkTextIntoPassages` populates `sectionHeading` cleanly.
+ * - Strips leading `:` / `;` MediaWiki definition/indent markers.
+ * - Unwraps internal wiki links `[[target|label]]` / `[[label]]` -> `label`.
+ * - Strips MediaWiki `'''` bold and `''` italic quote wrappers.
+ */
+export function preprocessWikiText(raw: string): string {
+  let s = raw.normalize('NFC').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  s = s.replace(/^[ \t]*(={2,5})[ \t]*(.+?)[ \t]*\1[ \t]*$/gm, (_m, eqs: string, title: string) => {
+    const cleanTitle = title
+      .replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
+      .replace(/'{2,5}/g, '')
+      .trim()
+    const level = Math.min(4, Math.max(1, eqs.length - 1))
+    return `${'#'.repeat(level)} ${cleanTitle}`
+  })
+  s = s.replace(/^[ \t]*[:;]+[ \t]?/gm, '')
+  s = s.replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
+  s = s.replace(/'{2,5}/g, '')
+  return s
+}
+
 function stripFrontmatter(text: string): string {
   if (!text.startsWith('---\n') && !text.startsWith('---\r\n')) return text
   const end = text.indexOf('\n---', 4)

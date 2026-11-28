@@ -16,7 +16,7 @@ import type {
 } from '../shared/types.ts'
 import { PLUGIN } from '../shared/types.ts'
 import { BlobStore, sha256Hex } from './blobs.ts'
-import { chunkTextIntoPassages } from './chunker.ts'
+import { chunkTextIntoPassages, preprocessWikiText } from './chunker.ts'
 import type { ResolvedFundusConfig } from './config.ts'
 import { sniffMedia } from './media.ts'
 import {
@@ -342,10 +342,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     return Boolean(row?.ok)
   }
 
-  private lookupPassage(passageId: string): { canonical_body: string; quote_sha256: string } | null {
+  private lookupPassage(passageId: string): {
+    source_id: string
+    canonical_body: string
+    quote_sha256: string
+  } | null {
     const row = this.db
-      .prepare('SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?')
-      .get(passageId) as { canonical_body: string; quote_sha256: string } | undefined
+      .prepare('SELECT source_id, canonical_body, quote_sha256 FROM passages WHERE passage_id = ?')
+      .get(passageId) as { source_id: string; canonical_body: string; quote_sha256: string } | undefined
     return row ?? null
   }
 
@@ -779,9 +783,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: abs })
     }
     const fm = kind === 'markdown' ? parseYamlFrontmatter(raw) : {}
+    const textContent = ext === 'wiki' ? preprocessWikiText(raw) : raw
     const mergedTags = mergeTags(effectiveMeta.tags ?? [], fm.tags ?? [])
     return this.ingestText(
-      raw,
+      textContent,
       {
         title: effectiveMeta.title || fm.title || basename(abs, extname(abs)),
         citation: effectiveMeta.citation || fm.citation,
@@ -871,9 +876,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: cleanName })
     }
     const fm = kind === 'markdown' ? parseYamlFrontmatter(raw) : {}
+    const textContent = ext === 'wiki' ? preprocessWikiText(raw) : raw
     const mergedTags = mergeTags(baseTags, fm.tags ?? [])
     return this.ingestText(
-      raw,
+      textContent,
       {
         title: effectiveMeta.title || fm.title || basename(cleanName, extname(cleanName)) || cleanName,
         citation: effectiveMeta.citation || fm.citation,
@@ -1654,6 +1660,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       slotMode?: 'media-below' | 'media-right' | 'media-left'
       insertBlock?: boolean
       sheetId?: string
+      actor?: 'agent' | 'human'
     },
     exec?: StudioTailToolExecContext,
   ): Promise<Record<string, unknown>> {
@@ -1728,6 +1735,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           provenance,
           insertBlock,
           sheetId,
+          ...(args.actor ? { actor: args.actor } : {}),
         })
         return {
           ok: true,
@@ -1880,6 +1888,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           required: [],
           properties: {
             missionId: { type: 'string', description: 'Mission id m-<8hex>' },
+            mission_id: {
+              type: 'string',
+              description: 'Alias for missionId (from dsh-web-missions receipts).',
+            },
             missionsDir: { type: 'string', description: 'Custom missions root' },
             tags: { type: 'array', description: 'Tags', items: { type: 'string' } },
             license: { type: 'string', description: 'License' },
@@ -1922,7 +1934,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         owner: PLUGIN,
         category: 'archive-intake',
         description:
-          'Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block.',
+          'Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block. Requires an open Galley packet in this session (call galley_open first, then fundus_stage_media).',
         searchTerms: ['media', 'image', 'photo', 'map', 'stage', 'galley', 'insert', 'bild', 'foto', 'karte'],
         parametersSchema: {
           type: 'object',
@@ -2010,9 +2022,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           message: 'Provide filePath or content (+ title)',
         }
       }
-      case 'fundus_import_mission':
+      case 'fundus_import_mission': {
+        const effectiveMissionId =
+          typeof args.missionId === 'string' && args.missionId.trim()
+            ? args.missionId.trim()
+            : typeof args.mission_id === 'string' && args.mission_id.trim()
+              ? args.mission_id.trim()
+              : undefined
         return this.importMission({
-          missionId: typeof args.missionId === 'string' ? args.missionId : undefined,
+          missionId: effectiveMissionId,
           missionsDir: typeof args.missionsDir === 'string' ? args.missionsDir : undefined,
           tags: Array.isArray(args.tags) ? (args.tags as string[]) : undefined,
           license: typeof args.license === 'string' ? args.license : undefined,
@@ -2020,6 +2038,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           importAll: args.importAll === undefined ? undefined : Boolean(args.importAll),
           cwd: exec?.cwd,
         })
+      }
       case 'fundus_tag_media': {
         if (typeof args.title !== 'string' || typeof args.caption !== 'string') {
           return {

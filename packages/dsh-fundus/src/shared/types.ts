@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-fundus'
-export const VERSION = '0.1.4'
+export const VERSION = '0.1.5'
 
 export interface HealthProbe {
   ok: true
@@ -136,6 +136,7 @@ export interface GalleyStageMediaInputLike {
   readonly provenance?: SourceProvenanceLike
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  readonly actor?: 'agent' | 'human'
 }
 
 export interface GalleyStagedMediaReceiptLike {
@@ -170,6 +171,13 @@ export interface GalleyServiceLike {
   stageMedia?(
     input: GalleyStageMediaInputLike,
   ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
+  registerAssetResolver?(
+    prefix: string,
+    fn: (
+      assetOrRefId: string,
+      ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+    ) => Promise<GalleyStagedMediaReceiptLike | null> | GalleyStagedMediaReceiptLike | null,
+  ): () => void
   getSessionPacketId?(cwd: string | undefined, sessionId: string): string | null
   getStore(cwd?: string): {
     getActivePacket?(): string | null

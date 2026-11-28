@@ -15,7 +15,7 @@ export {
   galleyInlinesToText,
   verifyQuote,
 } from './quotes.ts'
-export { chunkTextIntoPassages } from './chunker.ts'
+export { chunkTextIntoPassages, preprocessWikiText } from './chunker.ts'
 export { sniffMedia } from './media.ts'
 export {
   sanitizeFts5Query,

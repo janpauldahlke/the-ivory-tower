@@ -9,6 +9,7 @@ import type {
   FundusVisionAdapter,
   GalleyPacketLike,
   GalleyServiceLike,
+  GalleyStagedMediaReceiptLike,
   IvoryShellServiceLike,
   SourceProvenanceLike,
   StudioTailToolExecContext,
@@ -178,8 +179,24 @@ function attachGalley(ctx: Context, vault: FundusVault): void {
           },
         )
       : undefined
+    const disposeResolver =
+      typeof galley.registerAssetResolver === 'function'
+        ? galley.registerAssetResolver('src-', async (assetOrRefId, rCtx) => {
+            const staged = await vault.stageMediaToGalley(
+              {
+                sourceId: assetOrRefId,
+                packetId: rCtx.packetId,
+                insertBlock: false,
+              },
+              { cwd: rCtx.cwd, sessionId: rCtx.sessionId },
+            )
+            if (!staged.ok) return null
+            return staged as unknown as GalleyStagedMediaReceiptLike
+          })
+        : undefined
     innerCtx.effect(
       () => () => {
+        disposeResolver?.()
         disposePreflight?.()
         vault.setGalleyAdapter(null)
       },

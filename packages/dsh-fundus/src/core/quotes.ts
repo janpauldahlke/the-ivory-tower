@@ -10,7 +10,19 @@ const FUNDUS_ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/
 export function canonicalizeQuote(raw: string): string {
   let s = raw.normalize('NFKC')
   s = s.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-  s = s.replace(/^[ \t]*>[ \t]?/gm, '')
+  // Strip leading Markdown blockquote `>` and MediaWiki `: ` indent markers per line
+  // (including already whitespace-collapsed legacy `canonical_body` tokens like `' :Männer'`)
+  s = s.replace(/^[ \t]*[:>]+[ \t]?/gm, '')
+  s = s.replace(/(^|\s):+(?=[A-Za-zÄÖÜäöüß0-9"„'([«‹*])/g, '$1')
+  // Strip Markdown ATX headings & MediaWiki `==` wrappers
+  s = s.replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/={2,}/g, ' ')
+  // Unwrap MediaWiki `[[target|label]]` and Markdown `[label](url)` links (leaves `[...]` intact)
+  s = s.replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
+  s = s.replace(/\[([^\]]+)\]\([^)\n]+\)/g, '$1')
+  // Strip MediaWiki `'''`/`''` and Markdown `**`/`*`/`_` emphasis symmetrically with `galleyInlinesToText()`
+  s = s.replace(/'{2,5}|\*\*/g, '')
+  s = s.replace(/(^|[\s([{>"'])__(?=\S)([^_\n]+?\S)__(?=[\s)\]}.,;:!?"']|$)/g, '$1$2')
+  s = s.replace(/(^|[\s([{>"'])(\*|_)(?=\S)([^*\n]+?\S)\2(?=[\s)\]}.,;:!?"']|$)/g, '$1$3')
   s = s.replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/g, '"')
   s = s.replace(/[\u2018\u2019\u201A\u201B]/g, "'")
   s = s.replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/g, '-')
@@ -52,9 +64,16 @@ export function galleyInlinesToText(nodes: readonly GalleyInlineLike[] | undefin
 }
 
 export interface QuoteLookup {
-  lookupPassage(passageId: string): { canonical_body: string; quote_sha256: string } | null
+  lookupPassage(passageId: string): {
+    source_id?: string
+    canonical_body: string
+    quote_sha256: string
+  } | null
   lookupSourceBodies(sourceId: string): string | null
 }
+
+const MULTI_PASSAGE_TIP =
+  ' Tip: when quoting across multiple consecutive passages, you may reference the parent src-... ID and omit quoteSha256.'
 
 export function verifyQuote(
   input: { text: string; provenance: SourceProvenanceLike },
@@ -70,6 +89,7 @@ export function verifyQuote(
 
   let expectedBody: string
   let expectedSha: string | undefined
+  let parentSourceId: string | undefined
 
   if (sourceId.startsWith('pas-')) {
     const row = lookup.lookupPassage(sourceId)
@@ -82,8 +102,9 @@ export function verifyQuote(
         message: `Unknown fundus passage ${sourceId}`,
       }
     }
-    expectedBody = row.canonical_body
+    expectedBody = canonicalizeQuote(row.canonical_body)
     expectedSha = row.quote_sha256
+    parentSourceId = row.source_id
   } else {
     const joined = lookup.lookupSourceBodies(sourceId)
     if (joined === null) {
@@ -95,14 +116,25 @@ export function verifyQuote(
         message: `Unknown fundus source ${sourceId}`,
       }
     }
-    expectedBody = joined
+    expectedBody = canonicalizeQuote(joined)
   }
 
+  const reCanonExpectedSha = sourceId.startsWith('pas-') ? computeQuoteSha256(expectedBody) : undefined
   const provHash = input.provenance.quoteSha256
-  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId})`
+  const hashMismatchMessage =
+    `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId}).` +
+    MULTI_PASSAGE_TIP
 
-  if (sourceId.startsWith('pas-') && actualHash === expectedSha) {
-    if (provHash === undefined || provHash === expectedSha || provHash === actualHash) {
+  if (
+    sourceId.startsWith('pas-') &&
+    (actualHash === expectedSha || (reCanonExpectedSha !== undefined && actualHash === reCanonExpectedSha))
+  ) {
+    if (
+      provHash === undefined ||
+      provHash === expectedSha ||
+      provHash === reCanonExpectedSha ||
+      provHash === actualHash
+    ) {
       return {
         ok: true,
         code: 'VERIFIED_EXACT',
@@ -121,8 +153,9 @@ export function verifyQuote(
     }
   }
 
-  const checkExcerptSegments = (
+  const checkExcerptSegmentsAgainst = (
     candidate: string,
+    haystack: string,
   ): { ok: true } | { ok: false; message: string } => {
     const parts = candidate.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0)
     if (parts.length === 0 || parts.some((p) => p.length < 12)) {
@@ -133,12 +166,12 @@ export function verifyQuote(
     }
     let searchFrom = 0
     for (const part of parts) {
-      const idx = expectedBody.indexOf(part, searchFrom)
+      const idx = haystack.indexOf(part, searchFrom)
       if (idx < 0) {
         const preview = part.length > 48 ? `${part.slice(0, 48)}…` : part
         return {
           ok: false,
-          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`,
+          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}").${MULTI_PASSAGE_TIP}`,
         }
       }
       searchFrom = idx + part.length
@@ -146,14 +179,35 @@ export function verifyQuote(
     return { ok: true }
   }
 
-  let segCheck = checkExcerptSegments(canon)
+  let segCheck = checkExcerptSegmentsAgainst(canon, expectedBody)
   let strippedHash: string | undefined
   if (!segCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
     const unwrapped = canon.slice(1, -1).trim()
-    const retry = checkExcerptSegments(unwrapped)
+    const retry = checkExcerptSegmentsAgainst(unwrapped, expectedBody)
     if (retry.ok) {
       segCheck = retry
       strippedHash = computeQuoteSha256(unwrapped)
+    }
+  }
+
+  // Multi-passage fallback (CR-003 §1.2): when `sourceId` is `pas-*` and the quote spans
+  // consecutive passages under the same parent `src-*`, verify against the parent source body.
+  if (!segCheck.ok && sourceId.startsWith('pas-') && parentSourceId) {
+    const parentJoined = lookup.lookupSourceBodies(parentSourceId)
+    if (parentJoined !== null) {
+      const canonParent = canonicalizeQuote(parentJoined)
+      let parentCheck = checkExcerptSegmentsAgainst(canon, canonParent)
+      if (!parentCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
+        const unwrapped = canon.slice(1, -1).trim()
+        const retryParent = checkExcerptSegmentsAgainst(unwrapped, canonParent)
+        if (retryParent.ok) {
+          parentCheck = retryParent
+          strippedHash = computeQuoteSha256(unwrapped)
+        }
+      }
+      if (parentCheck.ok) {
+        segCheck = parentCheck
+      }
     }
   }
 
@@ -172,7 +226,8 @@ export function verifyQuote(
     provHash === undefined ||
     provHash === actualHash ||
     (strippedHash !== undefined && provHash === strippedHash) ||
-    (expectedSha !== undefined && provHash === expectedSha)
+    (expectedSha !== undefined && provHash === expectedSha) ||
+    (reCanonExpectedSha !== undefined && provHash === reCanonExpectedSha)
   ) {
     return {
       ok: true,

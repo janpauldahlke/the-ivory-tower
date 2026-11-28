@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.4";
+var VERSION = "0.1.5";
 
 // src/core/config.ts
 import { homedir } from "node:os";
@@ -129,6 +129,18 @@ var BlobStore = class {
 
 // src/core/chunker.ts
 var HEADING_RE = /^(#{1,4})\s+(.+)$/;
+function preprocessWikiText(raw) {
+  let s = raw.normalize("NFC").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  s = s.replace(/^[ \t]*(={2,5})[ \t]*(.+?)[ \t]*\1[ \t]*$/gm, (_m, eqs, title) => {
+    const cleanTitle = title.replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, "$1").replace(/'{2,5}/g, "").trim();
+    const level = Math.min(4, Math.max(1, eqs.length - 1));
+    return `${"#".repeat(level)} ${cleanTitle}`;
+  });
+  s = s.replace(/^[ \t]*[:;]+[ \t]?/gm, "");
+  s = s.replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, "$1");
+  s = s.replace(/'{2,5}/g, "");
+  return s;
+}
 function stripFrontmatter(text) {
   if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) return text;
   const end = text.indexOf("\n---", 4);
@@ -442,7 +454,14 @@ var FUNDUS_ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/;
 function canonicalizeQuote(raw) {
   let s = raw.normalize("NFKC");
   s = s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  s = s.replace(/^[ \t]*>[ \t]?/gm, "");
+  s = s.replace(/^[ \t]*[:>]+[ \t]?/gm, "");
+  s = s.replace(/(^|\s):+(?=[A-Za-zÄÖÜäöüß0-9"„'([«‹*])/g, "$1");
+  s = s.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/={2,}/g, " ");
+  s = s.replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\([^)\n]+\)/g, "$1");
+  s = s.replace(/'{2,5}|\*\*/g, "");
+  s = s.replace(/(^|[\s([{>"'])__(?=\S)([^_\n]+?\S)__(?=[\s)\]}.,;:!?"']|$)/g, "$1$2");
+  s = s.replace(/(^|[\s([{>"'])(\*|_)(?=\S)([^*\n]+?\S)\2(?=[\s)\]}.,;:!?"']|$)/g, "$1$3");
   s = s.replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/g, '"');
   s = s.replace(/[\u2018\u2019\u201A\u201B]/g, "'");
   s = s.replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/g, "-");
@@ -480,6 +499,7 @@ function galleyInlinesToText(nodes) {
   }
   return out;
 }
+var MULTI_PASSAGE_TIP = " Tip: when quoting across multiple consecutive passages, you may reference the parent src-... ID and omit quoteSha256.";
 function verifyQuote(input, lookup) {
   const sourceId = String(input.provenance.sourceId ?? "").trim();
   const canon = canonicalizeQuote(input.text);
@@ -489,6 +509,7 @@ function verifyQuote(input, lookup) {
   }
   let expectedBody;
   let expectedSha;
+  let parentSourceId;
   if (sourceId.startsWith("pas-")) {
     const row = lookup.lookupPassage(sourceId);
     if (!row) {
@@ -500,8 +521,9 @@ function verifyQuote(input, lookup) {
         message: `Unknown fundus passage ${sourceId}`
       };
     }
-    expectedBody = row.canonical_body;
+    expectedBody = canonicalizeQuote(row.canonical_body);
     expectedSha = row.quote_sha256;
+    parentSourceId = row.source_id;
   } else {
     const joined = lookup.lookupSourceBodies(sourceId);
     if (joined === null) {
@@ -513,12 +535,13 @@ function verifyQuote(input, lookup) {
         message: `Unknown fundus source ${sourceId}`
       };
     }
-    expectedBody = joined;
+    expectedBody = canonicalizeQuote(joined);
   }
+  const reCanonExpectedSha = sourceId.startsWith("pas-") ? computeQuoteSha256(expectedBody) : void 0;
   const provHash = input.provenance.quoteSha256;
-  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId})`;
-  if (sourceId.startsWith("pas-") && actualHash === expectedSha) {
-    if (provHash === void 0 || provHash === expectedSha || provHash === actualHash) {
+  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId}).` + MULTI_PASSAGE_TIP;
+  if (sourceId.startsWith("pas-") && (actualHash === expectedSha || reCanonExpectedSha !== void 0 && actualHash === reCanonExpectedSha)) {
+    if (provHash === void 0 || provHash === expectedSha || provHash === reCanonExpectedSha || provHash === actualHash) {
       return {
         ok: true,
         code: "VERIFIED_EXACT",
@@ -536,7 +559,7 @@ function verifyQuote(input, lookup) {
       message: hashMismatchMessage
     };
   }
-  const checkExcerptSegments = (candidate) => {
+  const checkExcerptSegmentsAgainst = (candidate, haystack) => {
     const parts = candidate.split(/\s*\[\.{3}\]\s*/g).filter((p) => p.length > 0);
     if (parts.length === 0 || parts.some((p) => p.length < 12)) {
       return {
@@ -546,26 +569,44 @@ function verifyQuote(input, lookup) {
     }
     let searchFrom = 0;
     for (const part of parts) {
-      const idx = expectedBody.indexOf(part, searchFrom);
+      const idx = haystack.indexOf(part, searchFrom);
       if (idx < 0) {
         const preview = part.length > 48 ? `${part.slice(0, 48)}\u2026` : part;
         return {
           ok: false,
-          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}")`
+          message: `Quoted text diverges from verbatim archive source (segment not found: "${preview}").${MULTI_PASSAGE_TIP}`
         };
       }
       searchFrom = idx + part.length;
     }
     return { ok: true };
   };
-  let segCheck = checkExcerptSegments(canon);
+  let segCheck = checkExcerptSegmentsAgainst(canon, expectedBody);
   let strippedHash;
   if (!segCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
     const unwrapped = canon.slice(1, -1).trim();
-    const retry = checkExcerptSegments(unwrapped);
+    const retry = checkExcerptSegmentsAgainst(unwrapped, expectedBody);
     if (retry.ok) {
       segCheck = retry;
       strippedHash = computeQuoteSha256(unwrapped);
+    }
+  }
+  if (!segCheck.ok && sourceId.startsWith("pas-") && parentSourceId) {
+    const parentJoined = lookup.lookupSourceBodies(parentSourceId);
+    if (parentJoined !== null) {
+      const canonParent = canonicalizeQuote(parentJoined);
+      let parentCheck = checkExcerptSegmentsAgainst(canon, canonParent);
+      if (!parentCheck.ok && canon.length > 14 && canon.startsWith('"') && canon.endsWith('"')) {
+        const unwrapped = canon.slice(1, -1).trim();
+        const retryParent = checkExcerptSegmentsAgainst(unwrapped, canonParent);
+        if (retryParent.ok) {
+          parentCheck = retryParent;
+          strippedHash = computeQuoteSha256(unwrapped);
+        }
+      }
+      if (parentCheck.ok) {
+        segCheck = parentCheck;
+      }
     }
   }
   if (!segCheck.ok) {
@@ -578,7 +619,7 @@ function verifyQuote(input, lookup) {
       message: segCheck.message
     };
   }
-  if (provHash === void 0 || provHash === actualHash || strippedHash !== void 0 && provHash === strippedHash || expectedSha !== void 0 && provHash === expectedSha) {
+  if (provHash === void 0 || provHash === actualHash || strippedHash !== void 0 && provHash === strippedHash || expectedSha !== void 0 && provHash === expectedSha || reCanonExpectedSha !== void 0 && provHash === reCanonExpectedSha) {
     return {
       ok: true,
       code: "VERIFIED_EXCERPT",
@@ -873,7 +914,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     return Boolean(row?.ok);
   }
   lookupPassage(passageId) {
-    const row = this.db.prepare("SELECT canonical_body, quote_sha256 FROM passages WHERE passage_id = ?").get(passageId);
+    const row = this.db.prepare("SELECT source_id, canonical_body, quote_sha256 FROM passages WHERE passage_id = ?").get(passageId);
     return row ?? null;
   }
   lookupSourceBodies(sourceId) {
@@ -1227,9 +1268,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: abs });
     }
     const fm = kind === "markdown" ? parseYamlFrontmatter(raw) : {};
+    const textContent = ext === "wiki" ? preprocessWikiText(raw) : raw;
     const mergedTags = mergeTags(effectiveMeta.tags ?? [], fm.tags ?? []);
     return this.ingestText(
-      raw,
+      textContent,
       {
         title: effectiveMeta.title || fm.title || basename(abs, extname(abs)),
         citation: effectiveMeta.citation || fm.citation,
@@ -1306,9 +1348,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       return this.ingestJsonPack(raw, { ...effectiveMeta, originPath: cleanName });
     }
     const fm = kind === "markdown" ? parseYamlFrontmatter(raw) : {};
+    const textContent = ext === "wiki" ? preprocessWikiText(raw) : raw;
     const mergedTags = mergeTags(baseTags, fm.tags ?? []);
     return this.ingestText(
-      raw,
+      textContent,
       {
         title: effectiveMeta.title || fm.title || basename(cleanName, extname(cleanName)) || cleanName,
         citation: effectiveMeta.citation || fm.citation,
@@ -2026,7 +2069,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           slotMode,
           provenance,
           insertBlock,
-          sheetId
+          sheetId,
+          ...args.actor ? { actor: args.actor } : {}
         });
         return {
           ok: true,
@@ -2164,6 +2208,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           required: [],
           properties: {
             missionId: { type: "string", description: "Mission id m-<8hex>" },
+            mission_id: {
+              type: "string",
+              description: "Alias for missionId (from dsh-web-missions receipts)."
+            },
             missionsDir: { type: "string", description: "Custom missions root" },
             tags: { type: "array", description: "Tags", items: { type: "string" } },
             license: { type: "string", description: "License" },
@@ -2205,7 +2253,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         name: "fundus_stage_media",
         owner: PLUGIN,
         category: "archive-intake",
-        description: "Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block.",
+        description: "Stage a verified Fundus media item (src-*) into the active Galley packet (converting WebP to PNG) and return a ready-to-insert block. Requires an open Galley packet in this session (call galley_open first, then fundus_stage_media).",
         searchTerms: ["media", "image", "photo", "map", "stage", "galley", "insert", "bild", "foto", "karte"],
         parametersSchema: {
           type: "object",
@@ -2288,9 +2336,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           message: "Provide filePath or content (+ title)"
         };
       }
-      case "fundus_import_mission":
+      case "fundus_import_mission": {
+        const effectiveMissionId = typeof args.missionId === "string" && args.missionId.trim() ? args.missionId.trim() : typeof args.mission_id === "string" && args.mission_id.trim() ? args.mission_id.trim() : void 0;
         return this.importMission({
-          missionId: typeof args.missionId === "string" ? args.missionId : void 0,
+          missionId: effectiveMissionId,
           missionsDir: typeof args.missionsDir === "string" ? args.missionsDir : void 0,
           tags: Array.isArray(args.tags) ? args.tags : void 0,
           license: typeof args.license === "string" ? args.license : void 0,
@@ -2298,6 +2347,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           importAll: args.importAll === void 0 ? void 0 : Boolean(args.importAll),
           cwd: exec?.cwd
         });
+      }
       case "fundus_tag_media": {
         if (typeof args.title !== "string" || typeof args.caption !== "string") {
           return {
@@ -2500,7 +2550,17 @@ function createFundusHttpHandler(vault, opts) {
         } else if (op === "tag_media") {
           result = await vault.executeTailTool("fundus_tag_media", body, exec);
         } else if (op === "stage_media") {
-          result = await vault.executeTailTool("fundus_stage_media", body, exec);
+          result = await vault.stageMediaToGalley(
+            {
+              sourceId: typeof body.sourceId === "string" ? body.sourceId : void 0,
+              packetId: typeof body.packetId === "string" ? body.packetId : void 0,
+              slotMode: body.slotMode === "media-right" || body.slotMode === "media-left" || body.slotMode === "media-below" ? body.slotMode : void 0,
+              insertBlock: Boolean(body.insertBlock),
+              sheetId: typeof body.sheetId === "string" ? body.sheetId : void 0,
+              actor: body.actor === "agent" ? "agent" : "human"
+            },
+            exec
+          );
         } else if (op === "delete") {
           result = await vault.executeTailTool("fundus_delete", body, exec);
         } else {
@@ -2670,8 +2730,21 @@ function attachGalley(ctx, vault) {
         return vault.checkQuotes(packet, cwd, annotations);
       }
     ) : void 0;
+    const disposeResolver = typeof galley.registerAssetResolver === "function" ? galley.registerAssetResolver("src-", async (assetOrRefId, rCtx) => {
+      const staged = await vault.stageMediaToGalley(
+        {
+          sourceId: assetOrRefId,
+          packetId: rCtx.packetId,
+          insertBlock: false
+        },
+        { cwd: rCtx.cwd, sessionId: rCtx.sessionId }
+      );
+      if (!staged.ok) return null;
+      return staged;
+    }) : void 0;
     innerCtx.effect(
       () => () => {
+        disposeResolver?.();
         disposePreflight?.();
         vault.setGalleyAdapter(null);
       },
