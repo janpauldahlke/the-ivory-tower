@@ -1,0 +1,61 @@
+{
+  "name": "the-ivory-tower",
+  "version": "0.1.0",
+  "description": "Umbrella manifest and canonical cross-organ Cordis TypeScript contracts for The Ivory Tower — a zero-fork document, archive, and vector-plate co-authoring studio built on DeepSeek Harness.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./contracts": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "README.md",
+    "ARCHITECTURE.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git"
+  },
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower#readme",
+  "bugs": {
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "prepublishOnly": "npm test"
+  },
+  "keywords": [
+    "the-ivory-tower",
+    "ivory-tower",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "typst",
+    "typesetting",
+    "document-studio",
+    "sqlite-fts5",
+    "svg-charts"
+  ],
+  "author": {
+    "name": "Jan (HagbardCeline)",
+    "email": "janpauldahlke@gmail.com"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

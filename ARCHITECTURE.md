@@ -1,7 +1,7 @@
 # The Ivory Tower — Studio Architecture & Seam Blueprint
 
 **Status:** Verified Wave-4 Architecture (`9/9` Core Organs Live & Synced on `:3088`, `2026-11-28`)  
-**Pinned Runtime:** `@deepseek-ai/deepseek-harness` `0.2.2-rc.5` (`commit 9c2670d3bc`), provider-agnostic (`llama.cpp` local CUDA, `akqui-litellm` MoE, and OpenRouter / OpenAI / Anthropic HTTP routes).  
+**Pinned Runtime:** `@deepseek-ai/deepseek-harness` `0.2.2-rc.5` (`commit 9c2670d3bc`), provider-agnostic (`llama.cpp` local CUDA, OpenAI-compatible MoE gateways, and OpenRouter / OpenAI / Anthropic HTTP routes).  
 **Documentation Rule:** This file describes **shipped architectural truth** and verified cross-organ contracts. Unbuilt `v0.2+` extensions and postponed leaves live in **[`BACKLOG.md`](./BACKLOG.md)**.
 
 ---
