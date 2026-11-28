@@ -1,6 +1,6 @@
 # dsh-plates
 
-> **Status:** `0.1.2` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+> **Status:** `0.1.3` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 Deterministic vector plate & figure generator for DeepSeek Harness: declarative timelines, charts, causal schemas, and exercise boxes rendered to print-grade SVG.
 

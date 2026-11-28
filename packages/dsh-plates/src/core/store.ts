@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type {
   GalleyServiceLike,
+  GalleyStagedMediaReceiptLike,
   PlateMountLink,
   PlateRecord,
   PlateSpec,
@@ -365,6 +366,86 @@ export class PlateStore {
     return staged
   }
 
+  async stageToGalley(
+    plateId: string,
+    opts: {
+      packetId?: string
+      sessionId?: string
+      galley?: GalleyServiceLike
+      actor?: 'agent' | 'human'
+    },
+  ): Promise<GalleyStagedMediaReceiptLike | null> {
+    if (!PLATE_ID_RE.test(plateId)) return null
+    const index = this.readIndex()
+    const record = index.plates[plateId]
+    if (!record) return null
+    const galley = opts.galley
+    if (!galley) return null
+    const packetId =
+      opts.packetId ??
+      (opts.sessionId ? galley.getSessionPacketId(this.cwd, opts.sessionId) : null)
+    if (!packetId) return null
+    const svg = this.readSvg(plateId)
+    if (!svg) return null
+    const svgBytes = Buffer.from(svg, 'utf8')
+
+    if (typeof galley.stageMedia === 'function') {
+      const existingLink = record.mountedIn.find((m) => m.packetId === packetId)
+      const caption =
+        record.spec.caption && record.spec.caption.trim() ? record.spec.caption.trim() : record.title
+      const mediaReceipt = await galley.stageMedia({
+        cwd: this.cwd,
+        sessionId: opts.sessionId,
+        packetId,
+        assetId: existingLink?.assetId,
+        bytes: svgBytes,
+        mimeType: 'image/svg+xml',
+        title: record.title,
+        caption,
+        slotMode: record.size === 'side' ? 'media-right' : 'media-below',
+        insertBlock: false,
+        ...(opts.actor ? { actor: opts.actor } : {}),
+      })
+      const now = new Date().toISOString()
+      const without = record.mountedIn.filter((m) => m.packetId !== mediaReceipt.packetId)
+      const mountedIn: PlateMountLink[] = [
+        ...without,
+        {
+          packetId: mediaReceipt.packetId,
+          assetId: mediaReceipt.assetId,
+          path: mediaReceipt.path,
+          mountedAt: now,
+        },
+      ]
+      index.plates[plateId] = { ...record, mountedIn, updatedAt: now }
+      this.writeIndex(index)
+      return mediaReceipt
+    }
+
+    const staged = this.stagePlate(plateId, opts)
+    const slotMode = record.size === 'side' ? 'media-right' : 'media-below'
+    const recommendedSlot = {
+      mode: slotMode,
+      asset: { id: staged.assetId, path: staged.path, alt: record.title },
+    } as const
+    return {
+      ok: true,
+      packetId: staged.packetId,
+      assetId: staged.assetId,
+      path: staged.path,
+      mimeType: 'image/svg+xml',
+      widthPx: record.widthPx,
+      heightPx: record.heightPx,
+      insertedBlockId: null,
+      recommendedSlot,
+      recommendedBlock: {
+        type: 'prose',
+        body: record.spec.caption?.trim() || record.title,
+        slot: recommendedSlot,
+      },
+    }
+  }
+
   async insertPlateIntoPacket(
     plateId: string,
     opts: {
@@ -372,6 +453,7 @@ export class PlateStore {
       sessionId?: string
       galley?: GalleyServiceLike
       sheetId?: string
+      actor?: 'agent' | 'human'
     },
   ): Promise<{ staged: PlateStagedReceipt; insertedBlockId: string | null }> {
     if (!PLATE_ID_RE.test(plateId)) {
@@ -409,6 +491,7 @@ export class PlateStore {
         slotMode: record.size === 'side' ? 'media-right' : 'media-below',
         insertBlock: true,
         sheetId: opts.sheetId,
+        ...(opts.actor ? { actor: opts.actor } : {}),
       })
       const staged: PlateStagedReceipt = {
         packetId: mediaReceipt.packetId,
@@ -434,6 +517,19 @@ export class PlateStore {
     // Fallback when peer Galley lacks `stageMedia` (standalone tests)
     const staged = this.stagePlate(plateId, opts)
     return { staged, insertedBlockId: null }
+  }
+
+  insertPlateIntoGalley(
+    plateId: string,
+    opts: {
+      packetId?: string
+      sessionId?: string
+      galley?: GalleyServiceLike
+      sheetId?: string
+      actor?: 'agent' | 'human'
+    },
+  ): Promise<{ staged: PlateStagedReceipt; insertedBlockId: string | null }> {
+    return this.insertPlateIntoPacket(plateId, opts)
   }
 
   exportPlate(plateId: string, filename?: string): ExportResult {

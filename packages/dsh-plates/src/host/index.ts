@@ -68,15 +68,28 @@ export function apply(ctx: Context): void {
       try {
         galleyRef = inner.galley as GalleyServiceLike | undefined
         if (!galleyRef?.registerPreflight) return
-        const dispose = galleyRef.registerPreflight('plates-layout', (packet, cwd) =>
+        const disposePreflight = galleyRef.registerPreflight('plates-layout', (packet, cwd) =>
           plates.checkPlatesLayout(packet, cwd),
         )
+        const disposeResolver =
+          typeof galleyRef.registerAssetResolver === 'function'
+            ? galleyRef.registerAssetResolver('plt-', async (assetOrRefId, rCtx) => {
+                if (!galleyRef) return null
+                const store = plates.getStore(rCtx.cwd)
+                return store.stageToGalley(assetOrRefId, {
+                  packetId: rCtx.packetId,
+                  sessionId: rCtx.sessionId,
+                  galley: galleyRef,
+                })
+              })
+            : undefined
         inner.effect(
           () => () => {
-            dispose()
+            disposeResolver?.()
+            disposePreflight()
             galleyRef = undefined
           },
-          'plates: galley preflight',
+          'plates: galley preflight & asset resolver',
         )
       } catch {
         /* optional peer */

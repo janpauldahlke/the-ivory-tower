@@ -149,8 +149,48 @@ export function parseChartSeries(
   return { name, values }
 }
 
-export function parseFlowNode(raw: string, index: number, seen: Set<string>): ParsedFlowNode {
+export function parseFlowNode(
+  raw: string,
+  index: number,
+  seen: Set<string>,
+  opts?: { hasExplicitId?: boolean },
+): ParsedFlowNode {
   const parts = String(raw).split('|').map((p) => p.trim())
+  const explicitId = opts?.hasExplicitId ?? parts.length >= 2
+
+  if (!explicitId || parts.length === 1) {
+    const label = parts[0] ?? ''
+    if (!label) {
+      throw new PlateCompileError(
+        'PLATES_INVALID_SPEC',
+        `Node #${index + 1} must follow "id | Label | Sublabel? | tone?".`,
+      )
+    }
+    let n = index + 1
+    let autoId = `n${n}`
+    while (seen.has(autoId)) {
+      n += 1
+      autoId = `n${n}`
+    }
+    seen.add(autoId)
+
+    let sublabel: string | undefined
+    let tone: PlateTone = 'default'
+    if (parts.length === 2) {
+      if (isValidToneToken(parts[1]!)) tone = normalizeTone(parts[1])
+      else sublabel = parts[1] || undefined
+    } else if (parts.length >= 3) {
+      const last = parts[parts.length - 1]!
+      if (isValidToneToken(last)) {
+        tone = normalizeTone(last)
+        sublabel = parts.slice(1, -1).join(' | ') || undefined
+      } else {
+        sublabel = parts.slice(1).join(' | ') || undefined
+      }
+    }
+    return { id: autoId, label, sublabel, tone }
+  }
+
   if (parts.length < 2 || !parts[0] || !parts[1]) {
     throw new PlateCompileError(
       'PLATES_INVALID_SPEC',
@@ -180,7 +220,22 @@ export function parseFlowNode(raw: string, index: number, seen: Set<string>): Pa
   return { id, label, sublabel, tone }
 }
 
-export function parseFlowEdge(raw: string, known: Set<string>): ParsedFlowEdge {
+export function extractFlowEdgeEndpoints(raw: string): [string, string] | null {
+  const s = String(raw).trim()
+  const arrow = s.includes('<->') ? '<->' : s.includes('-->') ? '-->' : s.includes('->') ? '->' : null
+  if (!arrow) return null
+  const [left] = s.split('|')
+  const [fromRaw, toRaw] = (left ?? '').split(arrow)
+  const from = (fromRaw ?? '').trim()
+  const to = (toRaw ?? '').trim()
+  return from && to ? [from, to] : null
+}
+
+export function parseFlowEdge(
+  raw: string,
+  known: Set<string>,
+  aliasMap?: ReadonlyMap<string, string>,
+): ParsedFlowEdge {
   const s = String(raw).trim()
   let kind: FlowEdgeKind = 'forward'
   let arrow = '->'
@@ -203,34 +258,38 @@ export function parseFlowEdge(raw: string, known: Set<string>): ParsedFlowEdge {
   const [left, ...rest] = s.split('|')
   const label = rest.length ? rest.join('|').trim() || undefined : undefined
   const [fromRaw, toRaw] = left!.split(arrow)
-  const fromId = (fromRaw ?? '').trim()
-  const toId = (toRaw ?? '').trim()
-  if (!fromId || !toId) {
+  const rawFrom = (fromRaw ?? '').trim()
+  const rawTo = (toRaw ?? '').trim()
+  if (!rawFrom || !rawTo) {
     throw new PlateCompileError('PLATES_INVALID_SPEC', `Edge "${raw}" missing from/to ids.`)
   }
+  const fromId = aliasMap?.get(rawFrom) ?? rawFrom
+  const toId = aliasMap?.get(rawTo) ?? rawTo
   if (!known.has(fromId) || !known.has(toId)) {
     throw new PlateCompileError(
       'PLATES_UNKNOWN_NODE',
-      `Edge references unknown node "${!known.has(fromId) ? fromId : toId}".`,
+      `Edge references unknown node "${!known.has(fromId) ? rawFrom : rawTo}".`,
     )
   }
   return { fromId, toId, label, kind }
 }
 
 export function parseMatchingItem(raw: string, index: number): ParsedMatchingItem {
-  const parts = String(raw).split('<=>')
-  if (parts.length < 2) {
+  const s = String(raw)
+  const sep = s.includes('<=>') ? '<=>' : s.includes('|') ? '|' : null
+  if (!sep) {
     throw new PlateCompileError(
       'PLATES_INVALID_SPEC',
-      `Matching item #${index + 1} must follow "Left Term <=> Right Match".`,
+      `Matching item #${index + 1} must follow "LEFT_PROMPT | RIGHT_MATCH" (or "Left Term <=> Right Match").`,
     )
   }
+  const parts = s.split(sep)
   const left = parts[0]!.trim()
-  const right = parts.slice(1).join('<=>').trim()
+  const right = parts.slice(1).join(sep).trim()
   if (!left || !right) {
     throw new PlateCompileError(
       'PLATES_INVALID_SPEC',
-      `Matching item #${index + 1} must follow "Left Term <=> Right Match".`,
+      `Matching item #${index + 1} must follow "LEFT_PROMPT | RIGHT_MATCH" (or "Left Term <=> Right Match").`,
     )
   }
   return { left, right }

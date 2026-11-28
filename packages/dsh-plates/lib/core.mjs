@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.2";
+var VERSION = "0.1.3";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {
@@ -462,8 +462,40 @@ function parseChartSeries(raw, index, expectedLen, alone) {
   }
   return { name, values };
 }
-function parseFlowNode(raw, index, seen) {
+function parseFlowNode(raw, index, seen, opts) {
   const parts = String(raw).split("|").map((p) => p.trim());
+  const explicitId = opts?.hasExplicitId ?? parts.length >= 2;
+  if (!explicitId || parts.length === 1) {
+    const label2 = parts[0] ?? "";
+    if (!label2) {
+      throw new PlateCompileError(
+        "PLATES_INVALID_SPEC",
+        `Node #${index + 1} must follow "id | Label | Sublabel? | tone?".`
+      );
+    }
+    let n = index + 1;
+    let autoId = `n${n}`;
+    while (seen.has(autoId)) {
+      n += 1;
+      autoId = `n${n}`;
+    }
+    seen.add(autoId);
+    let sublabel2;
+    let tone2 = "default";
+    if (parts.length === 2) {
+      if (isValidToneToken(parts[1])) tone2 = normalizeTone(parts[1]);
+      else sublabel2 = parts[1] || void 0;
+    } else if (parts.length >= 3) {
+      const last = parts[parts.length - 1];
+      if (isValidToneToken(last)) {
+        tone2 = normalizeTone(last);
+        sublabel2 = parts.slice(1, -1).join(" | ") || void 0;
+      } else {
+        sublabel2 = parts.slice(1).join(" | ") || void 0;
+      }
+    }
+    return { id: autoId, label: label2, sublabel: sublabel2, tone: tone2 };
+  }
   if (parts.length < 2 || !parts[0] || !parts[1]) {
     throw new PlateCompileError(
       "PLATES_INVALID_SPEC",
@@ -489,7 +521,17 @@ function parseFlowNode(raw, index, seen) {
   }
   return { id, label, sublabel, tone };
 }
-function parseFlowEdge(raw, known) {
+function extractFlowEdgeEndpoints(raw) {
+  const s = String(raw).trim();
+  const arrow = s.includes("<->") ? "<->" : s.includes("-->") ? "-->" : s.includes("->") ? "->" : null;
+  if (!arrow) return null;
+  const [left] = s.split("|");
+  const [fromRaw, toRaw] = (left ?? "").split(arrow);
+  const from = (fromRaw ?? "").trim();
+  const to = (toRaw ?? "").trim();
+  return from && to ? [from, to] : null;
+}
+function parseFlowEdge(raw, known, aliasMap) {
   const s = String(raw).trim();
   let kind = "forward";
   let arrow = "->";
@@ -511,33 +553,37 @@ function parseFlowEdge(raw, known) {
   const [left, ...rest] = s.split("|");
   const label = rest.length ? rest.join("|").trim() || void 0 : void 0;
   const [fromRaw, toRaw] = left.split(arrow);
-  const fromId = (fromRaw ?? "").trim();
-  const toId = (toRaw ?? "").trim();
-  if (!fromId || !toId) {
+  const rawFrom = (fromRaw ?? "").trim();
+  const rawTo = (toRaw ?? "").trim();
+  if (!rawFrom || !rawTo) {
     throw new PlateCompileError("PLATES_INVALID_SPEC", `Edge "${raw}" missing from/to ids.`);
   }
+  const fromId = aliasMap?.get(rawFrom) ?? rawFrom;
+  const toId = aliasMap?.get(rawTo) ?? rawTo;
   if (!known.has(fromId) || !known.has(toId)) {
     throw new PlateCompileError(
       "PLATES_UNKNOWN_NODE",
-      `Edge references unknown node "${!known.has(fromId) ? fromId : toId}".`
+      `Edge references unknown node "${!known.has(fromId) ? rawFrom : rawTo}".`
     );
   }
   return { fromId, toId, label, kind };
 }
 function parseMatchingItem(raw, index) {
-  const parts = String(raw).split("<=>");
-  if (parts.length < 2) {
+  const s = String(raw);
+  const sep2 = s.includes("<=>") ? "<=>" : s.includes("|") ? "|" : null;
+  if (!sep2) {
     throw new PlateCompileError(
       "PLATES_INVALID_SPEC",
-      `Matching item #${index + 1} must follow "Left Term <=> Right Match".`
+      `Matching item #${index + 1} must follow "LEFT_PROMPT | RIGHT_MATCH" (or "Left Term <=> Right Match").`
     );
   }
+  const parts = s.split(sep2);
   const left = parts[0].trim();
-  const right = parts.slice(1).join("<=>").trim();
+  const right = parts.slice(1).join(sep2).trim();
   if (!left || !right) {
     throw new PlateCompileError(
       "PLATES_INVALID_SPEC",
-      `Matching item #${index + 1} must follow "Left Term <=> Right Match".`
+      `Matching item #${index + 1} must follow "LEFT_PROMPT | RIGHT_MATCH" (or "Left Term <=> Right Match").`
     );
   }
   return { left, right };
@@ -1592,14 +1638,42 @@ function renderFlow(spec) {
   if (nodesRaw.length < 2 || nodesRaw.length > 16) {
     throw new PlateCompileError("PLATES_INVALID_SPEC", "flow nodes must contain 2..16 items.");
   }
+  const referencedEndpoints = /* @__PURE__ */ new Set();
+  for (const rawEdge of spec.edges ?? []) {
+    const pair = extractFlowEdgeEndpoints(rawEdge);
+    if (pair) {
+      referencedEndpoints.add(pair[0]);
+      referencedEndpoints.add(pair[1]);
+    }
+  }
+  const positionalRe = /^(?:\d+|n\d+|node\d+)$/i;
+  const allEdgesPositional = referencedEndpoints.size > 0 && [...referencedEndpoints].every((ep) => positionalRe.test(ep));
   const seen = /* @__PURE__ */ new Set();
-  const nodes = nodesRaw.map((n, i) => parseFlowNode(n, i, seen));
+  const nodes = nodesRaw.map((raw, i) => {
+    const parts = String(raw).split("|").map((p) => p.trim());
+    const first = parts[0] ?? "";
+    const hasExplicitId = parts.length >= 2 && (referencedEndpoints.has(first) || !/\s/.test(first) && !(allEdgesPositional && !positionalRe.test(first)));
+    return parseFlowNode(raw, i, seen, { hasExplicitId });
+  });
+  const aliasMap = /* @__PURE__ */ new Map();
+  nodes.forEach((n, idx) => {
+    aliasMap.set(n.id, n.id);
+    const num2 = idx + 1;
+    for (const alias of [String(num2), `n${num2}`, `node${num2}`]) {
+      if (!seen.has(alias) && !aliasMap.has(alias)) {
+        aliasMap.set(alias, n.id);
+      }
+    }
+    if (!seen.has(n.label) && !aliasMap.has(n.label)) {
+      aliasMap.set(n.label, n.id);
+    }
+  });
   let edges;
   if (spec.edges && spec.edges.length > 0) {
     if (spec.edges.length > 24) {
       throw new PlateCompileError("PLATES_INVALID_SPEC", "flow edges must contain 0..24 items.");
     }
-    edges = spec.edges.map((e) => parseFlowEdge(e, seen));
+    edges = spec.edges.map((e) => parseFlowEdge(e, seen, aliasMap));
   } else if (layout === "linear" || layout === "cycle") {
     edges = nodes.map((n, i) => ({
       fromId: n.id,
@@ -2632,6 +2706,72 @@ var PlateStore = class {
     this.writeIndex(index);
     return staged;
   }
+  async stageToGalley(plateId, opts) {
+    if (!PLATE_ID_RE.test(plateId)) return null;
+    const index = this.readIndex();
+    const record = index.plates[plateId];
+    if (!record) return null;
+    const galley = opts.galley;
+    if (!galley) return null;
+    const packetId = opts.packetId ?? (opts.sessionId ? galley.getSessionPacketId(this.cwd, opts.sessionId) : null);
+    if (!packetId) return null;
+    const svg = this.readSvg(plateId);
+    if (!svg) return null;
+    const svgBytes = Buffer.from(svg, "utf8");
+    if (typeof galley.stageMedia === "function") {
+      const existingLink = record.mountedIn.find((m) => m.packetId === packetId);
+      const caption = record.spec.caption && record.spec.caption.trim() ? record.spec.caption.trim() : record.title;
+      const mediaReceipt = await galley.stageMedia({
+        cwd: this.cwd,
+        sessionId: opts.sessionId,
+        packetId,
+        assetId: existingLink?.assetId,
+        bytes: svgBytes,
+        mimeType: "image/svg+xml",
+        title: record.title,
+        caption,
+        slotMode: record.size === "side" ? "media-right" : "media-below",
+        insertBlock: false,
+        ...opts.actor ? { actor: opts.actor } : {}
+      });
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const without = record.mountedIn.filter((m) => m.packetId !== mediaReceipt.packetId);
+      const mountedIn = [
+        ...without,
+        {
+          packetId: mediaReceipt.packetId,
+          assetId: mediaReceipt.assetId,
+          path: mediaReceipt.path,
+          mountedAt: now
+        }
+      ];
+      index.plates[plateId] = { ...record, mountedIn, updatedAt: now };
+      this.writeIndex(index);
+      return mediaReceipt;
+    }
+    const staged = this.stagePlate(plateId, opts);
+    const slotMode = record.size === "side" ? "media-right" : "media-below";
+    const recommendedSlot = {
+      mode: slotMode,
+      asset: { id: staged.assetId, path: staged.path, alt: record.title }
+    };
+    return {
+      ok: true,
+      packetId: staged.packetId,
+      assetId: staged.assetId,
+      path: staged.path,
+      mimeType: "image/svg+xml",
+      widthPx: record.widthPx,
+      heightPx: record.heightPx,
+      insertedBlockId: null,
+      recommendedSlot,
+      recommendedBlock: {
+        type: "prose",
+        body: record.spec.caption?.trim() || record.title,
+        slot: recommendedSlot
+      }
+    };
+  }
   async insertPlateIntoPacket(plateId, opts) {
     if (!PLATE_ID_RE.test(plateId)) {
       throw new PlateCompileError("PLATES_INVALID_ID", `Invalid plateId "${plateId}".`);
@@ -2664,7 +2804,8 @@ var PlateStore = class {
         caption,
         slotMode: record.size === "side" ? "media-right" : "media-below",
         insertBlock: true,
-        sheetId: opts.sheetId
+        sheetId: opts.sheetId,
+        ...opts.actor ? { actor: opts.actor } : {}
       });
       const staged2 = {
         packetId: mediaReceipt.packetId,
@@ -2688,6 +2829,9 @@ var PlateStore = class {
     }
     const staged = this.stagePlate(plateId, opts);
     return { staged, insertedBlockId: null };
+  }
+  insertPlateIntoGalley(plateId, opts) {
+    return this.insertPlateIntoPacket(plateId, opts);
   }
   exportPlate(plateId, filename) {
     if (!PLATE_ID_RE.test(plateId)) {
@@ -2959,7 +3103,7 @@ function createPlatesService(opts) {
           },
           eraBands: {
             type: "array",
-            description: 'Optional era bands "START | END | LABEL".',
+            description: 'Optional era bands formatted as "START | END | ERA_LABEL" (e.g. "1618 | 1623 | Bohemian-Palatine Phase").',
             items: { type: "string" }
           },
           size: sizeProp,
@@ -3126,12 +3270,12 @@ function createPlatesService(opts) {
           },
           nodes: {
             type: "array",
-            description: 'Nodes as "id | Label | Sublabel? | tone?" (2..16).',
+            description: 'Nodes as "id | Label | Optional sublabel" (e.g. "n1 | Rate Purchase | Age 16"; 2..16 items; if "id | " is omitted, 1..N / node1..nodeN shorthands resolve automatically).',
             items: { type: "string" }
           },
           edges: {
             type: "array",
-            description: 'Edges as "from -> to | label?" (--> dashed, <-> bi).',
+            description: 'Edges as "1 -> 2 | Edge label" or "id1 -> id2 | Edge label" ("-->" dashed, "<->" bidirectional).',
             items: { type: "string" }
           },
           axisLabels: {
@@ -3209,7 +3353,7 @@ function createPlatesService(opts) {
           },
           items: {
             type: "array",
-            description: "Variant-specific item strings.",
+            description: 'Variant item strings \u2014 matching: "LEFT_PROMPT | RIGHT_MATCH" (or "LEFT <=> RIGHT"); venn-2: required zone prefix "left | text", "right | text", or "both | text"; sequence-boxes & word-bank: plain item text.',
             items: { type: "string" }
           },
           columnTitles: {

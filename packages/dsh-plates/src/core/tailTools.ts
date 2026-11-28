@@ -177,7 +177,8 @@ export function createPlatesService(opts?: {
           },
           eraBands: {
             type: 'array',
-            description: 'Optional era bands "START | END | LABEL".',
+            description:
+              'Optional era bands formatted as "START | END | ERA_LABEL" (e.g. "1618 | 1623 | Bohemian-Palatine Phase").',
             items: { type: 'string' },
           },
           size: sizeProp,
@@ -344,12 +345,14 @@ export function createPlatesService(opts?: {
           },
           nodes: {
             type: 'array',
-            description: 'Nodes as "id | Label | Sublabel? | tone?" (2..16).',
+            description:
+              'Nodes as "id | Label | Optional sublabel" (e.g. "n1 | Rate Purchase | Age 16"; 2..16 items; if "id | " is omitted, 1..N / node1..nodeN shorthands resolve automatically).',
             items: { type: 'string' },
           },
           edges: {
             type: 'array',
-            description: 'Edges as "from -> to | label?" (--> dashed, <-> bi).',
+            description:
+              'Edges as "1 -> 2 | Edge label" or "id1 -> id2 | Edge label" ("-->" dashed, "<->" bidirectional).',
             items: { type: 'string' },
           },
           axisLabels: {
@@ -427,7 +430,8 @@ export function createPlatesService(opts?: {
           },
           items: {
             type: 'array',
-            description: 'Variant-specific item strings.',
+            description:
+              'Variant item strings — matching: "LEFT_PROMPT | RIGHT_MATCH" (or "LEFT <=> RIGHT"); venn-2: required zone prefix "left | text", "right | text", or "both | text"; sequence-boxes & word-bank: plain item text.',
             items: { type: 'string' },
           },
           columnTitles: {

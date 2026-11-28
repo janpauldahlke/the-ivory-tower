@@ -4,6 +4,7 @@ import {
   assertDirection,
   assertFlowLayout,
   assertTitle,
+  extractFlowEdgeEndpoints,
   parseFlowEdge,
   parseFlowNode,
   type ParsedFlowEdge,
@@ -184,15 +185,51 @@ export function renderFlow(spec: FlowSpec): CompiledPlate {
   if (nodesRaw.length < 2 || nodesRaw.length > 16) {
     throw new PlateCompileError('PLATES_INVALID_SPEC', 'flow nodes must contain 2..16 items.')
   }
+
+  const referencedEndpoints = new Set<string>()
+  for (const rawEdge of spec.edges ?? []) {
+    const pair = extractFlowEdgeEndpoints(rawEdge)
+    if (pair) {
+      referencedEndpoints.add(pair[0])
+      referencedEndpoints.add(pair[1])
+    }
+  }
+  const positionalRe = /^(?:\d+|n\d+|node\d+)$/i
+  const allEdgesPositional =
+    referencedEndpoints.size > 0 && [...referencedEndpoints].every((ep) => positionalRe.test(ep))
+
   const seen = new Set<string>()
-  const nodes = nodesRaw.map((n, i) => parseFlowNode(n, i, seen))
+  const nodes = nodesRaw.map((raw, i) => {
+    const parts = String(raw).split('|').map((p) => p.trim())
+    const first = parts[0] ?? ''
+    const hasExplicitId =
+      parts.length >= 2 &&
+      (referencedEndpoints.has(first) ||
+        (!/\s/.test(first) && !(allEdgesPositional && !positionalRe.test(first))))
+    return parseFlowNode(raw, i, seen, { hasExplicitId })
+  })
+
+  // Build 1-based positional alias map (`"1"`, `"n1"`, `"node1"`) whenever non-colliding with explicit node IDs
+  const aliasMap = new Map<string, string>()
+  nodes.forEach((n, idx) => {
+    aliasMap.set(n.id, n.id)
+    const num = idx + 1
+    for (const alias of [String(num), `n${num}`, `node${num}`]) {
+      if (!seen.has(alias) && !aliasMap.has(alias)) {
+        aliasMap.set(alias, n.id)
+      }
+    }
+    if (!seen.has(n.label) && !aliasMap.has(n.label)) {
+      aliasMap.set(n.label, n.id)
+    }
+  })
 
   let edges: ParsedFlowEdge[]
   if (spec.edges && spec.edges.length > 0) {
     if (spec.edges.length > 24) {
       throw new PlateCompileError('PLATES_INVALID_SPEC', 'flow edges must contain 0..24 items.')
     }
-    edges = spec.edges.map((e) => parseFlowEdge(e, seen))
+    edges = spec.edges.map((e) => parseFlowEdge(e, seen, aliasMap))
   } else if (layout === 'linear' || layout === 'cycle') {
     edges = nodes.map((n, i) => ({
       fromId: n.id,

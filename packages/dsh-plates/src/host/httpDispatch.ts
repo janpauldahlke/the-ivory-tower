@@ -109,7 +109,7 @@ export function createPlatesHttpHandler(deps: PlatesHttpDeps) {
         return
       }
 
-      if (method === 'POST' && path === '/api/plates/action') {
+      if (method === 'POST' && (path === '/api/plates/action' || path === '/api/plates/mutate')) {
         const raw = await readBody(req)
         let body: Record<string, unknown>
         try {
@@ -141,11 +141,13 @@ export function createPlatesHttpHandler(deps: PlatesHttpDeps) {
             return
           }
           const sheetId = typeof body.sheetId === 'string' ? body.sheetId : undefined
+          const actor: 'agent' | 'human' = body.actor === 'agent' ? 'agent' : 'human'
           const { staged, insertedBlockId } = await store.insertPlateIntoPacket(plateId, {
             packetId,
             sessionId,
             galley,
             sheetId,
+            actor,
           })
           result = { ok: true, plateId, staged, insertedBlockId }
         } else if (op === 'export') {
@@ -197,4 +199,5 @@ export const PLATES_HTTP_ROUTES = [
   '/api/plates/list',
   '/api/plates/svg',
   '/api/plates/action',
+  '/api/plates/mutate',
 ] as const

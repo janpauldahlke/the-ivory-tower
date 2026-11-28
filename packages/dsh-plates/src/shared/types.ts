@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-plates'
-export const VERSION = '0.1.2'
+export const VERSION = '0.1.3'
 
 export interface HealthProbe {
   ok: true
@@ -158,6 +158,7 @@ export interface GalleyStageMediaInputLike {
   readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  readonly actor?: 'agent' | 'human'
 }
 
 export interface GalleyStagedMediaReceiptLike {
@@ -188,6 +189,13 @@ export interface GalleyServiceLike {
   stageMedia?(
     input: GalleyStageMediaInputLike,
   ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
+  registerAssetResolver?(
+    prefix: string,
+    fn: (
+      assetOrRefId: string,
+      ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+    ) => Promise<GalleyStagedMediaReceiptLike | null> | GalleyStagedMediaReceiptLike | null,
+  ): () => void
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
 }
