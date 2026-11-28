@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/shared/types.ts", "../src/core/index.ts", "../src/host/index.ts"],
+  "sourcesContent": ["/**\n * dsh-morgue \u2014 shared constants & public type authority.\n */\nexport const PLUGIN = 'dsh-morgue'\nexport const VERSION = '0.0.1'\n\nexport interface HealthProbe {\n  ok: true\n  plugin: typeof PLUGIN\n  version: string\n}\n", "/**\n * dsh-morgue \u2014 hermetic core module (zero @deepseek-ai/* imports; testable via node --test).\n */\nimport { PLUGIN, VERSION, type HealthProbe } from '../shared/types.ts'\n\nexport { PLUGIN, VERSION }\nexport type { HealthProbe }\n\nexport function probeHealth(): HealthProbe {\n  return { ok: true, plugin: PLUGIN, version: VERSION }\n}\n", "/**\n * dsh-morgue \u2014 Cordis host face.\n */\nimport type { Context } from '@deepseek-ai/cordis'\nimport { PLUGIN, VERSION, probeHealth } from '../core/index.ts'\n\nexport const name = PLUGIN\nexport const inject: string[] = []\nexport { PLUGIN, VERSION, probeHealth }\n\nexport function apply(ctx: Context): void {\n  try {\n    ctx.logger?.(PLUGIN)?.debug?.('%s@%s mounted', PLUGIN, VERSION)\n  } catch {\n    /* never throw from apply */\n  }\n}\n"],
+  "mappings": ";AAGO,IAAM,SAAS;AACf,IAAM,UAAU;;;ACIhB,SAAS,cAA2B;AACzC,SAAO,EAAE,IAAI,MAAM,QAAQ,QAAQ,SAAS,QAAQ;AACtD;;;ACJO,IAAM,OAAO;AACb,IAAM,SAAmB,CAAC;AAG1B,SAAS,MAAM,KAAoB;AACxC,MAAI;AACF,QAAI,SAAS,MAAM,GAAG,QAAQ,iBAAiB,QAAQ,OAAO;AAAA,EAChE,QAAQ;AAAA,EAER;AACF;",
+  "names": []
+}
