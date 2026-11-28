@@ -365,6 +365,77 @@ export class PlateStore {
     return staged
   }
 
+  async insertPlateIntoPacket(
+    plateId: string,
+    opts: {
+      packetId?: string
+      sessionId?: string
+      galley?: GalleyServiceLike
+      sheetId?: string
+    },
+  ): Promise<{ staged: PlateStagedReceipt; insertedBlockId: string | null }> {
+    if (!PLATE_ID_RE.test(plateId)) {
+      throw new PlateCompileError('PLATES_INVALID_ID', `Invalid plateId "${plateId}".`)
+    }
+    const index = this.readIndex()
+    const record = index.plates[plateId]
+    if (!record) throw new PlateCompileError('PLATES_NOT_FOUND', `Plate "${plateId}" not found.`)
+    const galley = opts.galley
+    if (!galley) {
+      throw new PlateCompileError('PLATES_PACKET_NOT_FOUND', 'Galley is not mounted.')
+    }
+    const packetId =
+      opts.packetId ??
+      (opts.sessionId ? galley.getSessionPacketId(this.cwd, opts.sessionId) : null)
+    if (!packetId) {
+      throw new PlateCompileError('PLATES_PACKET_NOT_FOUND', 'No target Galley packet.')
+    }
+    const svg = this.readSvg(plateId)
+    if (!svg) throw new PlateCompileError('PLATES_NOT_FOUND', `SVG for "${plateId}" missing.`)
+    const svgBytes = Buffer.from(svg, 'utf8')
+
+    if (typeof galley.stageMedia === 'function') {
+      const existingLink = record.mountedIn.find((m) => m.packetId === packetId)
+      const caption = record.spec.caption && record.spec.caption.trim() ? record.spec.caption.trim() : record.title
+      const mediaReceipt = await galley.stageMedia({
+        cwd: this.cwd,
+        sessionId: opts.sessionId,
+        packetId,
+        assetId: existingLink?.assetId,
+        bytes: svgBytes,
+        mimeType: 'image/svg+xml',
+        title: record.title,
+        caption,
+        slotMode: record.size === 'side' ? 'media-right' : 'media-below',
+        insertBlock: true,
+        sheetId: opts.sheetId,
+      })
+      const staged: PlateStagedReceipt = {
+        packetId: mediaReceipt.packetId,
+        assetId: mediaReceipt.assetId,
+        path: mediaReceipt.path,
+      }
+      const now = new Date().toISOString()
+      const without = record.mountedIn.filter((m) => m.packetId !== staged.packetId)
+      const mountedIn: PlateMountLink[] = [
+        ...without,
+        {
+          packetId: staged.packetId,
+          assetId: staged.assetId,
+          path: staged.path,
+          mountedAt: now,
+        },
+      ]
+      index.plates[plateId] = { ...record, mountedIn, updatedAt: now }
+      this.writeIndex(index)
+      return { staged, insertedBlockId: mediaReceipt.insertedBlockId ?? null }
+    }
+
+    // Fallback when peer Galley lacks `stageMedia` (standalone tests)
+    const staged = this.stagePlate(plateId, opts)
+    return { staged, insertedBlockId: null }
+  }
+
   exportPlate(plateId: string, filename?: string): ExportResult {
     if (!PLATE_ID_RE.test(plateId)) {
       throw new PlateCompileError('PLATES_INVALID_ID', `Invalid plateId "${plateId}".`)

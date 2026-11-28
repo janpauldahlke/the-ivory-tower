@@ -135,6 +135,19 @@ export function createPlatesHttpHandler(deps: PlatesHttpDeps) {
           }
           const staged = store.stagePlate(plateId, { packetId, sessionId, galley })
           result = { ok: true, plateId, staged }
+        } else if (op === 'insert') {
+          if (!plateId) {
+            sendJson(res, 400, { ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })
+            return
+          }
+          const sheetId = typeof body.sheetId === 'string' ? body.sheetId : undefined
+          const { staged, insertedBlockId } = await store.insertPlateIntoPacket(plateId, {
+            packetId,
+            sessionId,
+            galley,
+            sheetId,
+          })
+          result = { ok: true, plateId, staged, insertedBlockId }
         } else if (op === 'export') {
           if (!plateId) {
             sendJson(res, 400, { ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })

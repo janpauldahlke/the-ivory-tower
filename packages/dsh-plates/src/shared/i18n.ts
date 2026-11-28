@@ -9,6 +9,16 @@ export interface PlatesUiStrings {
   readonly tabDescription: string
   readonly shelfLabel: string
   readonly stageToDocument: string
+  readonly insertIntoDocument: string
+  readonly syncAsset: string
+  readonly insertedNote: string
+  readonly stagedNote: string
+  readonly inThisDocument: string
+  readonly courseLibrary: string
+  readonly refInChat: string
+  readonly copiedRefNote: string
+  readonly zoomPlate: string
+  readonly closeLightbox: string
   readonly exportSvg: string
   readonly deletePlate: string
   readonly cleanDrafts: string
@@ -30,6 +40,16 @@ const EN: PlatesUiStrings = {
   tabDescription: 'Preview, stage into Galley, or export deterministic SVG vector plates.',
   shelfLabel: 'Plates & Figures',
   stageToDocument: 'Stage to Document',
+  insertIntoDocument: 'Insert into document',
+  syncAsset: '↻ Sync asset',
+  insertedNote: 'Inserted into document ({assetId})',
+  stagedNote: 'Updated staged asset ({assetId})',
+  inThisDocument: '📌 In This Document ({count})',
+  courseLibrary: '🗂️ Course Library & Drafts ({count})',
+  refInChat: 'Reference in chat',
+  copiedRefNote: 'Copied reference to clipboard',
+  zoomPlate: 'Inspect full size',
+  closeLightbox: 'Close',
   exportSvg: 'Export .svg',
   deletePlate: 'Delete',
   cleanDrafts: 'Clean drafts',
@@ -51,6 +71,16 @@ const DE: PlatesUiStrings = {
   tabDescription: 'Vektor-Bildtafeln prüfen, ins Galley-Dokument einbinden oder als SVG exportieren.',
   shelfLabel: 'Bildtafeln & Grafiken',
   stageToDocument: 'Ins Dokument stellen',
+  insertIntoDocument: 'In Mappe einfügen',
+  syncAsset: '↻ Grafik aktualisieren',
+  insertedNote: 'In Dokument eingefügt ({assetId})',
+  stagedNote: 'Eingebundene Grafik aktualisiert ({assetId})',
+  inThisDocument: '📌 In diesem Dokument ({count})',
+  courseLibrary: '🗂️ Kursbibliothek & Entwürfe ({count})',
+  refInChat: 'Im Chat referenzieren',
+  copiedRefNote: 'Referenz in Zwischenablage kopiert',
+  zoomPlate: 'Vollbild öffnen',
+  closeLightbox: 'Schließen',
   exportSvg: 'Export .svg',
   deletePlate: 'Löschen',
   cleanDrafts: 'Entwürfe bereinigen',

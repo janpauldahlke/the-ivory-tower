@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {
@@ -1068,6 +1068,7 @@ function renderExercise(spec) {
   const chrome = layoutChrome(widthPx, size, title, void 0, spec.caption);
   const parts = [chrome.headerSvg];
   let y = chrome.headerBottom;
+  const isCompact = spec.density === "compact";
   if (spec.instruction) {
     const lines = wrapTextLines(spec.instruction, widthPx - chrome.pad * 2, 11, { maxLines: 3 });
     for (const line of lines) {
@@ -1079,9 +1080,9 @@ function renderExercise(spec) {
           italic: true
         })
       );
-      y += 15;
+      y += isCompact ? 13 : 15;
     }
-    y += 6;
+    y += isCompact ? 4 : 6;
   }
   const resolved = { ...spec, title };
   if (variant === "matching") {
@@ -1113,22 +1114,26 @@ function renderMatching(spec, chrome, parts, startY, widthPx, size) {
   const shuffled = spec.shuffle === false ? rightItems.slice() : seededShuffle(rightItems, seed);
   const rightPos = /* @__PURE__ */ new Map();
   shuffled.forEach((it, pos) => rightPos.set(it.idx, pos));
+  const isCompact = spec.density === "compact";
   let y = startY;
   const leftBoxes = [];
   const rightBoxes = [];
-  const rowGap = 10;
+  const rowGap = isCompact ? 6 : 10;
+  const minBoxH = isCompact ? 28 : 36;
+  const lineStep = isCompact ? 12 : 14;
+  const padStep = isCompact ? 8 : 12;
   for (let i = 0; i < items.length; i++) {
     const left = items[i];
     const leftLines = wrapTextLines(`${i + 1}. ${left.left}`, colW - 16, 11, { maxLines: 3 });
-    const h = Math.max(36, 12 + leftLines.length * 14);
+    const h = Math.max(minBoxH, padStep + leftLines.length * lineStep);
     const x = pad;
     parts.push(
       `<rect x="${x}" y="${y}" width="${colW}" height="${h}" rx="5" fill="#FFFFFF" stroke="#1C1917" stroke-width="1.2"/>`
     );
-    let ty = y + 16;
+    let ty = y + (isCompact ? 14 : 16);
     for (const line of leftLines) {
       parts.push(textEl(x + 8, ty, line, { size: 11, fill: "#1C1917" }));
-      ty += 14;
+      ty += lineStep;
     }
     const cy = y + h / 2;
     parts.push(`<circle cx="${x + colW}" cy="${cy}" r="4.5" fill="#1C1917"/>`);
@@ -1140,15 +1145,15 @@ function renderMatching(spec, chrome, parts, startY, widthPx, size) {
     const it = shuffled[i];
     const letter = String.fromCharCode(65 + i);
     const lines = wrapTextLines(`${letter}. ${it.right}`, colW - 16, 11, { maxLines: 3 });
-    const h = Math.max(36, 12 + lines.length * 14);
+    const h = Math.max(minBoxH, padStep + lines.length * lineStep);
     const x = pad + colW + gutter;
     parts.push(
       `<rect x="${x}" y="${ry}" width="${colW}" height="${h}" rx="5" fill="#FFFFFF" stroke="#1C1917" stroke-width="1.2"/>`
     );
-    let ty = ry + 16;
+    let ty = ry + (isCompact ? 14 : 16);
     for (const line of lines) {
       parts.push(textEl(x + 8, ty, line, { size: 11, fill: "#1C1917" }));
-      ty += 14;
+      ty += lineStep;
     }
     const cy = ry + h / 2;
     parts.push(`<circle cx="${x}" cy="${cy}" r="4.5" fill="#1C1917"/>`);
@@ -1186,14 +1191,15 @@ function renderSequence(spec, chrome, parts, startY, widthPx, size) {
   if (itemsRaw.length < 2 || itemsRaw.length > 8) {
     throw new PlateCompileError("PLATES_INVALID_SPEC", "sequence-boxes items must contain 2..8 entries.");
   }
+  const isCompact = spec.density === "compact";
   const items = itemsRaw.map(parseSequenceItem);
   const writeLines = Math.min(4, Math.max(1, spec.writeLines ?? 2));
   const pad = chrome.pad;
   const perRow = size === "side" ? 1 : 2;
   const gap = 28;
   const boxW = (widthPx - pad * 2 - (perRow - 1) * gap) / perRow;
-  const lineGap = 26;
-  const boxH = 28 + writeLines * lineGap + 8;
+  const lineGap = isCompact ? 20 : 26;
+  const boxH = (isCompact ? 22 : 28) + writeLines * lineGap + (isCompact ? 6 : 8);
   let y = startY;
   let i = 0;
   while (i < items.length) {
@@ -1205,8 +1211,8 @@ function renderSequence(spec, chrome, parts, startY, widthPx, size) {
         bold: true,
         maxLines: 3
       });
-      const labelBlock = Math.max(18, labelLines.length * 14);
-      const h = Math.max(boxH, 10 + labelBlock + writeLines * lineGap + 8);
+      const labelBlock = Math.max(isCompact ? 15 : 18, labelLines.length * (isCompact ? 12 : 14));
+      const h = Math.max(boxH, (isCompact ? 8 : 10) + labelBlock + writeLines * lineGap + (isCompact ? 6 : 8));
       rowBoxH = Math.max(rowBoxH, h);
       return { it, num: num2, labelLines, h };
     });
@@ -1251,7 +1257,7 @@ function renderSequence(spec, chrome, parts, startY, widthPx, size) {
         `<line x1="${midX}" y1="${y + rowBoxH}" x2="${midX}" y2="${y + rowBoxH + 20}" stroke="#1C1917" stroke-width="1.4" marker-end="url(#plt-arrow)"/>`
       );
     }
-    y += rowBoxH + (perRow === 1 ? 28 : 20);
+    y += rowBoxH + (perRow === 1 ? isCompact ? 20 : 28 : isCompact ? 14 : 20);
     i += perRow;
   }
   const foot = chrome.measureFooter(y);
@@ -1267,12 +1273,13 @@ function renderSequence(spec, chrome, parts, startY, widthPx, size) {
   return { svg, widthPx, heightPx, title: spec.title, size, kind: "exercise" };
 }
 function renderVenn(spec, chrome, parts, startY, widthPx, size) {
+  const isCompact = spec.density === "compact";
   const pad = chrome.pad;
   const titles = spec.columnTitles ?? ["Group A", "Group B", "Both"];
   const leftTitle = titles[0] ?? "Group A";
   const rightTitle = titles[1] ?? "Group B";
   const bothTitle = titles[2] ?? "Both";
-  const items = (spec.items ?? []).map((r2, i) => parseVennItem(r2, i));
+  const items = (spec.items ?? []).map((r, i) => parseVennItem(r, i));
   const showItems = items.length > 0 && (spec.showSolution !== false || items.length > 0);
   const useBaselines = items.length === 0 || spec.showSolution === false;
   let y = startY;
@@ -1280,17 +1287,17 @@ function renderVenn(spec, chrome, parts, startY, widthPx, size) {
   parts.push(
     textEl(widthPx - pad, y + 10, rightTitle, { size: 10, fill: "#57534E", anchor: "end" })
   );
-  y += 18;
+  y += isCompact ? 14 : 18;
   if (size === "side") {
-    const r2 = 55;
+    const r = isCompact ? 46 : 55;
     const cx = widthPx / 2;
-    const cy1 = y + r2 + 4;
-    const cy2 = cy1 + r2 * 1.35;
+    const cy1 = y + r + 4;
+    const cy2 = cy1 + r * 1.35;
     parts.push(
-      `<circle cx="${cx}" cy="${cy1}" r="${r2}" fill="#EEF4F9" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
+      `<circle cx="${cx}" cy="${cy1}" r="${r}" fill="#EEF4F9" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
     );
     parts.push(
-      `<circle cx="${cx}" cy="${cy2}" r="${r2}" fill="#FDF3F1" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
+      `<circle cx="${cx}" cy="${cy2}" r="${r}" fill="#FDF3F1" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
     );
     if (useBaselines) {
       for (let i = 0; i < 3; i++) {
@@ -1306,13 +1313,13 @@ function renderVenn(spec, chrome, parts, startY, widthPx, size) {
       const right = items.filter((it) => it.zone === "right");
       const both = items.filter((it) => it.zone === "both");
       left.forEach((it, i) => {
-        const lines = wrapTextLines(`\u2022 ${it.text}`, r2 * 1.4, 9, { maxLines: 2 });
+        const lines = wrapTextLines(`\u2022 ${it.text}`, r * 1.4, 9, { maxLines: 2 });
         lines.forEach((line, li) => {
           parts.push(textEl(cx, cy1 - 20 + i * 18 + li * 11, line, { size: 9, fill: "#1C1917", anchor: "middle" }));
         });
       });
       both.forEach((it, i) => {
-        const lines = wrapTextLines(`\u2022 ${it.text}`, r2 * 1.2, 9, { maxLines: 2 });
+        const lines = wrapTextLines(`\u2022 ${it.text}`, r * 1.2, 9, { maxLines: 2 });
         lines.forEach((line, li) => {
           parts.push(
             textEl(cx, (cy1 + cy2) / 2 - 6 + i * 14 + li * 11, line, {
@@ -1324,61 +1331,61 @@ function renderVenn(spec, chrome, parts, startY, widthPx, size) {
         });
       });
       right.forEach((it, i) => {
-        const lines = wrapTextLines(`\u2022 ${it.text}`, r2 * 1.4, 9, { maxLines: 2 });
+        const lines = wrapTextLines(`\u2022 ${it.text}`, r * 1.4, 9, { maxLines: 2 });
         lines.forEach((line, li) => {
           parts.push(textEl(cx, cy2 - 20 + i * 18 + li * 11, line, { size: 9, fill: "#1C1917", anchor: "middle" }));
         });
       });
     }
-    const contentBottom2 = cy2 + r2 + 12;
+    const contentBottom2 = cy2 + r + (isCompact ? 8 : 12);
     const foot2 = chrome.measureFooter(contentBottom2);
     const heightPx2 = Math.max(80, Math.ceil(foot2.heightPx));
     const body2 = bgRect(widthPx, heightPx2) + parts.join("") + foot2.svg;
     const svg2 = buildSvgRoot({ widthPx, heightPx: heightPx2, ariaLabel: spec.title, body: body2 });
     return { svg: svg2, widthPx, heightPx: heightPx2, title: spec.title, size, kind: "exercise" };
   }
-  const r = 110;
-  const cy = y + r + 10;
-  const cx1 = widthPx / 2 - r * 0.55;
-  const cx2 = widthPx / 2 + r * 0.55;
+  const rx = 165;
+  const ry = isCompact ? 90 : 112;
+  const cy = y + ry + (isCompact ? 6 : 10);
+  const cxLeft = 235;
+  const cxRight = 445;
   parts.push(
-    `<circle cx="${cx1}" cy="${cy}" r="${r}" fill="#EEF4F9" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
+    `<ellipse cx="${cxLeft}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#EEF4F9" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
   );
   parts.push(
-    `<circle cx="${cx2}" cy="${cy}" r="${r}" fill="#FDF3F1" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
+    `<ellipse cx="${cxRight}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#FDF3F1" fill-opacity="0.35" stroke="#1C1917" stroke-width="1.3"/>`
   );
   parts.push(
-    textEl(widthPx / 2, cy - r + 18, bothTitle, {
-      size: 9,
+    textEl(widthPx / 2, cy - ry + (isCompact ? 20 : 24), bothTitle, {
+      size: 10,
       fill: "#57534E",
       anchor: "middle"
     })
   );
   if (useBaselines) {
+    const outerStep = isCompact ? 16 : 20;
+    const innerStep = isCompact ? 15 : 18;
     for (let i = 0; i < 4; i++) {
-      parts.push(
-        `<line x1="${cx1 - 50}" y1="${cy - 30 + i * 16}" x2="${cx1 + 30}" y2="${cy - 30 + i * 16}" stroke="#CFC6B8"/>`
-      );
-      parts.push(
-        `<line x1="${cx2 - 30}" y1="${cy - 30 + i * 16}" x2="${cx2 + 50}" y2="${cy - 30 + i * 16}" stroke="#CFC6B8"/>`
-      );
-      parts.push(
-        `<line x1="${widthPx / 2 - 28}" y1="${cy - 10 + i * 14}" x2="${widthPx / 2 + 28}" y2="${cy - 10 + i * 14}" stroke="#CFC6B8"/>`
-      );
+      const lyOuter = cy - (isCompact ? 22 : 28) + i * outerStep;
+      const lyInner = cy - (isCompact ? 16 : 20) + i * innerStep;
+      parts.push(`<line x1="95" y1="${lyOuter}" x2="240" y2="${lyOuter}" stroke="#CFC6B8"/>`);
+      parts.push(`<line x1="440" y1="${lyOuter}" x2="585" y2="${lyOuter}" stroke="#CFC6B8"/>`);
+      parts.push(`<line x1="288" y1="${lyInner}" x2="392" y2="${lyInner}" stroke="#CFC6B8"/>`);
     }
   } else if (showItems) {
     const left = items.filter((it) => it.zone === "left");
     const right = items.filter((it) => it.zone === "right");
     const both = items.filter((it) => it.zone === "both");
+    const itemStep = isCompact ? 14 : 16;
     left.forEach((it, i) => {
-      parts.push(textEl(cx1 - 40, cy - 40 + i * 14, `\u2022 ${it.text}`, { size: 10, fill: "#1C1917" }));
+      parts.push(textEl(95, cy - 34 + i * itemStep, `\u2022 ${it.text}`, { size: 10, fill: "#1C1917" }));
     });
     right.forEach((it, i) => {
-      parts.push(textEl(cx2 - 10, cy - 40 + i * 14, `\u2022 ${it.text}`, { size: 10, fill: "#1C1917" }));
+      parts.push(textEl(440, cy - 34 + i * itemStep, `\u2022 ${it.text}`, { size: 10, fill: "#1C1917" }));
     });
     both.forEach((it, i) => {
       parts.push(
-        textEl(widthPx / 2, cy + 10 + i * 14, `\u2022 ${it.text}`, {
+        textEl(widthPx / 2, cy - 12 + i * itemStep, `\u2022 ${it.text}`, {
           size: 10,
           fill: "#1C1917",
           anchor: "middle"
@@ -1386,7 +1393,7 @@ function renderVenn(spec, chrome, parts, startY, widthPx, size) {
       );
     });
   }
-  const contentBottom = cy + r + 16;
+  const contentBottom = cy + ry + (isCompact ? 10 : 16);
   const foot = chrome.measureFooter(contentBottom);
   const heightPx = Math.max(80, Math.ceil(foot.heightPx));
   const body = bgRect(widthPx, heightPx) + parts.join("") + foot.svg;
@@ -1394,6 +1401,7 @@ function renderVenn(spec, chrome, parts, startY, widthPx, size) {
   return { svg, widthPx, heightPx, title: spec.title, size, kind: "exercise" };
 }
 function renderWordBank(spec, chrome, parts, startY, widthPx, size) {
+  const isCompact = spec.density === "compact";
   const itemsRaw = spec.items ?? [];
   if (itemsRaw.length < 2 || itemsRaw.length > 24) {
     throw new PlateCompileError("PLATES_INVALID_SPEC", "word-bank items must contain 2..24 terms.");
@@ -1404,8 +1412,8 @@ function renderWordBank(spec, chrome, parts, startY, widthPx, size) {
   const innerW = widthPx - pad * 2;
   const maxChipW = Math.max(48, innerW - 24);
   let x = pad + 12;
-  let y = startY + 16;
-  const rowH = 28;
+  let y = startY + (isCompact ? 13 : 16);
+  const rowH = isCompact ? 23 : 28;
   const chipSvgs = [];
   for (const term of terms) {
     const labelLines = wrapTextLines(term, maxChipW - 28, 11, { maxLines: 2 });
@@ -1426,7 +1434,7 @@ function renderWordBank(spec, chrome, parts, startY, widthPx, size) {
     x += tw + 8;
   }
   const boxTop = startY;
-  const boxBottom = y + 20;
+  const boxBottom = y + (isCompact ? 14 : 20);
   parts.push(
     `<rect x="${pad}" y="${boxTop}" width="${innerW}" height="${boxBottom - boxTop}" rx="6" fill="#FAF7F2" stroke="#1C1917" stroke-width="1.2"/>`
   );
@@ -2604,6 +2612,63 @@ var PlateStore = class {
     this.writeIndex(index);
     return staged;
   }
+  async insertPlateIntoPacket(plateId, opts) {
+    if (!PLATE_ID_RE.test(plateId)) {
+      throw new PlateCompileError("PLATES_INVALID_ID", `Invalid plateId "${plateId}".`);
+    }
+    const index = this.readIndex();
+    const record = index.plates[plateId];
+    if (!record) throw new PlateCompileError("PLATES_NOT_FOUND", `Plate "${plateId}" not found.`);
+    const galley = opts.galley;
+    if (!galley) {
+      throw new PlateCompileError("PLATES_PACKET_NOT_FOUND", "Galley is not mounted.");
+    }
+    const packetId = opts.packetId ?? (opts.sessionId ? galley.getSessionPacketId(this.cwd, opts.sessionId) : null);
+    if (!packetId) {
+      throw new PlateCompileError("PLATES_PACKET_NOT_FOUND", "No target Galley packet.");
+    }
+    const svg = this.readSvg(plateId);
+    if (!svg) throw new PlateCompileError("PLATES_NOT_FOUND", `SVG for "${plateId}" missing.`);
+    const svgBytes = Buffer.from(svg, "utf8");
+    if (typeof galley.stageMedia === "function") {
+      const existingLink = record.mountedIn.find((m) => m.packetId === packetId);
+      const caption = record.spec.caption && record.spec.caption.trim() ? record.spec.caption.trim() : record.title;
+      const mediaReceipt = await galley.stageMedia({
+        cwd: this.cwd,
+        sessionId: opts.sessionId,
+        packetId,
+        assetId: existingLink?.assetId,
+        bytes: svgBytes,
+        mimeType: "image/svg+xml",
+        title: record.title,
+        caption,
+        slotMode: record.size === "side" ? "media-right" : "media-below",
+        insertBlock: true,
+        sheetId: opts.sheetId
+      });
+      const staged2 = {
+        packetId: mediaReceipt.packetId,
+        assetId: mediaReceipt.assetId,
+        path: mediaReceipt.path
+      };
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const without = record.mountedIn.filter((m) => m.packetId !== staged2.packetId);
+      const mountedIn = [
+        ...without,
+        {
+          packetId: staged2.packetId,
+          assetId: staged2.assetId,
+          path: staged2.path,
+          mountedAt: now
+        }
+      ];
+      index.plates[plateId] = { ...record, mountedIn, updatedAt: now };
+      this.writeIndex(index);
+      return { staged: staged2, insertedBlockId: mediaReceipt.insertedBlockId ?? null };
+    }
+    const staged = this.stagePlate(plateId, opts);
+    return { staged, insertedBlockId: null };
+  }
   exportPlate(plateId, filename) {
     if (!PLATE_ID_RE.test(plateId)) {
       throw new PlateCompileError("PLATES_INVALID_ID", `Invalid plateId "${plateId}".`);
@@ -2776,6 +2841,11 @@ function receiptFromUpsert(store, kind, args, onMutate) {
     onMutate?.(store.cwd);
   } catch {
   }
+  const recommendedSlot = staged ? {
+    mode: record.size === "side" ? "media-right" : "media-below",
+    asset: { id: staged.assetId, path: staged.path, alt: record.title }
+  } : null;
+  const specCaptionOrTitle = args.spec.caption && args.spec.caption.trim() ? args.spec.caption.trim() : record.title;
   const receipt = {
     ok: true,
     plateId: record.id,
@@ -2786,9 +2856,11 @@ function receiptFromUpsert(store, kind, args, onMutate) {
     heightPx: record.heightPx,
     bytesSha256: record.bytesSha256,
     staged,
-    recommendedSlot: staged ? {
-      mode: record.size === "side" ? "media-right" : "media-below",
-      asset: { id: staged.assetId, path: staged.path, alt: record.title }
+    recommendedSlot,
+    recommendedBlock: recommendedSlot ? {
+      type: "prose",
+      body: specCaptionOrTitle,
+      slot: recommendedSlot
     } : null
   };
   return asReceipt(receipt);
@@ -2808,7 +2880,7 @@ var packetIdProp = {
 };
 var stageProp = {
   type: "boolean",
-  description: "Stage SVG into the active Galley packet (default true)."
+  description: "Stage SVG into the active Galley packet (default true; pass false for standalone SVG export without an open Galley packet)."
 };
 function schema(properties, required) {
   return { type: "object", properties, required, additionalProperties: false };
@@ -3122,7 +3194,7 @@ function createPlatesService(opts) {
           },
           columnTitles: {
             type: "array",
-            description: "Optional column/zone titles.",
+            description: "Zone titles \u2014 for venn-2: [leftCircle, rightCircle, intersection]; for matching: [leftCol, rightCol].",
             items: { type: "string" }
           },
           writeLines: {
@@ -3130,6 +3202,11 @@ function createPlatesService(opts) {
             description: "Handwriting baselines per sequence box (1..4).",
             minimum: 1,
             maximum: 4
+          },
+          density: {
+            type: "string",
+            description: "Vertical spacing: normal (default) or compact (saves ~3-4 lines on 1-page sheets).",
+            enum: ["normal", "compact"]
           },
           shuffle: { type: "boolean", description: "Shuffle right column / word bank." },
           showSolution: { type: "boolean", description: "Render teacher answer-key state." },
@@ -3144,6 +3221,14 @@ function createPlatesService(opts) {
       execute(args, exec) {
         try {
           const store = getStore(exec?.cwd);
+          const rawDensity = str(args.density);
+          if (rawDensity !== void 0 && rawDensity !== "normal" && rawDensity !== "compact") {
+            return asReceipt({
+              ok: false,
+              code: "PLATES_INVALID_SPEC",
+              message: `Unknown exercise density "${rawDensity}". Valid: normal, compact.`
+            });
+          }
           const spec = {
             kind: "exercise",
             title: String(args.title ?? ""),
@@ -3153,6 +3238,7 @@ function createPlatesService(opts) {
             items: strArr(args.items),
             columnTitles: strArr(args.columnTitles),
             writeLines: num(args.writeLines),
+            density: rawDensity,
             shuffle: bool(args.shuffle),
             showSolution: bool(args.showSolution),
             seedKey: str(args.seedKey),
@@ -3197,8 +3283,8 @@ function createPlatesService(opts) {
         {
           op: {
             type: "string",
-            description: "list | stage | export | delete | gc",
-            enum: ["list", "stage", "export", "delete", "gc"]
+            description: "list | stage | insert | export | delete | gc",
+            enum: ["list", "stage", "insert", "export", "delete", "gc"]
           },
           plateId: plateIdProp,
           packetId: packetIdProp,
@@ -3243,6 +3329,22 @@ function createPlatesService(opts) {
             });
             notifyMutate(store.cwd);
             return asReceipt({ ok: true, plateId, staged });
+          }
+          if (op === "insert") {
+            const plateId = str(args.plateId);
+            if (!plateId) {
+              return asReceipt({ ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });
+            }
+            return Promise.resolve(
+              store.insertPlateIntoPacket(plateId, {
+                packetId: str(args.packetId),
+                sessionId: exec?.sessionId,
+                galley
+              })
+            ).then(({ staged, insertedBlockId }) => {
+              notifyMutate(store.cwd);
+              return asReceipt({ ok: true, plateId, staged, insertedBlockId });
+            }).catch((err) => asReceipt(errReceipt(err)));
           }
           if (op === "export") {
             const plateId = str(args.plateId);
@@ -3438,6 +3540,19 @@ function createPlatesHttpHandler(deps) {
           }
           const staged = store.stagePlate(plateId, { packetId, sessionId, galley });
           result = { ok: true, plateId, staged };
+        } else if (op === "insert") {
+          if (!plateId) {
+            sendJson(res, 400, { ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });
+            return;
+          }
+          const sheetId = typeof body.sheetId === "string" ? body.sheetId : void 0;
+          const { staged, insertedBlockId } = await store.insertPlateIntoPacket(plateId, {
+            packetId,
+            sessionId,
+            galley,
+            sheetId
+          });
+          result = { ok: true, plateId, staged, insertedBlockId };
         } else if (op === "export") {
           if (!plateId) {
             sendJson(res, 400, { ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });

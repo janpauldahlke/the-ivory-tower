@@ -51,6 +51,14 @@ function receiptFromUpsert(
   } catch {
     /* never fail tool receipt on UI badge callback */
   }
+  const recommendedSlot = staged
+    ? ({
+        mode: record.size === 'side' ? 'media-right' : 'media-below',
+        asset: { id: staged.assetId, path: staged.path, alt: record.title },
+      } as const)
+    : null
+  const specCaptionOrTitle =
+    args.spec.caption && args.spec.caption.trim() ? args.spec.caption.trim() : record.title
   const receipt: PlateReceipt = {
     ok: true,
     plateId: record.id,
@@ -61,10 +69,12 @@ function receiptFromUpsert(
     heightPx: record.heightPx,
     bytesSha256: record.bytesSha256,
     staged,
-    recommendedSlot: staged
+    recommendedSlot,
+    recommendedBlock: recommendedSlot
       ? {
-          mode: record.size === 'side' ? 'media-right' : 'media-below',
-          asset: { id: staged.assetId, path: staged.path, alt: record.title },
+          type: 'prose',
+          body: specCaptionOrTitle,
+          slot: recommendedSlot,
         }
       : null,
   }
@@ -86,7 +96,8 @@ const packetIdProp = {
 }
 const stageProp = {
   type: 'boolean' as const,
-  description: 'Stage SVG into the active Galley packet (default true).',
+  description:
+    'Stage SVG into the active Galley packet (default true; pass false for standalone SVG export without an open Galley packet).',
 }
 
 function schema(
@@ -421,7 +432,8 @@ export function createPlatesService(opts?: {
           },
           columnTitles: {
             type: 'array',
-            description: 'Optional column/zone titles.',
+            description:
+              'Zone titles — for venn-2: [leftCircle, rightCircle, intersection]; for matching: [leftCol, rightCol].',
             items: { type: 'string' },
           },
           writeLines: {
@@ -429,6 +441,11 @@ export function createPlatesService(opts?: {
             description: 'Handwriting baselines per sequence box (1..4).',
             minimum: 1,
             maximum: 4,
+          },
+          density: {
+            type: 'string',
+            description: 'Vertical spacing: normal (default) or compact (saves ~3-4 lines on 1-page sheets).',
+            enum: ['normal', 'compact'],
           },
           shuffle: { type: 'boolean', description: 'Shuffle right column / word bank.' },
           showSolution: { type: 'boolean', description: 'Render teacher answer-key state.' },
@@ -443,6 +460,14 @@ export function createPlatesService(opts?: {
       execute(args, exec) {
         try {
           const store = getStore(exec?.cwd)
+          const rawDensity = str(args.density)
+          if (rawDensity !== undefined && rawDensity !== 'normal' && rawDensity !== 'compact') {
+            return asReceipt({
+              ok: false,
+              code: 'PLATES_INVALID_SPEC',
+              message: `Unknown exercise density "${rawDensity}". Valid: normal, compact.`,
+            })
+          }
           const spec: PlateSpec = {
             kind: 'exercise',
             title: String(args.title ?? ''),
@@ -452,6 +477,7 @@ export function createPlatesService(opts?: {
             items: strArr(args.items),
             columnTitles: strArr(args.columnTitles),
             writeLines: num(args.writeLines),
+            density: rawDensity,
             shuffle: bool(args.shuffle),
             showSolution: bool(args.showSolution),
             seedKey: str(args.seedKey),
@@ -496,8 +522,8 @@ export function createPlatesService(opts?: {
         {
           op: {
             type: 'string',
-            description: 'list | stage | export | delete | gc',
-            enum: ['list', 'stage', 'export', 'delete', 'gc'],
+            description: 'list | stage | insert | export | delete | gc',
+            enum: ['list', 'stage', 'insert', 'export', 'delete', 'gc'],
           },
           plateId: plateIdProp,
           packetId: packetIdProp,
@@ -542,6 +568,24 @@ export function createPlatesService(opts?: {
             })
             notifyMutate(store.cwd)
             return asReceipt({ ok: true, plateId, staged })
+          }
+          if (op === 'insert') {
+            const plateId = str(args.plateId)
+            if (!plateId) {
+              return asReceipt({ ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })
+            }
+            return Promise.resolve(
+              store.insertPlateIntoPacket(plateId, {
+                packetId: str(args.packetId),
+                sessionId: exec?.sessionId,
+                galley,
+              }),
+            )
+              .then(({ staged, insertedBlockId }) => {
+                notifyMutate(store.cwd)
+                return asReceipt({ ok: true, plateId, staged, insertedBlockId })
+              })
+              .catch((err) => asReceipt(errReceipt(err)))
           }
           if (op === 'export') {
             const plateId = str(args.plateId)

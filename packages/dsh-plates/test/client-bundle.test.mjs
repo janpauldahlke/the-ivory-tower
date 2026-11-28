@@ -39,6 +39,7 @@ function loadClientFactory() {
         useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
         useEffect: () => {},
         useCallback: (fn) => fn,
+        useRef: (init) => ({ current: init }),
       }
     }
     if (id === 'react/jsx-runtime') {

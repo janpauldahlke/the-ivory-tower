@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-plates'
-export const VERSION = '0.1.1'
+export const VERSION = '0.1.2'
 
 export interface HealthProbe {
   ok: true
@@ -146,8 +146,48 @@ export interface GalleyStoreLike {
   removeAsset?(packetId: string, assetId: string, opts?: { bumpRev?: boolean }): boolean
 }
 
+export interface GalleyStageMediaInputLike {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly assetId?: string
+  readonly bytes: Buffer
+  readonly mimeType: string
+  readonly title: string
+  readonly caption?: string
+  readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
+  readonly insertBlock?: boolean
+  readonly sheetId?: string
+}
+
+export interface GalleyStagedMediaReceiptLike {
+  readonly ok: true
+  readonly packetId: string
+  readonly assetId: string
+  readonly path: string
+  readonly mimeType: string
+  readonly widthPx: number
+  readonly heightPx: number
+  readonly insertedBlockId?: string | null
+  readonly recommendedSlot: {
+    readonly mode: 'media-below' | 'media-right' | 'media-left'
+    readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+  }
+  readonly recommendedBlock: {
+    readonly type: 'prose'
+    readonly body: string
+    readonly slot: {
+      readonly mode: 'media-below' | 'media-right' | 'media-left'
+      readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    }
+  }
+}
+
 export interface GalleyServiceLike {
   registerPreflight(id: string, check: (packet: GalleyPacketLike, cwd: string) => GalleyPreflightWarningLike[]): () => void
+  stageMedia?(
+    input: GalleyStageMediaInputLike,
+  ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
 }
@@ -218,6 +258,7 @@ export interface ExerciseSpec extends PlateHeaderFields {
   readonly items?: readonly string[]
   readonly columnTitles?: readonly string[]
   readonly writeLines?: number
+  readonly density?: 'normal' | 'compact'
   readonly shuffle?: boolean
   readonly showSolution?: boolean
   readonly seedKey?: string
@@ -274,6 +315,14 @@ export interface PlateRenderReceipt {
   readonly recommendedSlot: {
     readonly mode: 'media-below' | 'media-right'
     readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+  } | null
+  readonly recommendedBlock: {
+    readonly type: 'prose'
+    readonly body: string
+    readonly slot: {
+      readonly mode: 'media-below' | 'media-right'
+      readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    }
   } | null
 }
 

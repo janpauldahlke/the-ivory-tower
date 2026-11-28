@@ -38,6 +38,7 @@ declare module 'react' {
   export function useState<T>(init: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void]
   export function useEffect(effect: () => void | (() => void), deps?: unknown[]): void
   export function useCallback<T extends (...args: any[]) => any>(fn: T, deps: unknown[]): T
+  export function useRef<T>(init: T): { current: T }
   const React: { createElement: (...args: any[]) => any; Fragment: symbol }
   export default React
 }
