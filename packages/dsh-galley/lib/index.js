@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-galley";
-var VERSION = "0.2.5";
+var VERSION = "0.2.6";
 var HEALTH_ROUTE = "/api/galley/health";
 var STATE_ROUTE = "/api/galley/state";
 var EDIT_ROUTE = "/api/galley/edit";
@@ -164,6 +164,270 @@ function typString(v) {
       return JSON.stringify(String(v));
   }
 }
+function extractBalancedBraces(src, openIdx) {
+  if (src[openIdx] !== "{") return null;
+  let depth = 0;
+  for (let i = openIdx; i < src.length; i++) {
+    if (src[i] === "\\" && i + 1 < src.length) {
+      i += 1;
+      continue;
+    }
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return { content: src.slice(openIdx + 1, i), endIdx: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+var LATEX_MATH_MACROS = {
+  cdot: "dot",
+  times: "times",
+  div: "div",
+  pm: "plus.minus",
+  mp: "minus.plus",
+  leq: "<=",
+  le: "<=",
+  geq: ">=",
+  ge: ">=",
+  neq: "!=",
+  ne: "!=",
+  approx: "approx",
+  equiv: "equiv",
+  sim: "tilde.op",
+  propto: "prop",
+  infty: "infinity",
+  partial: "diff",
+  nabla: "nabla",
+  forall: "forall",
+  exists: "exists",
+  in: "in",
+  notin: "in.not",
+  subset: "subset",
+  subseteq: "subset.eq",
+  supset: "supset",
+  supseteq: "supset.eq",
+  cup: "union",
+  cap: "sect",
+  emptyset: "emptyset",
+  varnothing: "emptyset",
+  sum: "sum",
+  prod: "product",
+  int: "integral",
+  leftrightarrow: "<->",
+  Leftrightarrow: "<==>",
+  Rightarrow: "=>",
+  Leftarrow: "arrow.l.double",
+  rightarrow: "->",
+  to: "->",
+  leftarrow: "<-",
+  mapsto: "|->",
+  dots: "...",
+  ldots: "...",
+  cdots: "...",
+  quad: "quad",
+  qquad: "wide",
+  sin: "sin",
+  cos: "cos",
+  tan: "tan",
+  cot: "cot",
+  sec: "sec",
+  csc: "csc",
+  arcsin: "arcsin",
+  arccos: "arccos",
+  arctan: "arctan",
+  sinh: "sinh",
+  cosh: "cosh",
+  tanh: "tanh",
+  log: "log",
+  ln: "ln",
+  exp: "exp",
+  min: "min",
+  max: "max",
+  lim: "lim",
+  det: "det",
+  deg: "deg",
+  alpha: "alpha",
+  beta: "beta",
+  gamma: "gamma",
+  delta: "delta",
+  epsilon: "epsilon",
+  varepsilon: "epsilon.alt",
+  zeta: "zeta",
+  eta: "eta",
+  theta: "theta",
+  vartheta: "theta.alt",
+  iota: "iota",
+  kappa: "kappa",
+  lambda: "lambda",
+  mu: "mu",
+  nu: "nu",
+  xi: "xi",
+  pi: "pi",
+  varpi: "pi.alt",
+  rho: "rho",
+  varrho: "rho.alt",
+  sigma: "sigma",
+  varsigma: "sigma.alt",
+  tau: "tau",
+  upsilon: "upsilon",
+  phi: "phi",
+  varphi: "phi.alt",
+  chi: "chi",
+  psi: "psi",
+  omega: "omega",
+  Gamma: "Gamma",
+  Delta: "Delta",
+  Theta: "Theta",
+  Lambda: "Lambda",
+  Xi: "Xi",
+  Pi: "Pi",
+  Sigma: "Sigma",
+  Upsilon: "Upsilon",
+  Phi: "Phi",
+  Psi: "Psi",
+  Omega: "Omega"
+};
+function replaceLatexMacrosOutsideQuotes(src) {
+  const segments = [];
+  let i = 0;
+  let start = 0;
+  while (i < src.length) {
+    if (src[i] === '"') {
+      if (i > start) segments.push({ quoted: false, text: src.slice(start, i) });
+      let j = i + 1;
+      while (j < src.length) {
+        if (src[j] === "\\" && j + 1 < src.length) {
+          j += 2;
+          continue;
+        }
+        if (src[j] === '"') {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      segments.push({ quoted: true, text: src.slice(i, j) });
+      i = j;
+      start = j;
+    } else {
+      i += 1;
+    }
+  }
+  if (start < src.length) segments.push({ quoted: false, text: src.slice(start) });
+  return segments.map((seg) => {
+    if (seg.quoted) return seg.text;
+    const withSpacing = seg.text.replace(/\\([,;:])/g, " ");
+    return withSpacing.replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (full, cmd, offset, whole) => {
+      const mapped = LATEX_MATH_MACROS[cmd];
+      if (!mapped) return full;
+      const prev = offset > 0 ? whole[offset - 1] : "";
+      const next = whole[offset + full.length] ?? "";
+      const leadSpace = /^[A-Za-z]/.test(mapped) && /[A-Za-z0-9)]/.test(prev) ? " " : "";
+      const trailSpace = /[A-Za-z]$/.test(mapped) && /[A-Za-z0-9]/.test(next) ? " " : "";
+      return `${leadSpace}${mapped}${trailSpace}`;
+    });
+  }).join("");
+}
+function normalizeMathForTypst(raw) {
+  let s = raw.trim();
+  if (!s) return "";
+  s = s.replace(/\\left\s*(\(|\[|\\\{|\||\.|<|>)/g, (_m, d) => d === "." ? "" : d).replace(/\\right\s*(\)|\]|\\\}|\||\.|<|>)/g, (_m, d) => d === "." ? "" : d);
+  for (let guard = 0; guard < 16; guard++) {
+    const m = /\\xrightarrow\s*(?:\[[^\]]*\])?\s*\{/.exec(s);
+    if (!m) break;
+    const openIdx = m.index + m[0].length - 1;
+    const arg = extractBalancedBraces(s, openIdx);
+    if (!arg) break;
+    const unwrapped = arg.content.replace(/^\s*\\(?:text|mathrm|textrm)\s*\{([\s\S]*)\}\s*$/, "$1").trim();
+    const prev = m.index > 0 ? s[m.index - 1] : "";
+    const next = s[arg.endIdx] ?? "";
+    const lead = prev && !/\s/.test(prev) ? " " : "";
+    const trail = next && !/\s/.test(next) ? " " : "";
+    s = `${s.slice(0, m.index)}${lead}arrow.r^(#text(${typString(unwrapped)}))${trail}${s.slice(arg.endIdx)}`;
+  }
+  for (let guard = 0; guard < 24; guard++) {
+    const m = /\\(text|mathrm|textrm|mathbf|textbf)\s*\{/.exec(s);
+    if (!m) break;
+    const cmd = m[1];
+    const openIdx = m.index + m[0].length - 1;
+    const arg = extractBalancedBraces(s, openIdx);
+    if (!arg) break;
+    const prev = m.index > 0 ? s[m.index - 1] : "";
+    const lead = prev && /[A-Za-z0-9)]/.test(prev) ? " " : "";
+    const rep = cmd === "mathbf" || cmd === "textbf" ? `${lead}bold(${normalizeMathForTypst(arg.content)})` : `${lead}${typString(arg.content)}`;
+    s = `${s.slice(0, m.index)}${rep}${s.slice(arg.endIdx)}`;
+  }
+  for (let guard = 0; guard < 32; guard++) {
+    const fm = /\\(?:d|t)?frac\s*\{/.exec(s);
+    if (fm) {
+      const openA = fm.index + fm[0].length - 1;
+      const argA = extractBalancedBraces(s, openA);
+      if (argA) {
+        let posB = argA.endIdx;
+        while (posB < s.length && /\s/.test(s[posB])) posB++;
+        const argB = extractBalancedBraces(s, posB);
+        if (argB) {
+          const prev = fm.index > 0 ? s[fm.index - 1] : "";
+          const lead = prev && /[A-Za-z0-9)]/.test(prev) ? " " : "";
+          const normA = normalizeMathForTypst(argA.content);
+          const normB = normalizeMathForTypst(argB.content);
+          s = `${s.slice(0, fm.index)}${lead}frac(${normA}, ${normB})${s.slice(argB.endIdx)}`;
+          continue;
+        }
+      }
+    }
+    const sm = /\\sqrt\s*(?:\[([^\]]+)\])?\s*\{/.exec(s);
+    if (sm) {
+      const openA = sm.index + sm[0].length - 1;
+      const argA = extractBalancedBraces(s, openA);
+      if (argA) {
+        const prev = sm.index > 0 ? s[sm.index - 1] : "";
+        const lead = prev && /[A-Za-z0-9)]/.test(prev) ? " " : "";
+        const normA = normalizeMathForTypst(argA.content);
+        const rep = sm[1] ? `${lead}root(${normalizeMathForTypst(sm[1])}, ${normA})` : `${lead}sqrt(${normA})`;
+        s = `${s.slice(0, sm.index)}${rep}${s.slice(argA.endIdx)}`;
+        continue;
+      }
+    }
+    break;
+  }
+  for (let guard = 0; guard < 32; guard++) {
+    let mutated = false;
+    let inQuote = false;
+    for (let idx = 0; idx < s.length; idx++) {
+      if (s[idx] === "\\" && idx + 1 < s.length) {
+        idx += 1;
+        continue;
+      }
+      if (s[idx] === '"') {
+        inQuote = !inQuote;
+        continue;
+      }
+      if (inQuote) continue;
+      if (s[idx] === "_" || s[idx] === "^") {
+        const op = s[idx];
+        let braceIdx = idx + 1;
+        while (braceIdx < s.length && s[braceIdx] === " ") braceIdx++;
+        if (s[braceIdx] === "{") {
+          const br = extractBalancedBraces(s, braceIdx);
+          if (br) {
+            const trimmedInner = br.content.trim();
+            const innerOut = op === "_" && /^[A-Za-zÄÖÜäöüß]{2,}$/.test(trimmedInner) ? typString(trimmedInner) : normalizeMathForTypst(br.content);
+            s = `${s.slice(0, idx)}${op}(${innerOut})${s.slice(br.endIdx)}`;
+            mutated = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!mutated) break;
+  }
+  s = replaceLatexMacrosOutsideQuotes(s);
+  return s.trim();
+}
 function inlineToContent(inlines, depth = 0) {
   const parts = [];
   for (const it of inlines) {
@@ -185,9 +449,11 @@ function inlineToContent(inlines, depth = 0) {
         parts.push(`#underline(${typString(" ".repeat(n))})`);
         break;
       }
-      case "math":
-        parts.push(it.v.trim() === "" ? "" : `$${it.v}$`);
+      case "math": {
+        const normMath = normalizeMathForTypst(it.v);
+        parts.push(normMath === "" ? "" : `$${normMath}$`);
         break;
+      }
       case "newline":
         parts.push(" \\ ");
         break;
@@ -337,29 +603,40 @@ function blockTypst(block, index, assets, taskNum, locale) {
         }
       }
       lineRuns.push(cur);
-      const ln = block.lineNumbers;
+      const rawLn = block.lineNumbers;
+      const ln = rawLn === true ? { every: 5, start: 1 } : rawLn && typeof rawLn === "object" ? rawLn : void 0;
       if (block.title) {
         lines.push(`#strong[#text(${typString(block.title)})]`, "");
       }
+      const paragraphs = [];
+      let curPara = [];
+      for (const runs of lineRuns) {
+        const rendered = inlineToContent(runs);
+        if (rendered.length === 0) {
+          if (curPara.length > 0) {
+            paragraphs.push(curPara);
+            curPara = [];
+          }
+        } else {
+          curPara.push(rendered);
+        }
+      }
+      if (curPara.length > 0) paragraphs.push(curPara);
       if (ln) {
-        const every = Math.max(1, ln.every ?? 1);
+        const every = Math.max(1, ln.every ?? 5);
         const startOff = (ln.start ?? 1) - 1;
         const stateKey = typString(`g_ln_${block.id}_${index}`);
         const kExpr = startOff === 0 ? `(if f == none { 1 } else { n - f + 1 })` : `((if f == none { 1 } else { n - f + 1 }) + ${startOff})`;
+        const joinedBody = paragraphs.map((p) => p.join(" \\ ")).join("\n#v(0.35em)\n");
         lines.push(
           `#[`,
           `#let _gln = state(${stateKey}, none)`,
           `#set par.line(numbering: n => context { let f = _gln.get(); let k = ${kExpr}; if f == none { _gln.update(n) }; if calc.rem(k, ${every}) == 0 { text(size: 8pt, fill: luma(110))[#k] } }, numbering-scope: "document")`,
-          lineRuns.map((runs) => inlineToContent(runs)).join(" \\ "),
+          joinedBody,
           `]`
         );
       } else {
-        let out = "";
-        for (const runs of lineRuns) {
-          if (out.length > 0) out += "\\ ";
-          out += inlineToContent(runs);
-        }
-        lines.push(out);
+        lines.push(paragraphs.map((p) => p.join("\\ ")).join("\n#v(0.35em)\n"));
       }
       if (block.provenance?.citation) {
         const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
@@ -419,9 +696,11 @@ function blockTypst(block, index, assets, taskNum, locale) {
       const tone = block.tone ?? "info";
       const t = CALLOUT_TONES[tone];
       const toneLabel = pStr.calloutLabels[tone] ?? tone;
+      const calloutTitle = typeof block.title === "string" && block.title.trim() ? block.title.trim() : null;
       lines.push(
         `#block(width: 100%, inset: 8pt, fill: ${t.fill}, stroke: (left: 3pt + ${t.accent}))[`,
         `#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`,
+        ...calloutTitle ? [`#linebreak()`, `#strong[#text(${typString(calloutTitle)})]`] : [],
         `#linebreak()`,
         inlineToContent(block.body),
         `]`
@@ -1098,27 +1377,37 @@ async function createPrimaryArm() {
 // src/host/inject.ts
 import { randomUUID } from "node:crypto";
 
-// src/host/store.ts
-import { createHash, randomBytes } from "node:crypto";
-import {
-  mkdirSync as mkdirSync2,
-  rmSync as rmSync2,
-  readFileSync as readFileSync3,
-  writeFileSync as writeFileSync2,
-  copyFileSync,
-  renameSync,
-  unlinkSync,
-  readdirSync as readdirSync2,
-  existsSync as existsSync3,
-  openSync,
-  writeSync,
-  closeSync,
-  fsyncSync
-} from "node:fs";
-import { join as join4, basename, dirname as dirname3 } from "node:path";
+// src/host/service.ts
+import { createHash as createHash2 } from "node:crypto";
 
 // src/shared/inlineMarkup.ts
 var MAX_DEPTH = 3;
+function escapeText(v) {
+  return v.replace(/([\\*`${])/g, "\\$1");
+}
+function serializeInlines(inlines) {
+  if (!inlines || inlines.length === 0) return "";
+  return inlines.map((node) => {
+    switch (node.t) {
+      case "text":
+        return escapeText(node.v);
+      case "strong":
+        return `**${serializeInlines(node.c)}**`;
+      case "emph":
+        return `*${serializeInlines(node.c)}*`;
+      case "code":
+        return "`" + node.v.replace(/`/g, "\\`") + "`";
+      case "math":
+        return "$" + node.v.replace(/\$/g, "\\$") + "$";
+      case "cloze":
+        return `{{${(node.hint ?? "").replace(/\}/g, "\\}")}}}`;
+      case "newline":
+        return "\n";
+      default:
+        return "";
+    }
+  }).join("");
+}
 function pushText(out, text) {
   if (!text) return;
   const prev = out[out.length - 1];
@@ -1231,7 +1520,951 @@ function parseInlines(input) {
   return parsed.length > 0 ? parsed : [{ t: "text", v: "" }];
 }
 
+// src/host/docx.ts
+import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
+import { join as join4 } from "node:path";
+import { Resvg } from "@resvg/resvg-js";
+var TWIPS_PER_PT = 20;
+var TWIPS_PER_CM = 566.9291338582677;
+var EMU_PER_CM = 36e4;
+var EMU_PER_PT = 12700;
+var PAPER_TWIPS = {
+  a4: { w: 11906, h: 16838 },
+  // 210 × 297 mm
+  letter: { w: 12240, h: 15840 }
+  // 8.5 × 11 in
+};
+var CALLOUT_HEX = {
+  info: { fill: "E8F0FE", accent: "1A73E8" },
+  hint: { fill: "E6F4EA", accent: "188038" },
+  warning: { fill: "FCE8E6", accent: "D93025" }
+};
+var FIXED_DOS_TIME = 0;
+var FIXED_DOS_DATE = 0 << 9 | 1 << 5 | 1;
+function escapeXml(raw) {
+  return raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function cmToTwips(cm) {
+  return Math.max(0, Math.round(cm * TWIPS_PER_CM));
+}
+function parseIsoTimestamp(raw) {
+  if (raw && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(raw)) {
+    return raw.endsWith("Z") ? raw : `${raw.replace(/\.\d+$/, "")}Z`;
+  }
+  return "2026-01-01T00:00:00Z";
+}
+function probeSvgDimensions(bytes) {
+  if (bytes.length < 4) return null;
+  const head = bytes.toString("utf8", 0, Math.min(2048, bytes.length));
+  if (!head.includes("<svg")) return null;
+  const openTag = head.match(/<svg\b[^>]*>/i)?.[0];
+  if (!openTag) return null;
+  const numAttr = (name2) => {
+    const m = openTag.match(new RegExp(`${name2}\\s*=\\s*["']([^"']*)["']`, "i"));
+    if (!m || m[1].includes("%")) return null;
+    const n = Number.parseFloat(m[1].replace(/(px|pt|cm|mm|in)\s*$/i, ""));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const w = numAttr("width");
+  const h = numAttr("height");
+  if (w !== null && h !== null) return { widthPx: Math.round(w), heightPx: Math.round(h) };
+  const vb = openTag.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  if (vb) {
+    const p = vb[1].trim().split(/[\s,]+/).map(Number.parseFloat);
+    if (p.length === 4 && p[2] > 0 && p[3] > 0) {
+      return { widthPx: Math.round(p[2]), heightPx: Math.round(p[3]) };
+    }
+  }
+  return null;
+}
+function isWebpBuffer(bytes) {
+  return bytes.length >= 16 && bytes[0] === 82 && // R
+  bytes[1] === 73 && // I
+  bytes[2] === 70 && // F
+  bytes[3] === 70 && // F
+  bytes[8] === 87 && // W
+  bytes[9] === 69 && // E
+  bytes[10] === 66 && // B
+  bytes[11] === 80;
+}
+function probeWebpDimensions(bytes) {
+  if (!isWebpBuffer(bytes)) return null;
+  let pos = 12;
+  while (pos + 8 <= bytes.length) {
+    const fourCC = bytes.toString("ascii", pos, pos + 4);
+    const chunkSize = bytes.readUInt32LE(pos + 4);
+    const dataStart = pos + 8;
+    if (fourCC === "VP8X" && dataStart + 10 <= bytes.length) {
+      const wMinus1 = bytes[dataStart + 4] | bytes[dataStart + 5] << 8 | bytes[dataStart + 6] << 16;
+      const hMinus1 = bytes[dataStart + 7] | bytes[dataStart + 8] << 8 | bytes[dataStart + 9] << 16;
+      const widthPx = wMinus1 + 1;
+      const heightPx = hMinus1 + 1;
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+    } else if (fourCC === "VP8L" && dataStart + 5 <= bytes.length && bytes[dataStart] === 47) {
+      const bits = bytes.readUInt32LE(dataStart + 1);
+      const widthPx = (bits & 16383) + 1;
+      const heightPx = (bits >>> 14 & 16383) + 1;
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+    } else if (fourCC === "VP8 " && dataStart + 10 <= bytes.length && bytes[dataStart + 3] === 157 && bytes[dataStart + 4] === 1 && bytes[dataStart + 5] === 42) {
+      const widthPx = bytes.readUInt16LE(dataStart + 6) & 16383;
+      const heightPx = bytes.readUInt16LE(dataStart + 8) & 16383;
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+    }
+    pos = dataStart + chunkSize + (chunkSize & 1);
+  }
+  return null;
+}
+function normalizeWebpAsset(bytes, mimeType) {
+  const cleanMime = (mimeType || "image/png").trim().toLowerCase();
+  if (cleanMime !== "image/webp" && !isWebpBuffer(bytes)) {
+    const dims = probeImageDimensionsOrNull(bytes);
+    return {
+      bytes,
+      mimeType: mimeType || "image/png",
+      ...dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {},
+      converted: false
+    };
+  }
+  const webpDims = probeWebpDimensions(bytes) ?? { widthPx: 800, heightPx: 600 };
+  const w = Math.max(1, webpDims.widthPx);
+  const h = Math.max(1, webpDims.heightPx);
+  try {
+    const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
+    const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng());
+    if (pngBytes.length > 0) {
+      const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h };
+      return {
+        bytes: pngBytes,
+        mimeType: "image/png",
+        widthPx: pngDims.widthPx,
+        heightPx: pngDims.heightPx,
+        converted: true
+      };
+    }
+  } catch {
+  }
+  return {
+    bytes,
+    mimeType: "image/webp",
+    widthPx: w,
+    heightPx: h,
+    converted: false
+  };
+}
+function probeImageDimensionsOrNull(bytes) {
+  const svg = probeSvgDimensions(bytes);
+  if (svg) return svg;
+  const webp = probeWebpDimensions(bytes);
+  if (webp) return webp;
+  if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) {
+    const widthPx = bytes.readUInt32BE(16);
+    const heightPx = bytes.readUInt32BE(20);
+    if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+  }
+  if (bytes.length >= 10 && bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) {
+    const widthPx = bytes.readUInt16LE(6);
+    const heightPx = bytes.readUInt16LE(8);
+    if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+  }
+  if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216) {
+    let off = 2;
+    while (off + 8 < bytes.length) {
+      if (bytes[off] !== 255) {
+        off++;
+        continue;
+      }
+      const marker = bytes[off + 1];
+      if (marker === 255) {
+        off++;
+        continue;
+      }
+      if (marker === 217 || marker === 218) break;
+      const segLen = bytes.readUInt16BE(off + 2);
+      if (segLen < 2 || off + 2 + segLen > bytes.length) break;
+      const isSof = marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
+      if (isSof && segLen >= 7) {
+        const heightPx = bytes.readUInt16BE(off + 5);
+        const widthPx = bytes.readUInt16BE(off + 7);
+        if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
+      }
+      off += 2 + segLen;
+    }
+  }
+  return null;
+}
+function probeImageDimensions(bytes) {
+  return probeImageDimensionsOrNull(bytes) ?? { widthPx: 400, heightPx: 300 };
+}
+function extFromAsset(meta) {
+  const mime = (meta?.mimeType ?? "").toLowerCase();
+  if (mime === "image/jpeg" || mime === "image/jpg") return { ext: "jpg", mime: "image/jpeg" };
+  if (mime === "image/gif") return { ext: "gif", mime: "image/gif" };
+  if (mime === "image/webp") return { ext: "webp", mime: "image/webp" };
+  if (mime === "image/svg+xml") return { ext: "svg", mime: "image/svg+xml" };
+  const p = (meta?.path ?? "").toLowerCase();
+  if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return { ext: "jpg", mime: "image/jpeg" };
+  if (p.endsWith(".gif")) return { ext: "gif", mime: "image/gif" };
+  if (p.endsWith(".webp")) return { ext: "webp", mime: "image/webp" };
+  if (p.endsWith(".svg")) return { ext: "svg", mime: "image/svg+xml" };
+  return { ext: "png", mime: "image/png" };
+}
+var crcTable = null;
+function computeCrc32(buf) {
+  if (typeof nodeCrc32 === "function") {
+    return nodeCrc32(buf) >>> 0;
+  }
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+      crcTable[i] = c >>> 0;
+    }
+  }
+  let crc = 4294967295;
+  for (let i = 0; i < buf.length; i++) {
+    crc = crcTable[(crc ^ buf[i]) & 255] ^ crc >>> 8;
+  }
+  return (crc ^ 4294967295) >>> 0;
+}
+function buildDeterministicZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const raw = entry.data;
+    const crc = computeCrc32(raw);
+    const compressed = entry.storeOnly ? raw : deflateRawSync(raw, { level: 9 });
+    const useStore = entry.storeOnly || compressed.length >= raw.length;
+    const payload = useStore ? raw : compressed;
+    const method = useStore ? 0 : 8;
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(67324752, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(2048, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt16LE(FIXED_DOS_TIME, 10);
+    lfh.writeUInt16LE(FIXED_DOS_DATE, 12);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(payload.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+    localParts.push(lfh, nameBuf, payload);
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(33639248, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(2048, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt16LE(FIXED_DOS_TIME, 12);
+    cdh.writeUInt16LE(FIXED_DOS_DATE, 14);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(payload.length, 20);
+    cdh.writeUInt32LE(raw.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt16LE(0, 34);
+    cdh.writeUInt16LE(0, 36);
+    cdh.writeUInt32LE(0, 38);
+    cdh.writeUInt32LE(offset, 42);
+    centralParts.push(cdh, nameBuf);
+    offset += lfh.length + nameBuf.length + payload.length;
+  }
+  const cdBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(101010256, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+function renderRunProps(st) {
+  const tags = [];
+  if (st.code) {
+    tags.push('<w:rStyle w:val="CodeChar"/>');
+    tags.push('<w:rFonts w:ascii="Liberation Mono" w:hAnsi="Liberation Mono" w:cs="Liberation Mono"/>');
+  }
+  if (st.bold) tags.push("<w:b/><w:bCs/>");
+  if (st.italic) tags.push("<w:i/><w:iCs/>");
+  if (st.underline) tags.push('<w:u w:val="single"/>');
+  if (st.colorHex) tags.push(`<w:color w:val="${st.colorHex}"/>`);
+  if (st.sizeHalfPt) tags.push(`<w:sz w:val="${st.sizeHalfPt}"/><w:szCs w:val="${st.sizeHalfPt}"/>`);
+  return tags.length > 0 ? `<w:rPr>${tags.join("")}</w:rPr>` : "";
+}
+function renderTextRun(text, st = {}) {
+  const rPr = renderRunProps(st);
+  const lines = text.split("\n");
+  const inner = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) inner.push("<w:br/>");
+    if (lines[i].length > 0) {
+      inner.push(`<w:t xml:space="preserve">${escapeXml(lines[i])}</w:t>`);
+    }
+  }
+  if (inner.length === 0) return "";
+  return `<w:r>${rPr}${inner.join("")}</w:r>`;
+}
+function inlineToOoxml(inlines, inherited = {}) {
+  const out = [];
+  for (const node of inlines) {
+    switch (node.t) {
+      case "text":
+        out.push(renderTextRun(node.v, inherited));
+        break;
+      case "strong":
+        out.push(inlineToOoxml(node.c, { ...inherited, bold: true }));
+        break;
+      case "emph":
+        out.push(inlineToOoxml(node.c, { ...inherited, italic: true }));
+        break;
+      case "code":
+        out.push(renderTextRun(node.v, { ...inherited, code: true, sizeHalfPt: inherited.sizeHalfPt ?? 19 }));
+        break;
+      case "cloze": {
+        const width = Math.max(6, (node.hint ?? "").length + 4);
+        out.push(renderTextRun("\xA0".repeat(width), { ...inherited, underline: true }));
+        break;
+      }
+      case "math": {
+        const expr = node.v.trim();
+        if (expr.length > 0) {
+          out.push(`<m:oMath><m:r><m:t xml:space="preserve">${escapeXml(expr)}</m:t></m:r></m:oMath>`);
+        }
+        break;
+      }
+      case "newline":
+        out.push(`<w:r>${renderRunProps(inherited)}<w:br/></w:r>`);
+        break;
+      default:
+        break;
+    }
+  }
+  return out.join("");
+}
+function inlineCharLen(inlines) {
+  let n = 0;
+  for (const it of inlines) {
+    if (it.t === "text" || it.t === "code" || it.t === "math") n += it.v.length;
+    else if (it.t === "strong" || it.t === "emph") n += inlineCharLen(it.c);
+    else if (it.t === "cloze") n += Math.max(6, (it.hint ?? "").length + 4);
+    else if (it.t === "newline") n += 1;
+  }
+  return n;
+}
+function splitInlinesTwoColumn(inlines) {
+  const total = inlineCharLen(inlines);
+  if (total < 16) return null;
+  if (inlines.length === 1 && inlines[0].t === "text") {
+    const s = inlines[0].v;
+    const mid2 = Math.floor(s.length / 2);
+    let best = -1;
+    let bestDist2 = Infinity;
+    for (let i = 8; i <= s.length - 8; i++) {
+      if (/\s/.test(s[i])) {
+        const d = Math.abs(i - mid2);
+        if (d < bestDist2) {
+          bestDist2 = d;
+          best = i;
+        }
+      }
+    }
+    if (best < 0) return null;
+    return [[{ t: "text", v: s.slice(0, best).trimEnd() }], [{ t: "text", v: s.slice(best + 1).trimStart() }]];
+  }
+  const tokens = [];
+  for (const it of inlines) {
+    if (it.t === "text") {
+      const parts = it.v.match(/\S+\s*|\s+/g) ?? [it.v];
+      for (const p of parts) tokens.push({ t: "text", v: p });
+    } else {
+      tokens.push(it);
+    }
+  }
+  const mid = total / 2;
+  let acc = 0;
+  let splitIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < tokens.length - 1; i++) {
+    acc += inlineCharLen([tokens[i]]);
+    if (acc >= 8 && total - acc >= 8) {
+      const d = Math.abs(acc - mid);
+      if (d < bestDist) {
+        bestDist = d;
+        splitIdx = i + 1;
+      }
+    }
+  }
+  if (splitIdx <= 0) return null;
+  return [tokens.slice(0, splitIdx), tokens.slice(splitIdx)];
+}
+function cardInlineCells(block) {
+  const body = block.body;
+  if (!body || body.length === 0) return [[]];
+  const hasLineBreaks = body.some((it) => it.t === "newline" || it.t === "text" && it.v.includes("\n"));
+  if (hasLineBreaks) {
+    const groups = [];
+    let cur = [];
+    for (const it of body) {
+      if (it.t === "newline") {
+        groups.push(cur);
+        cur = [];
+      } else if (it.t === "text" && it.v.includes("\n")) {
+        const parts = it.v.split("\n");
+        parts.forEach((p, idx) => {
+          if (idx > 0) {
+            groups.push(cur);
+            cur = [];
+          }
+          if (p.length > 0) cur.push({ t: "text", v: p });
+        });
+      } else {
+        cur.push(it);
+      }
+    }
+    groups.push(cur);
+    const nonEmpty = groups.filter((g2) => g2.length > 0);
+    if (nonEmpty.length > 0) return nonEmpty;
+  }
+  if (body.length > 1) return body.map((it) => [it]);
+  return [body];
+}
+var BORDERLESS_TBL_PR = '<w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders>';
+function singleBordersXml(colorHex, szEighthsPt = 4) {
+  return `<w:tblBorders><w:top w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:left w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:bottom w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:right w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:insideH w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:insideV w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/></w:tblBorders>`;
+}
+function computeColTwips(colCount, totalTwips, colWidths) {
+  if (!colWidths || colWidths.length === 0) {
+    const base = Math.floor(totalTwips / colCount);
+    return Array.from(
+      { length: colCount },
+      (_, i) => i === colCount - 1 ? totalTwips - base * (colCount - 1) : base
+    );
+  }
+  const fixed = [];
+  const flexWeights = [];
+  let fixedSum = 0;
+  let flexSum = 0;
+  for (let i = 0; i < colCount; i++) {
+    const spec = colWidths[i];
+    if (typeof spec === "number" && Number.isFinite(spec) && spec > 0) {
+      fixed.push(null);
+      flexWeights.push(spec);
+      flexSum += spec;
+    } else if (typeof spec === "string") {
+      const s = spec.trim();
+      const pct = s.match(/^(\d+(?:\.\d+)?)%$/);
+      const fr = s.match(/^(\d+(?:\.\d+)?)fr$/);
+      const cm = s.match(/^(\d+(?:\.\d+)?)cm$/);
+      const mm = s.match(/^(\d+(?:\.\d+)?)mm$/);
+      const pt = s.match(/^(\d+(?:\.\d+)?)pt$/);
+      if (pct) {
+        const w = Math.round(Number(pct[1]) / 100 * totalTwips);
+        fixed.push(w);
+        flexWeights.push(0);
+        fixedSum += w;
+      } else if (cm) {
+        const w = cmToTwips(Number(cm[1]));
+        fixed.push(w);
+        flexWeights.push(0);
+        fixedSum += w;
+      } else if (mm) {
+        const w = cmToTwips(Number(mm[1]) / 10);
+        fixed.push(w);
+        flexWeights.push(0);
+        fixedSum += w;
+      } else if (pt) {
+        const w = Math.round(Number(pt[1]) * TWIPS_PER_PT);
+        fixed.push(w);
+        flexWeights.push(0);
+        fixedSum += w;
+      } else if (fr) {
+        const val = Math.max(0.1, Number(fr[1]));
+        fixed.push(null);
+        flexWeights.push(val);
+        flexSum += val;
+      } else {
+        fixed.push(null);
+        flexWeights.push(1);
+        flexSum += 1;
+      }
+    } else {
+      fixed.push(null);
+      flexWeights.push(1);
+      flexSum += 1;
+    }
+  }
+  const remaining = Math.max(colCount * 240, totalTwips - fixedSum);
+  const out = fixed.map((f, i) => {
+    if (f !== null) return Math.max(240, f);
+    const share = flexSum > 0 ? flexWeights[i] / flexSum : 1 / colCount;
+    return Math.max(240, Math.round(remaining * share));
+  });
+  const sum = out.reduce((a, b) => a + b, 0);
+  if (sum > 0 && Math.abs(sum - totalTwips) > 0) {
+    const scale = totalTwips / sum;
+    let acc = 0;
+    for (let i = 0; i < out.length; i++) {
+      if (i === out.length - 1) {
+        out[i] = Math.max(240, totalTwips - acc);
+      } else {
+        out[i] = Math.max(240, Math.round(out[i] * scale));
+        acc += out[i];
+      }
+    }
+  }
+  return out;
+}
+function rasterizeSvgToPng(bytes, meta) {
+  try {
+    const intrinsic = probeSvgDimensions(bytes);
+    const widthPx = intrinsic?.widthPx ?? (meta?.widthPx && meta.widthPx > 0 ? meta.widthPx : void 0);
+    const fontsDir = resolveBundledFontsDir();
+    const opts = {
+      font: {
+        fontFiles: fontsDir ? BUNDLED_FONT_FILES.map((f) => join4(fontsDir, f)) : void 0,
+        loadSystemFonts: !fontsDir,
+        defaultFontFamily: "Liberation Sans"
+      },
+      ...widthPx !== void 0 ? { fitTo: { mode: "width", value: widthPx * 2 } } : {}
+    };
+    const png = new Resvg(bytes, opts).render().asPng();
+    return png.length > 0 ? png : null;
+  } catch {
+    return null;
+  }
+}
+function registerOrGetMedia(ctx, assetId) {
+  const existing = ctx.mediaByAssetId.get(assetId);
+  if (existing) return existing;
+  const bytes = ctx.assetBytes[assetId];
+  if (!bytes || bytes.length === 0) return null;
+  const meta = ctx.packet.assets?.[assetId];
+  let { ext, mime } = extFromAsset(meta);
+  let embedBytes = bytes;
+  if (mime === "image/svg+xml") {
+    const png = rasterizeSvgToPng(bytes, meta);
+    if (png) {
+      embedBytes = png;
+      ext = "png";
+      mime = "image/png";
+    }
+  } else if (mime === "image/webp" || isWebpBuffer(bytes)) {
+    const norm = normalizeWebpAsset(bytes, mime);
+    if (norm.converted) {
+      embedBytes = norm.bytes;
+      ext = "png";
+      mime = "image/png";
+    }
+  }
+  const idx = ctx.mediaList.length + 1;
+  const embed = {
+    relId: `rIdImg${idx}`,
+    zipPath: `word/media/${assetId}.${ext}`,
+    ext,
+    mime,
+    bytes: embedBytes,
+    docPrId: ctx.nextDocPrId++
+  };
+  ctx.mediaByAssetId.set(assetId, embed);
+  ctx.mediaList.push(embed);
+  return embed;
+}
+function renderMediaParagraphXml(ctx, assetId, alt, maxWidthTwips, explicitWidthCm) {
+  const embed = registerOrGetMedia(ctx, assetId);
+  if (!embed) {
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r>${renderRunProps({ italic: true, colorHex: "666666" })}<w:t xml:space="preserve">${escapeXml(`[Image: ${alt || assetId}]`)}</w:t></w:r></w:p>`;
+  }
+  const probed = probeImageDimensionsOrNull(embed.bytes);
+  const metaDims = ctx.packet.assets?.[assetId];
+  const metaW = metaDims?.widthPx && metaDims.widthPx > 0 ? metaDims.widthPx : null;
+  const metaH = metaDims?.heightPx && metaDims.heightPx > 0 ? metaDims.heightPx : null;
+  const widthPx = probed?.widthPx ?? metaW ?? 400;
+  const heightPx = probed?.heightPx ?? metaH ?? 300;
+  const maxWidthEmu = Math.round(maxWidthTwips / TWIPS_PER_PT * EMU_PER_PT);
+  const desiredWidthEmu = explicitWidthCm && Number.isFinite(explicitWidthCm) && explicitWidthCm > 0 ? Math.min(maxWidthEmu, Math.round(explicitWidthCm * EMU_PER_CM)) : maxWidthEmu;
+  const cx = Math.max(91440, desiredWidthEmu);
+  const cy = Math.max(91440, Math.round(cx * (heightPx / Math.max(1, widthPx))));
+  const docPrId = ctx.nextDocPrId++;
+  const safeAlt = escapeXml(alt || assetId);
+  const safeName = escapeXml(`${assetId}.${embed.ext}`);
+  return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${safeName}" descr="${safeAlt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${safeName}" descr="${safeAlt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${embed.relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+function wrapTableCell(widthTwips, innerXml, extraTcPr = "") {
+  const body = innerXml.trim().endsWith("</w:p>") ? innerXml : `${innerXml}<w:p/>`;
+  return `<w:tc><w:tcPr><w:tcW w:w="${widthTwips}" w:type="dxa"/>${extraTcPr}</w:tcPr>${body}</w:tc>`;
+}
+function renderBlockCoreXml(ctx, block, availTwips) {
+  const isDe = ctx.locale === "de";
+  const pStr = getGalleyStrings(ctx.locale).print;
+  switch (block.type) {
+    case "header": {
+      const f = block.fields ?? { titel: "" };
+      const labelColW = Math.min(cmToTwips(4), Math.round(availTwips * 0.4));
+      const valColW = Math.max(400, availTwips - labelColW);
+      const rowsXml = [];
+      const metaRows = [];
+      if (f.fach) metaRows.push({ label: isDe ? "Fach" : "Subject", value: f.fach });
+      if (f.klasse) {
+        const cleanVal = f.klasse.replace(/^(?:Group|Klasse)\s*:\s*/i, "");
+        metaRows.push({ label: isDe ? "Klasse" : "Group", value: cleanVal });
+      }
+      if (f.datum) metaRows.push({ label: isDe ? "Datum" : "Date", value: f.datum });
+      if (f.name !== void 0) {
+        const hasVal = f.name.trim().length > 0;
+        metaRows.push({
+          label: "Name",
+          value: hasVal ? f.name : "\xA0".repeat(28),
+          underlineValue: true
+        });
+      }
+      for (const row of metaRows) {
+        const lblCell = wrapTableCell(
+          labelColW,
+          `<w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${renderTextRun(row.label, { bold: true, colorHex: "555555", sizeHalfPt: 18 })}</w:p>`
+        );
+        const valCell = wrapTableCell(
+          valColW,
+          `<w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${renderTextRun(row.value, { underline: row.underlineValue, sizeHalfPt: 19 })}</w:p>`
+        );
+        rowsXml.push(`<w:tr>${lblCell}${valCell}</w:tr>`);
+      }
+      const parts = [];
+      if (f.titel || f.subtitle) {
+        const hasSub = Boolean(f.subtitle && f.subtitle.trim().length > 0);
+        if (f.titel) {
+          const bdrXml = !hasSub ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="AAAAAA"/></w:pBdr>' : "";
+          parts.push(
+            `<w:p><w:pPr><w:spacing w:before="0" w:after="${hasSub ? 20 : 80}"/>${bdrXml}</w:pPr>${renderTextRun(f.titel, { bold: true, sizeHalfPt: 32 })}</w:p>`
+          );
+        }
+        if (hasSub) {
+          parts.push(
+            `<w:p><w:pPr><w:spacing w:before="0" w:after="80"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="AAAAAA"/></w:pBdr></w:pPr>${renderTextRun(f.subtitle, { colorHex: "555555", sizeHalfPt: 21 })}</w:p>`
+          );
+        }
+      }
+      if (rowsXml.length > 0) {
+        parts.push(
+          `<w:tbl><w:tblPr><w:tblW w:w="${availTwips}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${labelColW}"/><w:gridCol w:w="${valColW}"/></w:tblGrid>` + rowsXml.join("") + "</w:tbl>"
+        );
+      }
+      return parts.join("");
+    }
+    case "heading": {
+      const level = Math.max(1, Math.min(3, block.level ?? 1));
+      return `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/></w:pPr>${inlineToOoxml(block.body)}</w:p>`;
+    }
+    case "prose":
+      return `<w:p>${inlineToOoxml(block.body)}</w:p>`;
+    case "source_text": {
+      const parts = [];
+      if (block.title) {
+        parts.push(
+          `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="40"/></w:pPr>${renderTextRun(block.title, { bold: true })}</w:p>`
+        );
+      }
+      parts.push(`<w:p>${inlineToOoxml(block.body)}</w:p>`);
+      if (block.provenance?.citation) {
+        const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
+        parts.push(
+          `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(`\u2014 ${attr}`, { italic: true, colorHex: "666666", sizeHalfPt: 17 })}</w:p>`
+        );
+      }
+      return parts.join("");
+    }
+    case "task": {
+      const firstNode = block.body?.[0];
+      const leadingText = firstNode?.t === "text" ? firstNode.v : firstNode?.t === "strong" && firstNode.c?.[0]?.t === "text" ? firstNode.c[0].v : "";
+      const alreadyNumbered = /^\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(leadingText);
+      if (alreadyNumbered) {
+        return `<w:p>${inlineToOoxml(block.body)}</w:p>`;
+      }
+      return `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${inlineToOoxml(block.body)}</w:p>`;
+    }
+    case "table": {
+      const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length));
+      const colTwips = computeColTwips(cols, availTwips, block.colWidths);
+      const gridXml = `<w:tblGrid>${colTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
+      const hdrCells = [];
+      for (let ci = 0; ci < cols; ci++) {
+        const cellInlines = block.headers[ci] ?? [];
+        const cellRuns = inlineToOoxml(cellInlines, { bold: true });
+        hdrCells.push(
+          wrapTableCell(
+            colTwips[ci],
+            `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${cellRuns}</w:p>`,
+            '<w:shd w:val="clear" w:color="auto" w:fill="F5F5F5"/>'
+          )
+        );
+      }
+      const headerRowXml = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${hdrCells.join("")}</w:tr>`;
+      const bodyRowsXml = block.rows.map((row) => {
+        const rowCells = [];
+        for (let ci = 0; ci < cols; ci++) {
+          const cellInlines = row[ci] ?? [];
+          rowCells.push(
+            wrapTableCell(
+              colTwips[ci],
+              `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`
+            )
+          );
+        }
+        return `<w:tr>${rowCells.join("")}</w:tr>`;
+      });
+      return `<w:tbl><w:tblPr><w:tblW w:w="${availTwips}" w:type="dxa"/>${singleBordersXml("B4B4B4", 4)}<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>` + gridXml + headerRowXml + bodyRowsXml.join("") + "</w:tbl>";
+    }
+    case "callout": {
+      const tone = block.tone ?? "info";
+      const colors = CALLOUT_HEX[tone];
+      const label = pStr.calloutLabels[tone] ?? tone;
+      const calloutTitle = typeof block.title === "string" && block.title.trim() ? block.title.trim() : null;
+      const titleRunXml = calloutTitle ? `${renderTextRun(calloutTitle, { bold: true })}<w:r><w:br/></w:r>` : "";
+      return `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${colors.accent}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${colors.fill}"/><w:ind w:left="160" w:right="160"/><w:spacing w:before="100" w:after="100"/></w:pPr>` + renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 }) + "<w:r><w:br/></w:r>" + titleRunXml + inlineToOoxml(block.body) + "</w:p>";
+    }
+    case "answer": {
+      const firstNode = block.body?.[0];
+      const leadingText = firstNode?.t === "text" ? firstNode.v : firstNode?.t === "strong" && firstNode.c?.[0]?.t === "text" ? firstNode.c[0].v : "";
+      const alreadyPrefixed = /^\s*(?:Answer|Solution|Lösung)\b/i.test(leadingText);
+      let prefixXml = "";
+      if (!alreadyPrefixed && block.dependsOn && block.dependsOn.length > 0) {
+        const originId = block.dependsOn[0].id;
+        const taskNum = ctx.taskIndexByBlockId.get(originId);
+        const label = isDe ? taskNum ? `L\xF6sung (${pStr.taskPrefix} ${taskNum}): ` : "L\xF6sung: " : taskNum ? `Answer (${pStr.taskPrefix} ${taskNum}): ` : "Answer: ";
+        prefixXml = renderTextRun(label, { bold: true });
+      }
+      return `<w:p>${prefixXml}${inlineToOoxml(block.body)}</w:p>`;
+    }
+  }
+}
+function renderBlockWithSlotXml(ctx, block) {
+  const slot = block.slot ?? { mode: "full" };
+  const totalW = ctx.contentWidthTwips;
+  switch (slot.mode) {
+    case "media-right":
+    case "media-left": {
+      const gutterTwips = 160;
+      const mediaW = Math.round((totalW - gutterTwips) * 0.35);
+      const textW = totalW - mediaW;
+      const bodyXml = renderBlockCoreXml(ctx, block, textW - 120);
+      const imgXml = slot.asset ? renderMediaParagraphXml(ctx, slot.asset.id, slot.asset.alt, mediaW - 120, slot.asset.widthCm) : "<w:p/>";
+      const leftCell = slot.mode === "media-left" ? wrapTableCell(mediaW, imgXml) : wrapTableCell(textW, bodyXml);
+      const rightCell = slot.mode === "media-left" ? wrapTableCell(textW, bodyXml) : wrapTableCell(mediaW, imgXml);
+      const col1W = slot.mode === "media-left" ? mediaW : textW;
+      const col2W = slot.mode === "media-left" ? textW : mediaW;
+      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${col1W}"/><w:gridCol w:w="${col2W}"/></w:tblGrid><w:tr>${leftCell}${rightCell}</w:tr></w:tbl>`;
+    }
+    case "media-below": {
+      const bodyXml = renderBlockCoreXml(ctx, block, totalW);
+      const imgXml = slot.asset ? renderMediaParagraphXml(ctx, slot.asset.id, slot.asset.alt, totalW, slot.asset.widthCm) : "";
+      return `${bodyXml}${imgXml}`;
+    }
+    case "two-column": {
+      const body = block.body;
+      const split = body ? splitInlinesTwoColumn(body) : null;
+      if (!split) {
+        return renderBlockCoreXml(ctx, block, totalW);
+      }
+      const col1W = Math.floor(totalW / 2);
+      const col2W = totalW - col1W;
+      const c1 = wrapTableCell(col1W, `<w:p>${inlineToOoxml(split[0])}</w:p>`);
+      const c2 = wrapTableCell(col2W, `<w:p>${inlineToOoxml(split[1])}</w:p>`);
+      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${col1W}"/><w:gridCol w:w="${col2W}"/></w:tblGrid><w:tr>${c1}${c2}</w:tr></w:tbl>`;
+    }
+    case "card-grid": {
+      const cols = slot.columns ?? 3;
+      const heightTwips = cmToTwips(slot.cardHeightCm ?? 6);
+      const colWidths = computeColTwips(cols, totalW);
+      const cells = cardInlineCells(block);
+      const rowsXml = [];
+      for (let r = 0; r < cells.length; r += cols) {
+        const rowTcs = [];
+        for (let c = 0; c < cols; c++) {
+          const item = cells[r + c];
+          const pXml = item ? `<w:p>${inlineToOoxml(item)}</w:p>` : "<w:p/>";
+          rowTcs.push(
+            wrapTableCell(
+              colWidths[c],
+              pXml,
+              '<w:shd w:val="clear" w:color="auto" w:fill="FBFBFB"/>'
+            )
+          );
+        }
+        rowsXml.push(
+          `<w:tr><w:trPr><w:trHeight w:val="${heightTwips}" w:hRule="atLeast"/></w:trPr>${rowTcs.join("")}</w:tr>`
+        );
+      }
+      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${singleBordersXml("828282", 4)}<w:tblCellMar><w:top w:w="120" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>` + rowsXml.join("") + "</w:tbl>";
+    }
+    default:
+      return renderBlockCoreXml(ctx, block, totalW);
+  }
+}
+function buildContentTypesXml(mediaExts, hasFooter = false) {
+  const defaults = [
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+    '<Default Extension="xml" ContentType="application/xml"/>'
+  ];
+  const sortedExts = [...mediaExts.entries()].sort(([a], [b]) => a.localeCompare(b));
+  for (const [ext, mime] of sortedExts) {
+    defaults.push(`<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(mime)}"/>`);
+  }
+  const footerOverride = hasFooter ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : "";
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + defaults.join("") + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' + footerOverride + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/><Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>';
+}
+function buildFooterXml(colophonText) {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Liberation Sans" w:hAnsi="Liberation Sans" w:cs="Liberation Sans"/><w:color w:val="8A8379"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr><w:t xml:space="preserve">${escapeXml(colophonText)}</w:t></w:r></w:p></w:ftr>`;
+}
+function buildRootRelsXml() {
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/></Relationships>';
+}
+function buildDocumentRelsXml(mediaList, hasFooter = false) {
+  const rels = [
+    '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
+    '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'
+  ];
+  if (hasFooter) {
+    rels.push(
+      '<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+    );
+  }
+  for (const m of mediaList) {
+    const relTarget = m.zipPath.replace(/^word\//, "");
+    rels.push(
+      `<Relationship Id="${m.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${escapeXml(relTarget)}"/>`
+    );
+  }
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels.join("") + "</Relationships>";
+}
+function buildStylesXml(locale) {
+  const langTag = locale === "de" ? "de-DE" : "en-US";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Liberation Sans" w:hAnsi="Liberation Sans" w:cs="Liberation Sans"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="${langTag}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="CodeChar"/><w:rPr><w:rFonts w:ascii="Liberation Mono" w:hAnsi="Liberation Mono" w:cs="Liberation Mono"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:style></w:styles>`;
+}
+function buildNumberingXml() {
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>';
+}
+function buildCorePropsXml(sheet, packet, agentBlockIds) {
+  const created = parseIsoTimestamp(packet.createdAt);
+  const modified = parseIsoTimestamp(packet.updatedAt);
+  const blockList = agentBlockIds.length > 0 ? agentBlockIds.join(", ") : "none";
+  const comments = `Co-authored with DeepSeek Harness (dsh-galley); AI-assisted blocks: ${blockList}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(sheet.title)}</dc:title><dc:creator>dsh-galley</dc:creator><dc:description>${escapeXml(comments)}</dc:description><cp:lastModifiedBy>dsh-galley</cp:lastModifiedBy><cp:revision>${Math.max(1, packet.rev)}</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">${escapeXml(created)}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${escapeXml(modified)}</dcterms:modified></cp:coreProperties>`;
+}
+function buildAppPropsXml() {
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DeepSeek Harness (dsh-galley)</Application></Properties>';
+}
+function buildCustomPropsXml(agentBlockIds, packetId) {
+  const fmtid = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
+  const blockList = agentBlockIds.length > 0 ? agentBlockIds.join(", ") : "none";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="${fmtid}" pid="2" name="AIAssistance"><vt:bool>true</vt:bool></property><property fmtid="${fmtid}" pid="3" name="AIAssistedBlocks"><vt:lpwstr>${escapeXml(blockList)}</vt:lpwstr></property><property fmtid="${fmtid}" pid="4" name="GalleyPacketId"><vt:lpwstr>${escapeXml(packetId)}</vt:lpwstr></property></Properties>`;
+}
+function exportSheetDocx(sheet, packet, assetBytes = {}) {
+  const locale = packet.locale === "de" ? "de" : "en";
+  const geom = sheet.geometry;
+  const isLandscape = geom.orientation === "landscape";
+  const basePaper = PAPER_TWIPS[geom.paper] ?? PAPER_TWIPS.a4;
+  const pageW = isLandscape ? basePaper.h : basePaper.w;
+  const pageH = isLandscape ? basePaper.w : basePaper.h;
+  const marginTop = cmToTwips(geom.margin.top);
+  const marginRight = cmToTwips(geom.margin.right);
+  const marginBottom = cmToTwips(geom.margin.bottom);
+  const marginLeft = cmToTwips(geom.margin.left);
+  const contentWidthTwips = Math.max(2880, pageW - marginLeft - marginRight);
+  const taskIndexByBlockId = /* @__PURE__ */ new Map();
+  for (const sid of packet.sheetOrder) {
+    const sh = packet.sheets[sid];
+    if (!sh) continue;
+    let n = 0;
+    for (const b of sh.blocks) {
+      if (b.type === "task") {
+        n += 1;
+        taskIndexByBlockId.set(b.id, n);
+      }
+    }
+  }
+  const ctx = {
+    packet,
+    sheet,
+    locale,
+    contentWidthTwips,
+    assetBytes,
+    mediaByAssetId: /* @__PURE__ */ new Map(),
+    mediaList: [],
+    nextDocPrId: 1,
+    taskIndexByBlockId
+  };
+  const bodyParts = [];
+  const firstBlk = sheet.blocks[0];
+  const hasOwnBanner = sheet.blocks.some((b) => b.type === "header") || firstBlk?.type === "heading" && (firstBlk.level ?? 1) === 1;
+  if (!hasOwnBanner && sheet.title.trim().length > 0) {
+    bodyParts.push(
+      `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${renderTextRun(sheet.title)}</w:p>`
+    );
+  }
+  let sectionLineNumbers;
+  for (const block of sheet.blocks) {
+    if (block.type === "source_text" && block.lineNumbers && !sectionLineNumbers) {
+      sectionLineNumbers = block.lineNumbers;
+    }
+    const xml = renderBlockWithSlotXml(ctx, block);
+    if (xml) bodyParts.push(xml);
+    if (xml.endsWith("</w:tbl>")) {
+      bodyParts.push('<w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr></w:p>');
+    }
+  }
+  if (bodyParts.length === 0) {
+    bodyParts.push("<w:p/>");
+  }
+  const colophonText = resolveColophonText(packet.colophon, locale);
+  const footerRefXml = colophonText ? '<w:footerReference w:type="default" r:id="rIdFooter1"/>' : "";
+  const lnNumXml = sectionLineNumbers ? `<w:lnNumType w:countBy="${Math.max(1, sectionLineNumbers.every)}" w:start="${Math.max(1, sectionLineNumbers.start ?? 1)}" w:restart="newPage"/>` : "";
+  const orientAttr = isLandscape ? ' w:orient="landscape"' : "";
+  const sectPrXml = "<w:sectPr>" + footerRefXml + `<w:pgSz w:w="${pageW}" w:h="${pageH}"${orientAttr}/><w:pgMar w:top="${marginTop}" w:right="${marginRight}" w:bottom="${marginBottom}" w:left="${marginLeft}" w:header="708" w:footer="708" w:gutter="0"/>` + lnNumXml + "</w:sectPr>";
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>${bodyParts.join("")}${sectPrXml}</w:body></w:document>`;
+  const agentBlockIds = sheet.blocks.filter((b) => b.origin === "agent").map((b) => b.id);
+  const mediaExts = /* @__PURE__ */ new Map();
+  for (const m of ctx.mediaList) mediaExts.set(m.ext, m.mime);
+  const hasFooter = colophonText !== null;
+  const zipEntries = [
+    { name: "[Content_Types].xml", data: Buffer.from(buildContentTypesXml(mediaExts, hasFooter), "utf8") },
+    { name: "_rels/.rels", data: Buffer.from(buildRootRelsXml(), "utf8") },
+    { name: "docProps/app.xml", data: Buffer.from(buildAppPropsXml(), "utf8") },
+    { name: "docProps/core.xml", data: Buffer.from(buildCorePropsXml(sheet, packet, agentBlockIds), "utf8") },
+    { name: "docProps/custom.xml", data: Buffer.from(buildCustomPropsXml(agentBlockIds, packet.id), "utf8") },
+    { name: "word/_rels/document.xml.rels", data: Buffer.from(buildDocumentRelsXml(ctx.mediaList, hasFooter), "utf8") },
+    { name: "word/document.xml", data: Buffer.from(documentXml, "utf8") },
+    ...colophonText !== null ? [{ name: "word/footer1.xml", data: Buffer.from(buildFooterXml(colophonText), "utf8") }] : [],
+    { name: "word/numbering.xml", data: Buffer.from(buildNumberingXml(), "utf8") },
+    { name: "word/styles.xml", data: Buffer.from(buildStylesXml(locale), "utf8") },
+    ...ctx.mediaList.map((m) => ({ name: m.zipPath, data: m.bytes, storeOnly: true }))
+  ];
+  return buildDeterministicZip(zipEntries);
+}
+
 // src/host/store.ts
+import { createHash, randomBytes } from "node:crypto";
+import {
+  mkdirSync as mkdirSync2,
+  rmSync as rmSync2,
+  readFileSync as readFileSync3,
+  writeFileSync as writeFileSync2,
+  copyFileSync,
+  renameSync,
+  unlinkSync,
+  readdirSync as readdirSync2,
+  existsSync as existsSync3,
+  openSync,
+  writeSync,
+  closeSync,
+  fsyncSync
+} from "node:fs";
+import { join as join5, basename, dirname as dirname3 } from "node:path";
 var UNDO_DEPTH = 50;
 var JOURNAL_KEEP = 3;
 var MAX_ASSETS_PER_PACKET = 20;
@@ -1348,22 +2581,22 @@ var GalleyStore = class {
   root;
   /** @param root default `<cwd>/.dsh/galley`. Pass a temp dir for hermetic tests. */
   constructor(root) {
-    this.root = root ?? join4(process.cwd(), ".dsh", "galley");
+    this.root = root ?? join5(process.cwd(), ".dsh", "galley");
   }
   dir(id) {
-    return join4(this.root, id);
+    return join5(this.root, id);
   }
   packetPath(id) {
-    return join4(this.dir(id), "packet.json");
+    return join5(this.dir(id), "packet.json");
   }
   journalPath(id) {
-    return join4(this.dir(id), "journal.json");
+    return join5(this.dir(id), "journal.json");
   }
   undoPath(id) {
-    return join4(this.dir(id), "undo.json");
+    return join5(this.dir(id), "undo.json");
   }
   redoPath(id) {
-    return join4(this.dir(id), "redo.json");
+    return join5(this.dir(id), "redo.json");
   }
   bumpRev(id, note, actor) {
     const packet = this.load(id);
@@ -1405,7 +2638,7 @@ var GalleyStore = class {
   }
   list() {
     if (!existsSync3(this.root)) return [];
-    return readdirSync2(this.root, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "templates" && existsSync3(join4(this.root, e.name, "packet.json"))).map((e) => {
+    return readdirSync2(this.root, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "templates" && existsSync3(join5(this.root, e.name, "packet.json"))).map((e) => {
       const p = this.load(e.name);
       return {
         id: p.id,
@@ -1502,12 +2735,12 @@ var GalleyStore = class {
     copy.id = newId;
     copy.title = newTitle?.trim() || `${src.title} (Kopie)`;
     this.create(copy);
-    const srcAssetsDir = join4(this.dir(id), "assets");
+    const srcAssetsDir = join5(this.dir(id), "assets");
     if (existsSync3(srcAssetsDir)) {
-      const dstAssetsDir = join4(this.dir(newId), "assets");
+      const dstAssetsDir = join5(this.dir(newId), "assets");
       mkdirSync2(dstAssetsDir, { recursive: true });
       for (const entry of readdirSync2(srcAssetsDir)) {
-        copyFileSync(join4(srcAssetsDir, entry), join4(dstAssetsDir, entry));
+        copyFileSync(join5(srcAssetsDir, entry), join5(dstAssetsDir, entry));
       }
     }
     this.setActivePacket(newId);
@@ -1644,7 +2877,7 @@ var GalleyStore = class {
   }
   // ── Workspace Template Blueprints (.dsh/galley/templates/<slug>.json) ─────
   templatesDir() {
-    return join4(this.root, "templates");
+    return join5(this.root, "templates");
   }
   saveAsTemplate(packetId, opts) {
     const packet = this.load(packetId);
@@ -1677,7 +2910,7 @@ var GalleyStore = class {
         };
       })
     };
-    this.atomicWrite(join4(this.templatesDir(), `${id}.json`), JSON.stringify(blueprint, null, 2));
+    this.atomicWrite(join5(this.templatesDir(), `${id}.json`), JSON.stringify(blueprint, null, 2));
     return blueprint;
   }
   listSavedTemplates() {
@@ -1686,7 +2919,7 @@ var GalleyStore = class {
     const out = [];
     for (const entry of readdirSync2(dir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-      const parsed = this.readJson(join4(dir, entry.name), null);
+      const parsed = this.readJson(join5(dir, entry.name), null);
       if (parsed && typeof parsed.id === "string" && Array.isArray(parsed.sheets)) {
         out.push({ ...parsed, source: "workspace" });
       }
@@ -1696,7 +2929,7 @@ var GalleyStore = class {
   deleteSavedTemplate(templateId) {
     const safe = templateId.replace(/[^A-Za-z0-9_-]/g, "");
     if (!safe) return false;
-    const p = join4(this.templatesDir(), `${safe}.json`);
+    const p = join5(this.templatesDir(), `${safe}.json`);
     if (!existsSync3(p)) return false;
     unlinkSync(p);
     return true;
@@ -1705,7 +2938,7 @@ var GalleyStore = class {
   // Persisted per-store (single file) so a headless tool session can omit
   // `packetId` and address the most recently opened/active packet.
   activePath() {
-    return join4(this.root, "active.json");
+    return join5(this.root, "active.json");
   }
   setActivePacket(id) {
     this.atomicWrite(this.activePath(), JSON.stringify({ packetId: id }));
@@ -1722,7 +2955,7 @@ var GalleyStore = class {
   }
   // ── per-session active packet bindings (<root>/sessions.json, M4.2b) ──────
   sessionsPath() {
-    return join4(this.root, "sessions.json");
+    return join5(this.root, "sessions.json");
   }
   readSessionMap() {
     const raw = this.readJson(this.sessionsPath(), null);
@@ -1756,6 +2989,9 @@ var GalleyStore = class {
       return null;
     }
     return pid;
+  }
+  getPinnedPacketIds() {
+    return new Set(Object.values(this.readSessionMap()));
   }
   pruneSessionPackets(deletedPacketId) {
     if (!existsSync3(this.sessionsPath())) return;
@@ -1891,22 +3127,22 @@ var GalleyStore = class {
   addProposal(id, proposal, opts) {
     const packet = this.load(id);
     if (!packet) throw new StoreError("not_found", `packet ${id} not found`);
-    const next = [...this.readJson(join4(this.dir(id), "proposals.json"), []), proposal];
-    this.atomicWrite(join4(this.dir(id), "proposals.json"), JSON.stringify(next));
+    const next = [...this.readJson(join5(this.dir(id), "proposals.json"), []), proposal];
+    this.atomicWrite(join5(this.dir(id), "proposals.json"), JSON.stringify(next));
     if (opts?.bumpRev !== false) {
       this.bumpRev(id, `proposal ${proposal.id} (${proposal.op ?? "patch"} ${proposal.targetBlockId})`, "agent");
     }
     return proposal;
   }
   listProposals(id) {
-    return this.readJson(join4(this.dir(id), "proposals.json"), []);
+    return this.readJson(join5(this.dir(id), "proposals.json"), []);
   }
   setProposalStatus(id, proposalId, status, opts) {
     const list = this.listProposals(id);
     const p = list.find((x) => x.id === proposalId);
     if (!p) return null;
     p.status = status;
-    this.atomicWrite(join4(this.dir(id), "proposals.json"), JSON.stringify(list));
+    this.atomicWrite(join5(this.dir(id), "proposals.json"), JSON.stringify(list));
     if (opts?.bumpRev !== false) this.bumpRev(id, `proposal ${proposalId} ${status} (human)`, "human");
     return p;
   }
@@ -2029,14 +3265,14 @@ var GalleyStore = class {
       }
       normalized = { ...annotation, provenance: provRes.provenance };
     }
-    const list = this.readJson(join4(this.dir(id), "annotations.json"), []);
+    const list = this.readJson(join5(this.dir(id), "annotations.json"), []);
     list.push(normalized);
-    this.atomicWrite(join4(this.dir(id), "annotations.json"), JSON.stringify(list));
+    this.atomicWrite(join5(this.dir(id), "annotations.json"), JSON.stringify(list));
     this.bumpRev(id, `annotation ${normalized.id} on ${normalized.blockId} (${normalized.author})`, normalized.author);
     return normalized;
   }
   listAnnotations(id, blockId) {
-    const list = this.readJson(join4(this.dir(id), "annotations.json"), []);
+    const list = this.readJson(join5(this.dir(id), "annotations.json"), []);
     return blockId ? list.filter((a) => a.blockId === blockId) : list;
   }
   setAnnotationResolved(id, annotationId, resolved, actor = "human") {
@@ -2044,7 +3280,7 @@ var GalleyStore = class {
     const a = list.find((x) => x.id === annotationId);
     if (!a) return null;
     a.resolved = resolved;
-    this.atomicWrite(join4(this.dir(id), "annotations.json"), JSON.stringify(list));
+    this.atomicWrite(join5(this.dir(id), "annotations.json"), JSON.stringify(list));
     this.bumpRev(id, `annotation ${annotationId} ${resolved ? "resolved" : "unresolved"} (${actor})`, actor);
     return a;
   }
@@ -2056,9 +3292,9 @@ var GalleyStore = class {
     if (!(meta.id in existing) && Object.keys(existing).length >= MAX_ASSETS_PER_PACKET) {
       throw new StoreError("asset_limit", `packet ${id} already holds ${MAX_ASSETS_PER_PACKET} assets`);
     }
-    const assetsDir = join4(this.dir(id), "assets");
+    const assetsDir = join5(this.dir(id), "assets");
     mkdirSync2(assetsDir, { recursive: true });
-    writeFileSync2(join4(assetsDir, basename(meta.path)), bytes);
+    writeFileSync2(join5(assetsDir, basename(meta.path)), bytes);
     packet.assets = { ...existing, [meta.id]: meta };
     const mSeq = meta.id.match(/^a(\d+)$/);
     if (mSeq) packet.nextAssetSeq = Math.max(packet.nextAssetSeq ?? 1, Number(mSeq[1]) + 1);
@@ -2077,7 +3313,7 @@ var GalleyStore = class {
   readAsset(id, assetId) {
     const meta = this.load(id)?.assets?.[assetId];
     if (!meta) return null;
-    const p = join4(this.dir(id), meta.path);
+    const p = join5(this.dir(id), meta.path);
     return existsSync3(p) ? readFileSync3(p) : null;
   }
   /**
@@ -2099,7 +3335,7 @@ var GalleyStore = class {
         }
       }
     }
-    const file = join4(this.dir(id), "assets", basename(meta.path));
+    const file = join5(this.dir(id), "assets", basename(meta.path));
     if (existsSync3(file)) unlinkSync(file);
     const rest = { ...assets };
     delete rest[assetId];
@@ -2135,7 +3371,7 @@ var GalleyStore = class {
 };
 
 // src/host/workspace.ts
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var WORKSPACE_SYM = Symbol.for("dsh-galley.workspace.v1");
 var g = globalThis;
 if (!g[WORKSPACE_SYM]) {
@@ -2191,7 +3427,7 @@ function resolveGalleyCwd(explicitCwd, sessionCwd) {
 }
 function getStoreForCwd(cwd) {
   const resolvedCwd = resolveGalleyCwd(cwd);
-  const root = process.env.GALLEY_ROOT ?? join5(resolvedCwd, ".dsh", "galley");
+  const root = process.env.GALLEY_ROOT ?? join6(resolvedCwd, ".dsh", "galley");
   const store = getOrCreateStoreByRoot(root);
   return { store, root, cwd: resolvedCwd };
 }
@@ -2270,6 +3506,23 @@ var BUILTIN_TEMPLATES = [
     ]
   }
 ];
+function extForStageMime(mimeType) {
+  switch (mimeType.toLowerCase()) {
+    case "image/png":
+      return "png";
+    case "image/jpeg":
+    case "image/jpg":
+      return "jpg";
+    case "image/gif":
+      return "gif";
+    case "image/svg+xml":
+      return "svg";
+    case "image/webp":
+      return "webp";
+    default:
+      return "png";
+  }
+}
 var GalleyServiceRegistry = class {
   pluginTemplates = /* @__PURE__ */ new Map();
   preflightChecks = /* @__PURE__ */ new Map();
@@ -2316,6 +3569,22 @@ var GalleyServiceRegistry = class {
   runPreflight(packet, proofs, cwd) {
     const warnings = [];
     const pf = getGalleyStrings("en").preflight;
+    if (proofs) {
+      for (const sid of packet.sheetOrder) {
+        const pr = proofs[sid];
+        if (pr?.compileError) {
+          const errMsg = typeof pr.compileError === "string" ? pr.compileError : typeof pr.compileError.message === "string" ? pr.compileError.message : "Typst compile error";
+          const errBlockId = typeof pr.compileError === "object" && pr.compileError.blockId ? pr.compileError.blockId : void 0;
+          warnings.push({
+            code: "GALLEY_TYPST_COMPILE_ERROR",
+            severity: "error",
+            sheetId: sid,
+            ...errBlockId ? { blockId: errBlockId } : {},
+            message: errMsg
+          });
+        }
+      }
+    }
     for (const sid of packet.sheetOrder) {
       const sh = packet.sheets[sid];
       if (!sh) continue;
@@ -2436,6 +3705,149 @@ var GalleyServiceRegistry = class {
     }
     return warnings;
   }
+  stageMedia(input) {
+    const { store, root } = getStoreForCwd(input.cwd);
+    const explicitPid = input.packetId?.trim() || null;
+    const sid = input.sessionId?.trim() || null;
+    const targetPacketId = explicitPid ?? (sid ? getSessionActivePacket(root, sid) : store.getActivePacket());
+    if (!targetPacketId) {
+      throw new StoreError("no_active_packet", "no active Galley packet for this session (call galley_open first)");
+    }
+    const packet = store.load(targetPacketId);
+    if (!packet) {
+      throw new StoreError("not_found", `packet ${targetPacketId} not found`);
+    }
+    if (!Buffer.isBuffer(input.bytes) || input.bytes.length === 0) {
+      throw new StoreError("invalid_op", "stageMedia requires non-empty image bytes");
+    }
+    let prov;
+    if (input.provenance !== void 0) {
+      const provRes = validateProvenance(input.provenance);
+      if (provRes.error || provRes.provenance === null) {
+        throw new StoreError("invalid_op", "invalid stageMedia provenance (sourceId required)");
+      }
+      prov = provRes.provenance;
+    }
+    const normalized = normalizeWebpAsset(input.bytes, input.mimeType);
+    const dims = normalized.widthPx && normalized.heightPx ? { widthPx: normalized.widthPx, heightPx: normalized.heightPx } : probeImageDimensions(normalized.bytes);
+    const bytesSha256 = createHash2("sha256").update(normalized.bytes).digest("hex");
+    const ext = extForStageMime(normalized.mimeType);
+    let assetId = input.assetId?.trim() || "";
+    if (!assetId) {
+      const existingSameBytes = Object.values(packet.assets ?? {}).find((m) => m.bytesSha256 === bytesSha256);
+      if (existingSameBytes) {
+        assetId = existingSameBytes.id;
+      } else {
+        let n = packet.nextAssetSeq ?? Object.keys(packet.assets ?? {}).length + 1;
+        while (packet.assets && `a${n}` in packet.assets) n++;
+        assetId = `a${n}`;
+      }
+    }
+    const relPath = `assets/${assetId}.${ext}`;
+    store.addAsset(
+      targetPacketId,
+      {
+        id: assetId,
+        path: relPath,
+        bytesSha256,
+        mimeType: normalized.mimeType,
+        widthPx: dims.widthPx,
+        heightPx: dims.heightPx
+      },
+      normalized.bytes,
+      { bumpRev: !input.insertBlock }
+    );
+    const slotMode = input.slotMode === "media-right" || input.slotMode === "media-left" ? input.slotMode : "media-below";
+    const alt = (input.title || assetId).trim() || assetId;
+    const bodyText = (input.caption ?? input.title ?? "").trim();
+    const recommendedSlot = {
+      mode: slotMode,
+      asset: { id: assetId, path: relPath, alt }
+    };
+    const recommendedBlock = {
+      type: "prose",
+      body: bodyText,
+      slot: recommendedSlot,
+      ...prov ? { provenance: prov } : {}
+    };
+    let insertedBlockId = null;
+    if (input.insertBlock === true) {
+      store.commit(
+        targetPacketId,
+        null,
+        (p) => {
+          const targetSheetId = input.sheetId && p.sheets[input.sheetId] ? input.sheetId : p.sheetOrder[0];
+          const sh = p.sheets[targetSheetId];
+          if (!sh) throw new StoreError("invalid_op", `sheet ${targetSheetId} not found`);
+          const id = allocateBlockId(p);
+          const now = (/* @__PURE__ */ new Date()).toISOString();
+          const block = {
+            id,
+            type: "prose",
+            hash: "",
+            dependsOn: [],
+            slot: {
+              mode: slotMode,
+              asset: { id: assetId, path: relPath, alt }
+            },
+            ...prov ? { provenance: prov } : {},
+            origin: "agent",
+            updatedAt: now,
+            stale: null,
+            body: parseInlines(bodyText)
+          };
+          block.hash = hashBlock(block);
+          sh.blocks.push(block);
+          p.nextBlockSeq += 1;
+          insertedBlockId = id;
+          return id;
+        },
+        {
+          actor: "agent",
+          note: () => `stageMedia insert ${insertedBlockId ?? "?"} (${assetId})`
+        }
+      );
+    }
+    return {
+      ok: true,
+      packetId: targetPacketId,
+      assetId,
+      path: relPath,
+      mimeType: normalized.mimeType,
+      widthPx: dims.widthPx,
+      heightPx: dims.heightPx,
+      insertedBlockId,
+      recommendedSlot,
+      recommendedBlock
+    };
+  }
+  runHousekeeping(cwd, opts) {
+    const { store } = getStoreForCwd(cwd);
+    const nowMs = opts?.nowMs ?? Date.now();
+    const maxAgeMs = opts?.maxEmptyAgeMs ?? 60 * 60 * 1e3;
+    const dryRun = Boolean(opts?.dryRun);
+    const pinned = store.getPinnedPacketIds();
+    const removedPackets = [];
+    for (const summary2 of store.list()) {
+      if (pinned.has(summary2.id)) continue;
+      const packet = store.load(summary2.id);
+      if (!packet) continue;
+      const totalBlocks = packet.sheetOrder.reduce(
+        (acc, sid) => acc + (packet.sheets[sid]?.blocks.length ?? 0),
+        0
+      );
+      if (totalBlocks > 0) continue;
+      const pendingProps = store.listProposals(packet.id).some((p) => p.status === "pending");
+      if (pendingProps) continue;
+      const ts = Date.parse(packet.updatedAt || packet.createdAt || "");
+      if (!Number.isFinite(ts) || nowMs - ts < maxAgeMs) continue;
+      removedPackets.push(packet.id);
+      if (!dryRun) {
+        store.delete(packet.id);
+      }
+    }
+    return { removedPackets, count: removedPackets.length, dryRun };
+  }
   toCordisService() {
     return {
       registerTemplate: (bp) => this.registerTemplate(bp),
@@ -2448,6 +3860,8 @@ var GalleyServiceRegistry = class {
         const resolvedCwd = cwd ?? getStoreForCwd(void 0).cwd;
         return this.runPreflight(packet, proofs, resolvedCwd);
       },
+      stageMedia: (input) => this.stageMedia(input),
+      runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
         const { root } = getStoreForCwd(cwd);
@@ -2470,12 +3884,13 @@ var GalleyServiceRegistry = class {
 var defaultGalleyRegistry = new GalleyServiceRegistry();
 
 // src/host/tools.ts
-import { createHash as createHash3, randomBytes as randomBytes2 } from "node:crypto";
-import { mkdirSync as mkdirSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join7 } from "node:path";
+import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync5, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { basename as basename3, join as join7, resolve as resolve4, sep as sep2 } from "node:path";
 
 // src/host/httpDispatch.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync4, readFileSync as readFileSync4, statSync } from "node:fs";
 import { basename as basename2, extname, resolve as resolve3, sep } from "node:path";
 import { URL } from "node:url";
@@ -2528,7 +3943,7 @@ function sendFailure(res, failure) {
   });
 }
 function readJsonBody(req, limit = BODY_LIMIT_BYTES) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (chunk) => {
@@ -2542,7 +3957,7 @@ function readJsonBody(req, limit = BODY_LIMIT_BYTES) {
     });
     req.on("end", () => {
       if (chunks.length === 0) {
-        resolve4({});
+        resolve5({});
         return;
       }
       try {
@@ -2551,7 +3966,7 @@ function readJsonBody(req, limit = BODY_LIMIT_BYTES) {
           reject(new StoreError("invalid_op", "JSON object body required"));
           return;
         }
-        resolve4(parsed);
+        resolve5(parsed);
       } catch {
         reject(new StoreError("invalid_op", "invalid JSON body"));
       }
@@ -2992,8 +4407,8 @@ function createGalleyHttpDispatcher(hostDeps) {
           return;
         }
         const stripped = rawB64.replace(/^data:[^;]+;base64,/, "");
-        const bytes = Buffer.from(stripped, "base64");
-        if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
+        const rawBytes = Buffer.from(stripped, "base64");
+        if (rawBytes.length === 0 || rawBytes.length > MAX_ASSET_BYTES) {
           sendFailure(res, {
             ok: false,
             code: Err.INVALID_PARAMS,
@@ -3001,19 +4416,23 @@ function createGalleyHttpDispatcher(hostDeps) {
           });
           return;
         }
+        const normalizedAsset = normalizeWebpAsset(rawBytes, mimeType);
+        const bytes = normalizedAsset.bytes;
+        const finalMime = normalizedAsset.mimeType;
+        const probedDims = normalizedAsset.widthPx && normalizedAsset.heightPx ? { widthPx: normalizedAsset.widthPx, heightPx: normalizedAsset.heightPx } : probeImageDimensionsOrNull(bytes);
         const seq = packet.nextAssetSeq ?? Object.keys(packet.assets ?? {}).length + 1;
         let n = seq;
         while (packet.assets && `a${n}` in packet.assets) n++;
         const assetId = `a${n}`;
-        const ext = extForMime(mimeType);
+        const ext = extForMime(finalMime);
         const relPath = `assets/${assetId}.${ext}`;
         const meta = {
           id: assetId,
           path: relPath,
-          bytesSha256: createHash2("sha256").update(bytes).digest("hex"),
-          mimeType,
-          widthPx: typeof body.widthPx === "number" ? body.widthPx : void 0,
-          heightPx: typeof body.heightPx === "number" ? body.heightPx : void 0
+          bytesSha256: createHash3("sha256").update(bytes).digest("hex"),
+          mimeType: finalMime,
+          widthPx: typeof body.widthPx === "number" ? body.widthPx : probedDims?.widthPx,
+          heightPx: typeof body.heightPx === "number" ? body.heightPx : probedDims?.heightPx
         };
         store.addAsset(pid, meta, bytes);
         const targetBlockId = typeof body.blockId === "string" ? body.blockId : void 0;
@@ -3342,845 +4761,6 @@ function createGalleyHttpDispatcher(hostDeps) {
   };
 }
 
-// src/host/docx.ts
-import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
-import { join as join6 } from "node:path";
-import { Resvg } from "@resvg/resvg-js";
-var TWIPS_PER_PT = 20;
-var TWIPS_PER_CM = 566.9291338582677;
-var EMU_PER_CM = 36e4;
-var EMU_PER_PT = 12700;
-var PAPER_TWIPS = {
-  a4: { w: 11906, h: 16838 },
-  // 210 × 297 mm
-  letter: { w: 12240, h: 15840 }
-  // 8.5 × 11 in
-};
-var CALLOUT_HEX = {
-  info: { fill: "E8F0FE", accent: "1A73E8" },
-  hint: { fill: "E6F4EA", accent: "188038" },
-  warning: { fill: "FCE8E6", accent: "D93025" }
-};
-var FIXED_DOS_TIME = 0;
-var FIXED_DOS_DATE = 0 << 9 | 1 << 5 | 1;
-function escapeXml(raw) {
-  return raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
-function cmToTwips(cm) {
-  return Math.max(0, Math.round(cm * TWIPS_PER_CM));
-}
-function parseIsoTimestamp(raw) {
-  if (raw && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(raw)) {
-    return raw.endsWith("Z") ? raw : `${raw.replace(/\.\d+$/, "")}Z`;
-  }
-  return "2026-01-01T00:00:00Z";
-}
-function probeSvgDimensions(bytes) {
-  if (bytes.length < 4) return null;
-  const head = bytes.toString("utf8", 0, Math.min(2048, bytes.length));
-  if (!head.includes("<svg")) return null;
-  const openTag = head.match(/<svg\b[^>]*>/i)?.[0];
-  if (!openTag) return null;
-  const numAttr = (name2) => {
-    const m = openTag.match(new RegExp(`${name2}\\s*=\\s*["']([^"']*)["']`, "i"));
-    if (!m || m[1].includes("%")) return null;
-    const n = Number.parseFloat(m[1].replace(/(px|pt|cm|mm|in)\s*$/i, ""));
-    return Number.isFinite(n) && n > 0 ? n : null;
-  };
-  const w = numAttr("width");
-  const h = numAttr("height");
-  if (w !== null && h !== null) return { widthPx: Math.round(w), heightPx: Math.round(h) };
-  const vb = openTag.match(/viewBox\s*=\s*["']([^"']+)["']/i);
-  if (vb) {
-    const p = vb[1].trim().split(/[\s,]+/).map(Number.parseFloat);
-    if (p.length === 4 && p[2] > 0 && p[3] > 0) {
-      return { widthPx: Math.round(p[2]), heightPx: Math.round(p[3]) };
-    }
-  }
-  return null;
-}
-function probeImageDimensionsOrNull(bytes) {
-  const svg = probeSvgDimensions(bytes);
-  if (svg) return svg;
-  if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) {
-    const widthPx = bytes.readUInt32BE(16);
-    const heightPx = bytes.readUInt32BE(20);
-    if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
-  }
-  if (bytes.length >= 10 && bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) {
-    const widthPx = bytes.readUInt16LE(6);
-    const heightPx = bytes.readUInt16LE(8);
-    if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
-  }
-  if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216) {
-    let off = 2;
-    while (off + 8 < bytes.length) {
-      if (bytes[off] !== 255) {
-        off++;
-        continue;
-      }
-      const marker = bytes[off + 1];
-      if (marker === 255) {
-        off++;
-        continue;
-      }
-      if (marker === 217 || marker === 218) break;
-      const segLen = bytes.readUInt16BE(off + 2);
-      if (segLen < 2 || off + 2 + segLen > bytes.length) break;
-      const isSof = marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
-      if (isSof && segLen >= 7) {
-        const heightPx = bytes.readUInt16BE(off + 5);
-        const widthPx = bytes.readUInt16BE(off + 7);
-        if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx };
-      }
-      off += 2 + segLen;
-    }
-  }
-  return null;
-}
-function extFromAsset(meta) {
-  const mime = (meta?.mimeType ?? "").toLowerCase();
-  if (mime === "image/jpeg" || mime === "image/jpg") return { ext: "jpg", mime: "image/jpeg" };
-  if (mime === "image/gif") return { ext: "gif", mime: "image/gif" };
-  if (mime === "image/webp") return { ext: "webp", mime: "image/webp" };
-  if (mime === "image/svg+xml") return { ext: "svg", mime: "image/svg+xml" };
-  const p = (meta?.path ?? "").toLowerCase();
-  if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return { ext: "jpg", mime: "image/jpeg" };
-  if (p.endsWith(".gif")) return { ext: "gif", mime: "image/gif" };
-  if (p.endsWith(".webp")) return { ext: "webp", mime: "image/webp" };
-  if (p.endsWith(".svg")) return { ext: "svg", mime: "image/svg+xml" };
-  return { ext: "png", mime: "image/png" };
-}
-var crcTable = null;
-function computeCrc32(buf) {
-  if (typeof nodeCrc32 === "function") {
-    return nodeCrc32(buf) >>> 0;
-  }
-  if (!crcTable) {
-    crcTable = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-      crcTable[i] = c >>> 0;
-    }
-  }
-  let crc = 4294967295;
-  for (let i = 0; i < buf.length; i++) {
-    crc = crcTable[(crc ^ buf[i]) & 255] ^ crc >>> 8;
-  }
-  return (crc ^ 4294967295) >>> 0;
-}
-function buildDeterministicZip(entries) {
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
-  for (const entry of entries) {
-    const nameBuf = Buffer.from(entry.name, "utf8");
-    const raw = entry.data;
-    const crc = computeCrc32(raw);
-    const compressed = entry.storeOnly ? raw : deflateRawSync(raw, { level: 9 });
-    const useStore = entry.storeOnly || compressed.length >= raw.length;
-    const payload = useStore ? raw : compressed;
-    const method = useStore ? 0 : 8;
-    const lfh = Buffer.alloc(30);
-    lfh.writeUInt32LE(67324752, 0);
-    lfh.writeUInt16LE(20, 4);
-    lfh.writeUInt16LE(2048, 6);
-    lfh.writeUInt16LE(method, 8);
-    lfh.writeUInt16LE(FIXED_DOS_TIME, 10);
-    lfh.writeUInt16LE(FIXED_DOS_DATE, 12);
-    lfh.writeUInt32LE(crc, 14);
-    lfh.writeUInt32LE(payload.length, 18);
-    lfh.writeUInt32LE(raw.length, 22);
-    lfh.writeUInt16LE(nameBuf.length, 26);
-    lfh.writeUInt16LE(0, 28);
-    localParts.push(lfh, nameBuf, payload);
-    const cdh = Buffer.alloc(46);
-    cdh.writeUInt32LE(33639248, 0);
-    cdh.writeUInt16LE(20, 4);
-    cdh.writeUInt16LE(20, 6);
-    cdh.writeUInt16LE(2048, 8);
-    cdh.writeUInt16LE(method, 10);
-    cdh.writeUInt16LE(FIXED_DOS_TIME, 12);
-    cdh.writeUInt16LE(FIXED_DOS_DATE, 14);
-    cdh.writeUInt32LE(crc, 16);
-    cdh.writeUInt32LE(payload.length, 20);
-    cdh.writeUInt32LE(raw.length, 24);
-    cdh.writeUInt16LE(nameBuf.length, 28);
-    cdh.writeUInt16LE(0, 30);
-    cdh.writeUInt16LE(0, 32);
-    cdh.writeUInt16LE(0, 34);
-    cdh.writeUInt16LE(0, 36);
-    cdh.writeUInt32LE(0, 38);
-    cdh.writeUInt32LE(offset, 42);
-    centralParts.push(cdh, nameBuf);
-    offset += lfh.length + nameBuf.length + payload.length;
-  }
-  const cdBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(101010256, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(cdBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-  return Buffer.concat([...localParts, cdBuf, eocd]);
-}
-function renderRunProps(st) {
-  const tags = [];
-  if (st.code) {
-    tags.push('<w:rStyle w:val="CodeChar"/>');
-    tags.push('<w:rFonts w:ascii="Liberation Mono" w:hAnsi="Liberation Mono" w:cs="Liberation Mono"/>');
-  }
-  if (st.bold) tags.push("<w:b/><w:bCs/>");
-  if (st.italic) tags.push("<w:i/><w:iCs/>");
-  if (st.underline) tags.push('<w:u w:val="single"/>');
-  if (st.colorHex) tags.push(`<w:color w:val="${st.colorHex}"/>`);
-  if (st.sizeHalfPt) tags.push(`<w:sz w:val="${st.sizeHalfPt}"/><w:szCs w:val="${st.sizeHalfPt}"/>`);
-  return tags.length > 0 ? `<w:rPr>${tags.join("")}</w:rPr>` : "";
-}
-function renderTextRun(text, st = {}) {
-  const rPr = renderRunProps(st);
-  const lines = text.split("\n");
-  const inner = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (i > 0) inner.push("<w:br/>");
-    if (lines[i].length > 0) {
-      inner.push(`<w:t xml:space="preserve">${escapeXml(lines[i])}</w:t>`);
-    }
-  }
-  if (inner.length === 0) return "";
-  return `<w:r>${rPr}${inner.join("")}</w:r>`;
-}
-function inlineToOoxml(inlines, inherited = {}) {
-  const out = [];
-  for (const node of inlines) {
-    switch (node.t) {
-      case "text":
-        out.push(renderTextRun(node.v, inherited));
-        break;
-      case "strong":
-        out.push(inlineToOoxml(node.c, { ...inherited, bold: true }));
-        break;
-      case "emph":
-        out.push(inlineToOoxml(node.c, { ...inherited, italic: true }));
-        break;
-      case "code":
-        out.push(renderTextRun(node.v, { ...inherited, code: true, sizeHalfPt: inherited.sizeHalfPt ?? 19 }));
-        break;
-      case "cloze": {
-        const width = Math.max(6, (node.hint ?? "").length + 4);
-        out.push(renderTextRun("\xA0".repeat(width), { ...inherited, underline: true }));
-        break;
-      }
-      case "math": {
-        const expr = node.v.trim();
-        if (expr.length > 0) {
-          out.push(`<m:oMath><m:r><m:t xml:space="preserve">${escapeXml(expr)}</m:t></m:r></m:oMath>`);
-        }
-        break;
-      }
-      case "newline":
-        out.push(`<w:r>${renderRunProps(inherited)}<w:br/></w:r>`);
-        break;
-      default:
-        break;
-    }
-  }
-  return out.join("");
-}
-function inlineCharLen(inlines) {
-  let n = 0;
-  for (const it of inlines) {
-    if (it.t === "text" || it.t === "code" || it.t === "math") n += it.v.length;
-    else if (it.t === "strong" || it.t === "emph") n += inlineCharLen(it.c);
-    else if (it.t === "cloze") n += Math.max(6, (it.hint ?? "").length + 4);
-    else if (it.t === "newline") n += 1;
-  }
-  return n;
-}
-function splitInlinesTwoColumn(inlines) {
-  const total = inlineCharLen(inlines);
-  if (total < 16) return null;
-  if (inlines.length === 1 && inlines[0].t === "text") {
-    const s = inlines[0].v;
-    const mid2 = Math.floor(s.length / 2);
-    let best = -1;
-    let bestDist2 = Infinity;
-    for (let i = 8; i <= s.length - 8; i++) {
-      if (/\s/.test(s[i])) {
-        const d = Math.abs(i - mid2);
-        if (d < bestDist2) {
-          bestDist2 = d;
-          best = i;
-        }
-      }
-    }
-    if (best < 0) return null;
-    return [[{ t: "text", v: s.slice(0, best).trimEnd() }], [{ t: "text", v: s.slice(best + 1).trimStart() }]];
-  }
-  const tokens = [];
-  for (const it of inlines) {
-    if (it.t === "text") {
-      const parts = it.v.match(/\S+\s*|\s+/g) ?? [it.v];
-      for (const p of parts) tokens.push({ t: "text", v: p });
-    } else {
-      tokens.push(it);
-    }
-  }
-  const mid = total / 2;
-  let acc = 0;
-  let splitIdx = -1;
-  let bestDist = Infinity;
-  for (let i = 0; i < tokens.length - 1; i++) {
-    acc += inlineCharLen([tokens[i]]);
-    if (acc >= 8 && total - acc >= 8) {
-      const d = Math.abs(acc - mid);
-      if (d < bestDist) {
-        bestDist = d;
-        splitIdx = i + 1;
-      }
-    }
-  }
-  if (splitIdx <= 0) return null;
-  return [tokens.slice(0, splitIdx), tokens.slice(splitIdx)];
-}
-function cardInlineCells(block) {
-  const body = block.body;
-  if (!body || body.length === 0) return [[]];
-  const hasLineBreaks = body.some((it) => it.t === "newline" || it.t === "text" && it.v.includes("\n"));
-  if (hasLineBreaks) {
-    const groups = [];
-    let cur = [];
-    for (const it of body) {
-      if (it.t === "newline") {
-        groups.push(cur);
-        cur = [];
-      } else if (it.t === "text" && it.v.includes("\n")) {
-        const parts = it.v.split("\n");
-        parts.forEach((p, idx) => {
-          if (idx > 0) {
-            groups.push(cur);
-            cur = [];
-          }
-          if (p.length > 0) cur.push({ t: "text", v: p });
-        });
-      } else {
-        cur.push(it);
-      }
-    }
-    groups.push(cur);
-    const nonEmpty = groups.filter((g2) => g2.length > 0);
-    if (nonEmpty.length > 0) return nonEmpty;
-  }
-  if (body.length > 1) return body.map((it) => [it]);
-  return [body];
-}
-var BORDERLESS_TBL_PR = '<w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders>';
-function singleBordersXml(colorHex, szEighthsPt = 4) {
-  return `<w:tblBorders><w:top w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:left w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:bottom w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:right w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:insideH w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/><w:insideV w:val="single" w:sz="${szEighthsPt}" w:space="0" w:color="${colorHex}"/></w:tblBorders>`;
-}
-function computeColTwips(colCount, totalTwips, colWidths) {
-  if (!colWidths || colWidths.length === 0) {
-    const base = Math.floor(totalTwips / colCount);
-    return Array.from(
-      { length: colCount },
-      (_, i) => i === colCount - 1 ? totalTwips - base * (colCount - 1) : base
-    );
-  }
-  const fixed = [];
-  const flexWeights = [];
-  let fixedSum = 0;
-  let flexSum = 0;
-  for (let i = 0; i < colCount; i++) {
-    const spec = colWidths[i];
-    if (typeof spec === "number" && Number.isFinite(spec) && spec > 0) {
-      fixed.push(null);
-      flexWeights.push(spec);
-      flexSum += spec;
-    } else if (typeof spec === "string") {
-      const s = spec.trim();
-      const pct = s.match(/^(\d+(?:\.\d+)?)%$/);
-      const fr = s.match(/^(\d+(?:\.\d+)?)fr$/);
-      const cm = s.match(/^(\d+(?:\.\d+)?)cm$/);
-      const mm = s.match(/^(\d+(?:\.\d+)?)mm$/);
-      const pt = s.match(/^(\d+(?:\.\d+)?)pt$/);
-      if (pct) {
-        const w = Math.round(Number(pct[1]) / 100 * totalTwips);
-        fixed.push(w);
-        flexWeights.push(0);
-        fixedSum += w;
-      } else if (cm) {
-        const w = cmToTwips(Number(cm[1]));
-        fixed.push(w);
-        flexWeights.push(0);
-        fixedSum += w;
-      } else if (mm) {
-        const w = cmToTwips(Number(mm[1]) / 10);
-        fixed.push(w);
-        flexWeights.push(0);
-        fixedSum += w;
-      } else if (pt) {
-        const w = Math.round(Number(pt[1]) * TWIPS_PER_PT);
-        fixed.push(w);
-        flexWeights.push(0);
-        fixedSum += w;
-      } else if (fr) {
-        const val = Math.max(0.1, Number(fr[1]));
-        fixed.push(null);
-        flexWeights.push(val);
-        flexSum += val;
-      } else {
-        fixed.push(null);
-        flexWeights.push(1);
-        flexSum += 1;
-      }
-    } else {
-      fixed.push(null);
-      flexWeights.push(1);
-      flexSum += 1;
-    }
-  }
-  const remaining = Math.max(colCount * 240, totalTwips - fixedSum);
-  const out = fixed.map((f, i) => {
-    if (f !== null) return Math.max(240, f);
-    const share = flexSum > 0 ? flexWeights[i] / flexSum : 1 / colCount;
-    return Math.max(240, Math.round(remaining * share));
-  });
-  const sum = out.reduce((a, b) => a + b, 0);
-  if (sum > 0 && Math.abs(sum - totalTwips) > 0) {
-    const scale = totalTwips / sum;
-    let acc = 0;
-    for (let i = 0; i < out.length; i++) {
-      if (i === out.length - 1) {
-        out[i] = Math.max(240, totalTwips - acc);
-      } else {
-        out[i] = Math.max(240, Math.round(out[i] * scale));
-        acc += out[i];
-      }
-    }
-  }
-  return out;
-}
-function rasterizeSvgToPng(bytes, meta) {
-  try {
-    const intrinsic = probeSvgDimensions(bytes);
-    const widthPx = intrinsic?.widthPx ?? (meta?.widthPx && meta.widthPx > 0 ? meta.widthPx : void 0);
-    const fontsDir = resolveBundledFontsDir();
-    const opts = {
-      font: {
-        fontFiles: fontsDir ? BUNDLED_FONT_FILES.map((f) => join6(fontsDir, f)) : void 0,
-        loadSystemFonts: !fontsDir,
-        defaultFontFamily: "Liberation Sans"
-      },
-      ...widthPx !== void 0 ? { fitTo: { mode: "width", value: widthPx * 2 } } : {}
-    };
-    const png = new Resvg(bytes, opts).render().asPng();
-    return png.length > 0 ? png : null;
-  } catch {
-    return null;
-  }
-}
-function registerOrGetMedia(ctx, assetId) {
-  const existing = ctx.mediaByAssetId.get(assetId);
-  if (existing) return existing;
-  const bytes = ctx.assetBytes[assetId];
-  if (!bytes || bytes.length === 0) return null;
-  const meta = ctx.packet.assets?.[assetId];
-  let { ext, mime } = extFromAsset(meta);
-  let embedBytes = bytes;
-  if (mime === "image/svg+xml") {
-    const png = rasterizeSvgToPng(bytes, meta);
-    if (png) {
-      embedBytes = png;
-      ext = "png";
-      mime = "image/png";
-    }
-  }
-  const idx = ctx.mediaList.length + 1;
-  const embed = {
-    relId: `rIdImg${idx}`,
-    zipPath: `word/media/${assetId}.${ext}`,
-    ext,
-    mime,
-    bytes: embedBytes,
-    docPrId: ctx.nextDocPrId++
-  };
-  ctx.mediaByAssetId.set(assetId, embed);
-  ctx.mediaList.push(embed);
-  return embed;
-}
-function renderMediaParagraphXml(ctx, assetId, alt, maxWidthTwips, explicitWidthCm) {
-  const embed = registerOrGetMedia(ctx, assetId);
-  if (!embed) {
-    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r>${renderRunProps({ italic: true, colorHex: "666666" })}<w:t xml:space="preserve">${escapeXml(`[Image: ${alt || assetId}]`)}</w:t></w:r></w:p>`;
-  }
-  const probed = probeImageDimensionsOrNull(embed.bytes);
-  const metaDims = ctx.packet.assets?.[assetId];
-  const metaW = metaDims?.widthPx && metaDims.widthPx > 0 ? metaDims.widthPx : null;
-  const metaH = metaDims?.heightPx && metaDims.heightPx > 0 ? metaDims.heightPx : null;
-  const widthPx = probed?.widthPx ?? metaW ?? 400;
-  const heightPx = probed?.heightPx ?? metaH ?? 300;
-  const maxWidthEmu = Math.round(maxWidthTwips / TWIPS_PER_PT * EMU_PER_PT);
-  const desiredWidthEmu = explicitWidthCm && Number.isFinite(explicitWidthCm) && explicitWidthCm > 0 ? Math.min(maxWidthEmu, Math.round(explicitWidthCm * EMU_PER_CM)) : maxWidthEmu;
-  const cx = Math.max(91440, desiredWidthEmu);
-  const cy = Math.max(91440, Math.round(cx * (heightPx / Math.max(1, widthPx))));
-  const docPrId = ctx.nextDocPrId++;
-  const safeAlt = escapeXml(alt || assetId);
-  const safeName = escapeXml(`${assetId}.${embed.ext}`);
-  return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${safeName}" descr="${safeAlt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${safeName}" descr="${safeAlt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${embed.relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-}
-function wrapTableCell(widthTwips, innerXml, extraTcPr = "") {
-  const body = innerXml.trim().endsWith("</w:p>") ? innerXml : `${innerXml}<w:p/>`;
-  return `<w:tc><w:tcPr><w:tcW w:w="${widthTwips}" w:type="dxa"/>${extraTcPr}</w:tcPr>${body}</w:tc>`;
-}
-function renderBlockCoreXml(ctx, block, availTwips) {
-  const isDe = ctx.locale === "de";
-  const pStr = getGalleyStrings(ctx.locale).print;
-  switch (block.type) {
-    case "header": {
-      const f = block.fields ?? { titel: "" };
-      const labelColW = Math.min(cmToTwips(4), Math.round(availTwips * 0.4));
-      const valColW = Math.max(400, availTwips - labelColW);
-      const rowsXml = [];
-      const metaRows = [];
-      if (f.fach) metaRows.push({ label: isDe ? "Fach" : "Subject", value: f.fach });
-      if (f.klasse) {
-        const cleanVal = f.klasse.replace(/^(?:Group|Klasse)\s*:\s*/i, "");
-        metaRows.push({ label: isDe ? "Klasse" : "Group", value: cleanVal });
-      }
-      if (f.datum) metaRows.push({ label: isDe ? "Datum" : "Date", value: f.datum });
-      if (f.name !== void 0) {
-        const hasVal = f.name.trim().length > 0;
-        metaRows.push({
-          label: "Name",
-          value: hasVal ? f.name : "\xA0".repeat(28),
-          underlineValue: true
-        });
-      }
-      for (const row of metaRows) {
-        const lblCell = wrapTableCell(
-          labelColW,
-          `<w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${renderTextRun(row.label, { bold: true, colorHex: "555555", sizeHalfPt: 18 })}</w:p>`
-        );
-        const valCell = wrapTableCell(
-          valColW,
-          `<w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${renderTextRun(row.value, { underline: row.underlineValue, sizeHalfPt: 19 })}</w:p>`
-        );
-        rowsXml.push(`<w:tr>${lblCell}${valCell}</w:tr>`);
-      }
-      const parts = [];
-      if (f.titel || f.subtitle) {
-        const hasSub = Boolean(f.subtitle && f.subtitle.trim().length > 0);
-        if (f.titel) {
-          const bdrXml = !hasSub ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="AAAAAA"/></w:pBdr>' : "";
-          parts.push(
-            `<w:p><w:pPr><w:spacing w:before="0" w:after="${hasSub ? 20 : 80}"/>${bdrXml}</w:pPr>${renderTextRun(f.titel, { bold: true, sizeHalfPt: 32 })}</w:p>`
-          );
-        }
-        if (hasSub) {
-          parts.push(
-            `<w:p><w:pPr><w:spacing w:before="0" w:after="80"/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="AAAAAA"/></w:pBdr></w:pPr>${renderTextRun(f.subtitle, { colorHex: "555555", sizeHalfPt: 21 })}</w:p>`
-          );
-        }
-      }
-      if (rowsXml.length > 0) {
-        parts.push(
-          `<w:tbl><w:tblPr><w:tblW w:w="${availTwips}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${labelColW}"/><w:gridCol w:w="${valColW}"/></w:tblGrid>` + rowsXml.join("") + "</w:tbl>"
-        );
-      }
-      return parts.join("");
-    }
-    case "heading": {
-      const level = Math.max(1, Math.min(3, block.level ?? 1));
-      return `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/></w:pPr>${inlineToOoxml(block.body)}</w:p>`;
-    }
-    case "prose":
-      return `<w:p>${inlineToOoxml(block.body)}</w:p>`;
-    case "source_text": {
-      const parts = [];
-      if (block.title) {
-        parts.push(
-          `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="40"/></w:pPr>${renderTextRun(block.title, { bold: true })}</w:p>`
-        );
-      }
-      parts.push(`<w:p>${inlineToOoxml(block.body)}</w:p>`);
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
-        parts.push(
-          `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(`\u2014 ${attr}`, { italic: true, colorHex: "666666", sizeHalfPt: 17 })}</w:p>`
-        );
-      }
-      return parts.join("");
-    }
-    case "task": {
-      const firstNode = block.body?.[0];
-      const leadingText = firstNode?.t === "text" ? firstNode.v : firstNode?.t === "strong" && firstNode.c?.[0]?.t === "text" ? firstNode.c[0].v : "";
-      const alreadyNumbered = /^\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(leadingText);
-      if (alreadyNumbered) {
-        return `<w:p>${inlineToOoxml(block.body)}</w:p>`;
-      }
-      return `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${inlineToOoxml(block.body)}</w:p>`;
-    }
-    case "table": {
-      const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length));
-      const colTwips = computeColTwips(cols, availTwips, block.colWidths);
-      const gridXml = `<w:tblGrid>${colTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
-      const hdrCells = [];
-      for (let ci = 0; ci < cols; ci++) {
-        const cellInlines = block.headers[ci] ?? [];
-        const cellRuns = inlineToOoxml(cellInlines, { bold: true });
-        hdrCells.push(
-          wrapTableCell(
-            colTwips[ci],
-            `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${cellRuns}</w:p>`,
-            '<w:shd w:val="clear" w:color="auto" w:fill="F5F5F5"/>'
-          )
-        );
-      }
-      const headerRowXml = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${hdrCells.join("")}</w:tr>`;
-      const bodyRowsXml = block.rows.map((row) => {
-        const rowCells = [];
-        for (let ci = 0; ci < cols; ci++) {
-          const cellInlines = row[ci] ?? [];
-          rowCells.push(
-            wrapTableCell(
-              colTwips[ci],
-              `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`
-            )
-          );
-        }
-        return `<w:tr>${rowCells.join("")}</w:tr>`;
-      });
-      return `<w:tbl><w:tblPr><w:tblW w:w="${availTwips}" w:type="dxa"/>${singleBordersXml("B4B4B4", 4)}<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>` + gridXml + headerRowXml + bodyRowsXml.join("") + "</w:tbl>";
-    }
-    case "callout": {
-      const tone = block.tone ?? "info";
-      const colors = CALLOUT_HEX[tone];
-      const label = pStr.calloutLabels[tone] ?? tone;
-      return `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${colors.accent}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${colors.fill}"/><w:ind w:left="160" w:right="160"/><w:spacing w:before="100" w:after="100"/></w:pPr>` + renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 }) + "<w:r><w:br/></w:r>" + inlineToOoxml(block.body) + "</w:p>";
-    }
-    case "answer": {
-      const firstNode = block.body?.[0];
-      const leadingText = firstNode?.t === "text" ? firstNode.v : firstNode?.t === "strong" && firstNode.c?.[0]?.t === "text" ? firstNode.c[0].v : "";
-      const alreadyPrefixed = /^\s*(?:Answer|Solution|Lösung)\b/i.test(leadingText);
-      let prefixXml = "";
-      if (!alreadyPrefixed && block.dependsOn && block.dependsOn.length > 0) {
-        const originId = block.dependsOn[0].id;
-        const taskNum = ctx.taskIndexByBlockId.get(originId);
-        const label = isDe ? taskNum ? `L\xF6sung (${pStr.taskPrefix} ${taskNum}): ` : "L\xF6sung: " : taskNum ? `Answer (${pStr.taskPrefix} ${taskNum}): ` : "Answer: ";
-        prefixXml = renderTextRun(label, { bold: true });
-      }
-      return `<w:p>${prefixXml}${inlineToOoxml(block.body)}</w:p>`;
-    }
-  }
-}
-function renderBlockWithSlotXml(ctx, block) {
-  const slot = block.slot ?? { mode: "full" };
-  const totalW = ctx.contentWidthTwips;
-  switch (slot.mode) {
-    case "media-right":
-    case "media-left": {
-      const gutterTwips = 160;
-      const mediaW = Math.round((totalW - gutterTwips) * 0.35);
-      const textW = totalW - mediaW;
-      const bodyXml = renderBlockCoreXml(ctx, block, textW - 120);
-      const imgXml = slot.asset ? renderMediaParagraphXml(ctx, slot.asset.id, slot.asset.alt, mediaW - 120, slot.asset.widthCm) : "<w:p/>";
-      const leftCell = slot.mode === "media-left" ? wrapTableCell(mediaW, imgXml) : wrapTableCell(textW, bodyXml);
-      const rightCell = slot.mode === "media-left" ? wrapTableCell(textW, bodyXml) : wrapTableCell(mediaW, imgXml);
-      const col1W = slot.mode === "media-left" ? mediaW : textW;
-      const col2W = slot.mode === "media-left" ? textW : mediaW;
-      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${col1W}"/><w:gridCol w:w="${col2W}"/></w:tblGrid><w:tr>${leftCell}${rightCell}</w:tr></w:tbl>`;
-    }
-    case "media-below": {
-      const bodyXml = renderBlockCoreXml(ctx, block, totalW);
-      const imgXml = slot.asset ? renderMediaParagraphXml(ctx, slot.asset.id, slot.asset.alt, totalW, slot.asset.widthCm) : "";
-      return `${bodyXml}${imgXml}`;
-    }
-    case "two-column": {
-      const body = block.body;
-      const split = body ? splitInlinesTwoColumn(body) : null;
-      if (!split) {
-        return renderBlockCoreXml(ctx, block, totalW);
-      }
-      const col1W = Math.floor(totalW / 2);
-      const col2W = totalW - col1W;
-      const c1 = wrapTableCell(col1W, `<w:p>${inlineToOoxml(split[0])}</w:p>`);
-      const c2 = wrapTableCell(col2W, `<w:p>${inlineToOoxml(split[1])}</w:p>`);
-      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${BORDERLESS_TBL_PR}<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${col1W}"/><w:gridCol w:w="${col2W}"/></w:tblGrid><w:tr>${c1}${c2}</w:tr></w:tbl>`;
-    }
-    case "card-grid": {
-      const cols = slot.columns ?? 3;
-      const heightTwips = cmToTwips(slot.cardHeightCm ?? 6);
-      const colWidths = computeColTwips(cols, totalW);
-      const cells = cardInlineCells(block);
-      const rowsXml = [];
-      for (let r = 0; r < cells.length; r += cols) {
-        const rowTcs = [];
-        for (let c = 0; c < cols; c++) {
-          const item = cells[r + c];
-          const pXml = item ? `<w:p>${inlineToOoxml(item)}</w:p>` : "<w:p/>";
-          rowTcs.push(
-            wrapTableCell(
-              colWidths[c],
-              pXml,
-              '<w:shd w:val="clear" w:color="auto" w:fill="FBFBFB"/>'
-            )
-          );
-        }
-        rowsXml.push(
-          `<w:tr><w:trPr><w:trHeight w:val="${heightTwips}" w:hRule="atLeast"/></w:trPr>${rowTcs.join("")}</w:tr>`
-        );
-      }
-      return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/>${singleBordersXml("828282", 4)}<w:tblCellMar><w:top w:w="120" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${colWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>` + rowsXml.join("") + "</w:tbl>";
-    }
-    default:
-      return renderBlockCoreXml(ctx, block, totalW);
-  }
-}
-function buildContentTypesXml(mediaExts, hasFooter = false) {
-  const defaults = [
-    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
-    '<Default Extension="xml" ContentType="application/xml"/>'
-  ];
-  const sortedExts = [...mediaExts.entries()].sort(([a], [b]) => a.localeCompare(b));
-  for (const [ext, mime] of sortedExts) {
-    defaults.push(`<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(mime)}"/>`);
-  }
-  const footerOverride = hasFooter ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : "";
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + defaults.join("") + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' + footerOverride + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/><Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>';
-}
-function buildFooterXml(colophonText) {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Liberation Sans" w:hAnsi="Liberation Sans" w:cs="Liberation Sans"/><w:color w:val="8A8379"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr><w:t xml:space="preserve">${escapeXml(colophonText)}</w:t></w:r></w:p></w:ftr>`;
-}
-function buildRootRelsXml() {
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/></Relationships>';
-}
-function buildDocumentRelsXml(mediaList, hasFooter = false) {
-  const rels = [
-    '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
-    '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'
-  ];
-  if (hasFooter) {
-    rels.push(
-      '<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
-    );
-  }
-  for (const m of mediaList) {
-    const relTarget = m.zipPath.replace(/^word\//, "");
-    rels.push(
-      `<Relationship Id="${m.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${escapeXml(relTarget)}"/>`
-    );
-  }
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels.join("") + "</Relationships>";
-}
-function buildStylesXml(locale) {
-  const langTag = locale === "de" ? "de-DE" : "en-US";
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Liberation Sans" w:hAnsi="Liberation Sans" w:cs="Liberation Sans"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="${langTag}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="CodeChar"/><w:rPr><w:rFonts w:ascii="Liberation Mono" w:hAnsi="Liberation Mono" w:cs="Liberation Mono"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:style></w:styles>`;
-}
-function buildNumberingXml() {
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>';
-}
-function buildCorePropsXml(sheet, packet, agentBlockIds) {
-  const created = parseIsoTimestamp(packet.createdAt);
-  const modified = parseIsoTimestamp(packet.updatedAt);
-  const blockList = agentBlockIds.length > 0 ? agentBlockIds.join(", ") : "none";
-  const comments = `Co-authored with DeepSeek Harness (dsh-galley); AI-assisted blocks: ${blockList}`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(sheet.title)}</dc:title><dc:creator>dsh-galley</dc:creator><dc:description>${escapeXml(comments)}</dc:description><cp:lastModifiedBy>dsh-galley</cp:lastModifiedBy><cp:revision>${Math.max(1, packet.rev)}</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">${escapeXml(created)}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${escapeXml(modified)}</dcterms:modified></cp:coreProperties>`;
-}
-function buildAppPropsXml() {
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DeepSeek Harness (dsh-galley)</Application></Properties>';
-}
-function buildCustomPropsXml(agentBlockIds, packetId) {
-  const fmtid = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
-  const blockList = agentBlockIds.length > 0 ? agentBlockIds.join(", ") : "none";
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="${fmtid}" pid="2" name="AIAssistance"><vt:bool>true</vt:bool></property><property fmtid="${fmtid}" pid="3" name="AIAssistedBlocks"><vt:lpwstr>${escapeXml(blockList)}</vt:lpwstr></property><property fmtid="${fmtid}" pid="4" name="GalleyPacketId"><vt:lpwstr>${escapeXml(packetId)}</vt:lpwstr></property></Properties>`;
-}
-function exportSheetDocx(sheet, packet, assetBytes = {}) {
-  const locale = packet.locale === "de" ? "de" : "en";
-  const geom = sheet.geometry;
-  const isLandscape = geom.orientation === "landscape";
-  const basePaper = PAPER_TWIPS[geom.paper] ?? PAPER_TWIPS.a4;
-  const pageW = isLandscape ? basePaper.h : basePaper.w;
-  const pageH = isLandscape ? basePaper.w : basePaper.h;
-  const marginTop = cmToTwips(geom.margin.top);
-  const marginRight = cmToTwips(geom.margin.right);
-  const marginBottom = cmToTwips(geom.margin.bottom);
-  const marginLeft = cmToTwips(geom.margin.left);
-  const contentWidthTwips = Math.max(2880, pageW - marginLeft - marginRight);
-  const taskIndexByBlockId = /* @__PURE__ */ new Map();
-  for (const sid of packet.sheetOrder) {
-    const sh = packet.sheets[sid];
-    if (!sh) continue;
-    let n = 0;
-    for (const b of sh.blocks) {
-      if (b.type === "task") {
-        n += 1;
-        taskIndexByBlockId.set(b.id, n);
-      }
-    }
-  }
-  const ctx = {
-    packet,
-    sheet,
-    locale,
-    contentWidthTwips,
-    assetBytes,
-    mediaByAssetId: /* @__PURE__ */ new Map(),
-    mediaList: [],
-    nextDocPrId: 1,
-    taskIndexByBlockId
-  };
-  const bodyParts = [];
-  const firstBlk = sheet.blocks[0];
-  const hasOwnBanner = sheet.blocks.some((b) => b.type === "header") || firstBlk?.type === "heading" && (firstBlk.level ?? 1) === 1;
-  if (!hasOwnBanner && sheet.title.trim().length > 0) {
-    bodyParts.push(
-      `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${renderTextRun(sheet.title)}</w:p>`
-    );
-  }
-  let sectionLineNumbers;
-  for (const block of sheet.blocks) {
-    if (block.type === "source_text" && block.lineNumbers && !sectionLineNumbers) {
-      sectionLineNumbers = block.lineNumbers;
-    }
-    const xml = renderBlockWithSlotXml(ctx, block);
-    if (xml) bodyParts.push(xml);
-    if (xml.endsWith("</w:tbl>")) {
-      bodyParts.push('<w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr></w:p>');
-    }
-  }
-  if (bodyParts.length === 0) {
-    bodyParts.push("<w:p/>");
-  }
-  const colophonText = resolveColophonText(packet.colophon, locale);
-  const footerRefXml = colophonText ? '<w:footerReference w:type="default" r:id="rIdFooter1"/>' : "";
-  const lnNumXml = sectionLineNumbers ? `<w:lnNumType w:countBy="${Math.max(1, sectionLineNumbers.every)}" w:start="${Math.max(1, sectionLineNumbers.start ?? 1)}" w:restart="newPage"/>` : "";
-  const orientAttr = isLandscape ? ' w:orient="landscape"' : "";
-  const sectPrXml = "<w:sectPr>" + footerRefXml + `<w:pgSz w:w="${pageW}" w:h="${pageH}"${orientAttr}/><w:pgMar w:top="${marginTop}" w:right="${marginRight}" w:bottom="${marginBottom}" w:left="${marginLeft}" w:header="708" w:footer="708" w:gutter="0"/>` + lnNumXml + "</w:sectPr>";
-  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>${bodyParts.join("")}${sectPrXml}</w:body></w:document>`;
-  const agentBlockIds = sheet.blocks.filter((b) => b.origin === "agent").map((b) => b.id);
-  const mediaExts = /* @__PURE__ */ new Map();
-  for (const m of ctx.mediaList) mediaExts.set(m.ext, m.mime);
-  const hasFooter = colophonText !== null;
-  const zipEntries = [
-    { name: "[Content_Types].xml", data: Buffer.from(buildContentTypesXml(mediaExts, hasFooter), "utf8") },
-    { name: "_rels/.rels", data: Buffer.from(buildRootRelsXml(), "utf8") },
-    { name: "docProps/app.xml", data: Buffer.from(buildAppPropsXml(), "utf8") },
-    { name: "docProps/core.xml", data: Buffer.from(buildCorePropsXml(sheet, packet, agentBlockIds), "utf8") },
-    { name: "docProps/custom.xml", data: Buffer.from(buildCustomPropsXml(agentBlockIds, packet.id), "utf8") },
-    { name: "word/_rels/document.xml.rels", data: Buffer.from(buildDocumentRelsXml(ctx.mediaList, hasFooter), "utf8") },
-    { name: "word/document.xml", data: Buffer.from(documentXml, "utf8") },
-    ...colophonText !== null ? [{ name: "word/footer1.xml", data: Buffer.from(buildFooterXml(colophonText), "utf8") }] : [],
-    { name: "word/numbering.xml", data: Buffer.from(buildNumberingXml(), "utf8") },
-    { name: "word/styles.xml", data: Buffer.from(buildStylesXml(locale), "utf8") },
-    ...ctx.mediaList.map((m) => ({ name: m.zipPath, data: m.bytes, storeOnly: true }))
-  ];
-  return buildDeterministicZip(zipEntries);
-}
-
 // src/host/tools.ts
 var Err = {
   NO_ACTIVE_PACKET: "GALLEY_NO_ACTIVE_PACKET",
@@ -4282,6 +4862,10 @@ function blockText(block) {
       const head = (t.headers ?? []).map(cell).join(" | ");
       const body = (t.rows ?? []).map((r) => r.map(cell).join(" | ")).join("\n");
       return [head, body].filter(Boolean).join("\n");
+    }
+    case "callout": {
+      const bodyTxt = inlineText(b.body ?? void 0);
+      return block.title ? [block.title, bodyTxt].filter(Boolean).join(": ") : bodyTxt;
     }
     default:
       return inlineText(b.body ?? void 0);
@@ -4575,21 +5159,119 @@ function resolveHeaderPatchFields(existingFields, patchInput) {
   }
   return norm;
 }
+var VALID_BLOCK_TYPES = [
+  "header",
+  "heading",
+  "prose",
+  "source_text",
+  "task",
+  "table",
+  "callout",
+  "answer"
+];
+var ALLOWED_BASE_PATCH_KEYS = /* @__PURE__ */ new Set([
+  "body",
+  "title",
+  "fields",
+  "level",
+  "numbered",
+  "tone",
+  "lineNumbers",
+  "headers",
+  "rows",
+  "colWidths",
+  "dependsOn",
+  "provenance",
+  "slot"
+]);
+var ALLOWED_PATCH_KEYS_LIST = [
+  "body",
+  "title",
+  "fields",
+  "level",
+  "numbered",
+  "tone",
+  "lineNumbers",
+  "headers",
+  "rows",
+  "colWidths",
+  "dependsOn",
+  "provenance",
+  "slot"
+].join(", ");
+function normalizeCalloutTone(rawTone) {
+  if (rawTone === void 0 || rawTone === null || rawTone === "") {
+    return { tone: "info", error: null };
+  }
+  const s = String(rawTone).trim().toLowerCase();
+  if (s === "info" || s === "merksatz" || s === "note") return { tone: "info", error: null };
+  if (s === "hint" || s === "tip") return { tone: "hint", error: null };
+  if (s === "warning" || s === "danger" || s === "caution") return { tone: "warning", error: null };
+  return {
+    tone: "info",
+    error: "invalid_block",
+    message: `Unknown callout.tone "${String(rawTone)}". Valid tones: info, hint, warning (aliases: tip, merksatz, danger).`
+  };
+}
+function normalizeSourceLineNumbers(rawLn) {
+  if (rawLn === void 0 || rawLn === null || rawLn === false) {
+    return { lineNumbers: void 0, error: null };
+  }
+  if (rawLn === true) {
+    return { lineNumbers: { every: 5, start: 1 }, error: null };
+  }
+  if (typeof rawLn === "object" && !Array.isArray(rawLn)) {
+    const obj = rawLn;
+    const every = obj.every === void 0 ? 5 : Number(obj.every);
+    const start = obj.start === void 0 ? void 0 : Number(obj.start);
+    if (!Number.isFinite(every) || every < 1) return { lineNumbers: void 0, error: "invalid_block" };
+    if (start !== void 0 && (!Number.isFinite(start) || start < 1)) {
+      return { lineNumbers: void 0, error: "invalid_block" };
+    }
+    return {
+      lineNumbers: {
+        every: Math.floor(every),
+        ...start !== void 0 ? { start: Math.floor(start) } : {}
+      },
+      error: null
+    };
+  }
+  return { lineNumbers: void 0, error: "invalid_block" };
+}
+function summarizeCompileError(err) {
+  const raw = err instanceof Error ? err.message : String(err);
+  const firstLine = raw.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? raw.trim();
+  return firstLine.length > 280 ? `${firstLine.slice(0, 277)}...` : firstLine || "Typst compile failed";
+}
 function buildBlock(packet, raw, origin) {
-  const type = raw.type;
-  if (!["header", "heading", "prose", "source_text", "task", "table", "callout", "answer"].includes(String(type))) {
-    return { block: null, error: "invalid_block" };
+  const rawTypeStr = String(raw.type ?? "");
+  const type = rawTypeStr === "figure" ? "prose" : rawTypeStr;
+  const effectiveRawBody = rawTypeStr === "figure" && raw.body === void 0 ? raw.caption ?? "" : raw.body;
+  if (!VALID_BLOCK_TYPES.includes(type)) {
+    return {
+      block: null,
+      error: "invalid_block",
+      message: `Unknown block.type "${rawTypeStr}". Valid types: ${VALID_BLOCK_TYPES.join(", ")}.`
+    };
   }
   const slot = raw.slot ?? { mode: "full" };
   const slotErr = validateSlot(slot);
   if (slotErr) return { block: null, error: slotErr };
   if ((type === "header" || type === "heading") && slot.mode !== "full") {
-    return { block: null, error: "invalid_block" };
+    return {
+      block: null,
+      error: "invalid_block",
+      message: 'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
+    };
   }
   if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
-    return { block: null, error: "asset_not_found" };
+    return {
+      block: null,
+      error: "asset_not_found",
+      message: `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
+    };
   }
-  const bodyInlines = toInline(raw.body);
+  const bodyInlines = toInline(effectiveRawBody);
   if (bodyInlines.length > 0) {
     const e = validateInline(bodyInlines);
     if (e) return { block: null, error: e };
@@ -4631,11 +5313,16 @@ function buildBlock(packet, raw, origin) {
     case "answer":
       base.body = bodyInlines;
       break;
-    case "source_text":
-      base.title = raw.title;
+    case "source_text": {
+      if (typeof raw.title === "string" && raw.title.trim()) {
+        base.title = raw.title.trim();
+      }
       base.body = bodyInlines;
-      base.lineNumbers = raw.lineNumbers;
+      const lnRes = normalizeSourceLineNumbers(raw.lineNumbers);
+      if (lnRes.error) return { block: null, error: lnRes.error };
+      if (lnRes.lineNumbers) base.lineNumbers = lnRes.lineNumbers;
       break;
+    }
     case "table": {
       const hRes = normalizeTableHeaders(raw.headers);
       if (hRes.error) return { block: null, error: hRes.error };
@@ -4648,10 +5335,18 @@ function buildBlock(packet, raw, origin) {
       if (wRes.colWidths) base.colWidths = wRes.colWidths;
       break;
     }
-    case "callout":
-      base.tone = raw.tone ?? "info";
+    case "callout": {
+      const toneRes = normalizeCalloutTone(raw.tone);
+      if (toneRes.error) {
+        return { block: null, error: toneRes.error, message: toneRes.message };
+      }
+      base.tone = toneRes.tone;
+      if (typeof raw.title === "string" && raw.title.trim()) {
+        base.title = raw.title.trim();
+      }
       base.body = bodyInlines;
       break;
+    }
   }
   const block = base;
   block.hash = hashBlock(block);
@@ -4685,7 +5380,7 @@ async function computeProofs(deps, packet, sheetId) {
     try {
       const sr = await render(sheet, packet, assetBytes);
       out[sid] = toReceipt(sr, packet, sheet);
-    } catch {
+    } catch (err) {
       const tp = sheet.geometry.targetPages;
       out[sid] = {
         sheetId: sid,
@@ -4695,11 +5390,81 @@ async function computeProofs(deps, packet, sheetId) {
         overflowLinesOnLastPage: 0,
         targetPages: tp ?? null,
         targetPagesMet: tp !== void 0 ? false : null,
-        compiledAtRev: packet.rev
+        compiledAtRev: packet.rev,
+        compileError: summarizeCompileError(err)
       };
     }
   }
   return out;
+}
+function isPathInsideRoot(candidatePath, allowedRoot) {
+  const rel = resolve4(candidatePath);
+  const root = resolve4(allowedRoot);
+  return rel === root || rel.startsWith(root.endsWith(sep2) ? root : root + sep2);
+}
+function extFromOpenMime(mimeType) {
+  switch (mimeType.toLowerCase()) {
+    case "image/png":
+      return "png";
+    case "image/jpeg":
+    case "image/jpg":
+      return "jpg";
+    case "image/gif":
+      return "gif";
+    case "image/svg+xml":
+      return "svg";
+    case "image/webp":
+      return "webp";
+    default:
+      return "png";
+  }
+}
+function resolveOpenAssetPayload(deps, a) {
+  const wsRoot = resolve4(deps.cwd ?? process.cwd());
+  const fundusBlobsRoot = resolve4(
+    process.env.IVORY_FUNDUS_DIR ? join7(process.env.IVORY_FUNDUS_DIR, "blobs") : join7(homedir(), ".ivory-tower", "fundus", "blobs")
+  );
+  const rawInputPath = String(a.path ?? "").trim();
+  let diskBytes = null;
+  if (rawInputPath) {
+    const candidate = resolve4(wsRoot, rawInputPath);
+    if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync5(candidate)) {
+      try {
+        const st = statSync2(candidate);
+        if (st.isFile() && st.size <= 12 * 1024 * 1024) {
+          diskBytes = readFileSync5(candidate);
+        }
+      } catch {
+        diskBytes = null;
+      }
+    }
+  }
+  if (diskBytes !== null && diskBytes.length > 0) {
+    const normalized = normalizeWebpAsset(diskBytes, a.mimeType);
+    const dims = normalized.widthPx && normalized.heightPx ? { widthPx: normalized.widthPx, heightPx: normalized.heightPx } : probeImageDimensionsOrNull(normalized.bytes);
+    const ext = extFromOpenMime(normalized.mimeType);
+    const storedPath = rawInputPath.startsWith("assets/") && !normalized.converted ? `assets/${basename3(rawInputPath)}` : `assets/${a.id}.${ext}`;
+    return {
+      bytes: normalized.bytes,
+      meta: {
+        id: a.id,
+        path: storedPath,
+        bytesSha256: createHash4("sha256").update(normalized.bytes).digest("hex"),
+        mimeType: normalized.mimeType,
+        ...dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {}
+      }
+    };
+  }
+  const fallbackBytes = Buffer.alloc(Math.max(0, a.size ?? 0));
+  return {
+    bytes: fallbackBytes,
+    meta: {
+      id: a.id,
+      path: rawInputPath,
+      bytesSha256: createHash4("sha256").update(fallbackBytes).digest("hex"),
+      mimeType: a.mimeType
+    }
+  };
 }
 async function galleyOpen(deps, args) {
   const { store } = deps;
@@ -4739,8 +5504,9 @@ async function galleyOpen(deps, args) {
   }
   try {
     const id = "p-" + base32(randomBytes2(8), 8);
-    const packetTitle = args.title ?? (customBlueprint ? customBlueprint.title : "Document");
     const packetLocale = args.locale ?? customBlueprint?.locale;
+    const isDeWorksheet = customBlueprint?.id === "worksheet" && customBlueprint?.source === "builtin" && packetLocale === "de";
+    const packetTitle = args.title ?? (isDeWorksheet ? "Arbeitsblatt" : customBlueprint ? customBlueprint.title : "Document");
     const rawColophon = args.colophon !== void 0 ? args.colophon : customBlueprint?.colophon;
     const normalizedColophon = rawColophon === true ? true : typeof rawColophon === "string" && rawColophon.trim().length > 0 ? rawColophon.trim() : void 0;
     const packet = {
@@ -4761,15 +5527,24 @@ async function galleyOpen(deps, args) {
       nextAssetSeq: 1,
       assets: {}
     };
+    const preparedAssets = [];
+    for (const a of args.assets ?? []) {
+      const prepared = resolveOpenAssetPayload(deps, a);
+      preparedAssets.push(prepared);
+      if (Object.keys(packet.assets).length < 20 || a.id in packet.assets) {
+        packet.assets[a.id] = prepared.meta;
+      }
+    }
     if (customBlueprint) {
       const bpSheets = customBlueprint.sheets.length > 0 ? customBlueprint.sheets : [{ id: "s1", title: packetTitle, geometry: { paper: "a4", margin: { top: 2, right: 2.5, bottom: 2, left: 2.5 } }, starterBlocks: [] }];
       for (let idx = 0; idx < bpSheets.length; idx++) {
         const bs = bpSheets[idx];
         const sid = bs.id || `s${idx + 1}`;
+        const localizedSheetTitle = isDeWorksheet && idx === 0 ? "Arbeitsblatt" : isDeWorksheet && idx === 1 ? "Musterl\xF6sung" : bs.title || `Sheet ${idx + 1}`;
         packet.sheetOrder.push(sid);
         packet.sheets[sid] = {
           id: sid,
-          title: idx === 0 && args.title ? args.title : bs.title || `Sheet ${idx + 1}`,
+          title: idx === 0 && args.title ? args.title : localizedSheetTitle,
           geometry: {
             ...JSON.parse(JSON.stringify(bs.geometry)),
             ...idx === 0 && args.orientation ? { orientation: args.orientation } : {},
@@ -4779,13 +5554,24 @@ async function galleyOpen(deps, args) {
         };
         for (const raw of bs.starterBlocks ?? []) {
           const clonedRaw = JSON.parse(JSON.stringify(raw));
-          if (clonedRaw.type === "header" && args.title && clonedRaw.fields && typeof clonedRaw.fields === "object") {
-            ;
-            clonedRaw.fields.titel = args.title;
+          if (clonedRaw.type === "header" && clonedRaw.fields && typeof clonedRaw.fields === "object") {
+            if (args.title) {
+              ;
+              clonedRaw.fields.titel = args.title;
+            } else if (isDeWorksheet) {
+              ;
+              clonedRaw.fields.titel = "Arbeitsblatt";
+            }
+          } else if (isDeWorksheet && clonedRaw.type === "task" && clonedRaw.body === "First task") {
+            clonedRaw.body = "Erste Aufgabe";
+          } else if (isDeWorksheet && clonedRaw.type === "heading" && clonedRaw.body === "Answer Key") {
+            clonedRaw.body = "Musterl\xF6sung";
+          } else if (isDeWorksheet && clonedRaw.type === "answer" && clonedRaw.body === "Expected answer") {
+            clonedRaw.body = "Erwartete L\xF6sung";
           }
           const blockOrigin = seedOrigin === "human" && (customBlueprint.source === "builtin" || customBlueprint.source === "plugin") ? "agent" : seedOrigin;
-          const { block, error } = buildBlock(packet, clonedRaw, blockOrigin);
-          if (error) return fail(toStoreCode(error), `template starter block: ${error}`);
+          const { block, error, message } = buildBlock(packet, clonedRaw, blockOrigin);
+          if (error) return fail(toStoreCode(error), message ?? `template starter block: ${error}`);
           packet.sheets[sid].blocks.push(block);
           packet.nextBlockSeq += 1;
         }
@@ -4808,20 +5594,20 @@ async function galleyOpen(deps, args) {
     }
     const firstSheet = packet.sheets[packet.sheetOrder[0]];
     for (const raw of args.blocks ?? []) {
-      const { block, error } = buildBlock(packet, raw, seedOrigin);
-      if (error) return fail(toStoreCode(error), `block ${raw.id ?? "?"}: ${error}`);
+      const normalizedRaw = JSON.parse(JSON.stringify(raw));
+      const rawSlot = normalizedRaw.slot;
+      if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
+        rawSlot.asset.path = packet.assets[rawSlot.asset.id].path;
+      }
+      const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin);
+      if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? "?"}: ${error}`);
       firstSheet.blocks.push(block);
       packet.nextBlockSeq += 1;
     }
+    packet.assets = {};
     store.create(packet);
-    for (const a of args.assets ?? []) {
-      const bytes = Buffer.alloc(a.size ?? 0);
-      store.addAsset(
-        id,
-        { id: a.id, path: a.path, bytesSha256: createHash3("sha256").update(bytes).digest("hex"), mimeType: a.mimeType },
-        bytes,
-        { bumpRev: false }
-      );
+    for (const item of preparedAssets) {
+      store.addAsset(id, item.meta, item.bytes, { bumpRev: false });
     }
     const loaded = store.load(id);
     store.setActivePacket(id);
@@ -4894,7 +5680,9 @@ async function galleyReadBlock(deps, args) {
     }
     const annotations = deps.store.listAnnotations(pid, block.id);
     const context = sheet.blocks.slice(Math.max(0, index - 2), index + 3).map((b) => (b.id === block.id ? `[${b.id}] ` : "") + summary(b)).join("\n");
-    blocks.push({ block, context, dependencies, dependents, annotations });
+    const rawBody = block.body;
+    const bodyText = Array.isArray(rawBody) ? serializeInlines(rawBody) : blockText(block);
+    blocks.push({ block, bodyText, context, dependencies, dependents, annotations });
   }
   return { ok: true, packetId: pid, blocks };
 }
@@ -4905,6 +5693,69 @@ function summary(b) {
   return `${b.type}: ${text.slice(0, 60)}`;
 }
 var MAX_BATCH_OPS = 25;
+function extractAndValidatePatchInput(sub, targetType) {
+  let rawObj = null;
+  if (sub.patch !== void 0) {
+    if (!sub.patch || typeof sub.patch !== "object" || Array.isArray(sub.patch)) {
+      return {
+        patchInput: {},
+        failure: fail(Err.INVALID_PARAMS, `patch requires a non-empty patch object (allowed keys: ${ALLOWED_PATCH_KEYS_LIST})`)
+      };
+    }
+    rawObj = { ...sub.patch };
+  } else if (sub.block && typeof sub.block === "object" && !Array.isArray(sub.block)) {
+    const { type: rawType, id: _dropId, caption, ...rest } = sub.block;
+    if (rawType !== void 0) {
+      const normType = rawType === "figure" ? "prose" : String(rawType);
+      if (normType !== targetType) {
+        return {
+          patchInput: {},
+          failure: fail(
+            Err.BLOCK_TYPE_MISMATCH,
+            `patch cannot change block.type from "${targetType}" to "${String(rawType)}" (remove + insert instead)`
+          )
+        };
+      }
+    }
+    if (caption !== void 0 && rest.body === void 0) {
+      rest.body = caption;
+    }
+    rawObj = rest;
+  }
+  if (!rawObj) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `patch requires a patch object with at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`
+      )
+    };
+  }
+  const keys = Object.keys(rawObj);
+  if (keys.length === 0) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `patch object is empty; supply at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`
+      )
+    };
+  }
+  const isHeader = targetType === "header";
+  const unknownKeys = keys.filter(
+    (k) => !ALLOWED_BASE_PATCH_KEYS.has(k) && !(isHeader && HEADER_SHORTHAND_PATCH_KEYS.has(k))
+  );
+  if (unknownKeys.length > 0) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `Unknown patch field(s): ${unknownKeys.join(", ")}. Allowed patch fields: ${ALLOWED_PATCH_KEYS_LIST}.`
+      )
+    };
+  }
+  return { patchInput: rawObj, failure: null };
+}
 function planAndSimulateBlockOp(working, sub, ctx) {
   if (!["insert", "patch", "move", "remove"].includes(String(sub.op))) {
     return { kind: "fail", failure: fail(Err.INVALID_PARAMS, `unsupported block op '${String(sub.op)}'`) };
@@ -4965,8 +5816,8 @@ function planAndSimulateBlockOp(working, sub, ctx) {
   if (shouldPropose) {
     if (sub.op === "insert") {
       if (!sub.block) return { kind: "fail", failure: fail(Err.INVALID_PARAMS, "insert requires a block") };
-      const { block: built, error } = buildBlock(working, sub.block, "human");
-      if (error) return { kind: "fail", failure: fail(toStoreCode(error), `invalid block: ${error}`) };
+      const { block: built, error, message } = buildBlock(working, sub.block, "human");
+      if (error) return { kind: "fail", failure: fail(toStoreCode(error), message ?? `invalid block: ${error}`) };
       if (built.type === "header" && !(built.fields?.titel ?? "").trim()) {
         return {
           kind: "fail",
@@ -5003,7 +5854,9 @@ function planAndSimulateBlockOp(working, sub, ctx) {
       return { kind: "fail", failure: t };
     }
     if (sub.op === "patch") {
-      const rawPatch = { ...sub.patch ?? {} };
+      const validated = extractAndValidatePatchInput(sub, target2.block.type);
+      if (validated.failure) return { kind: "fail", failure: validated.failure };
+      const rawPatch = validated.patchInput;
       const proposedPatch = {};
       if (target2.block.type === "header") {
         const hdrFields = resolveHeaderPatchFields(
@@ -5018,6 +5871,20 @@ function planAndSimulateBlockOp(working, sub, ctx) {
         }
       } else {
         Object.assign(proposedPatch, rawPatch);
+      }
+      if ("tone" in proposedPatch) {
+        const toneRes = normalizeCalloutTone(proposedPatch.tone);
+        if (toneRes.error) {
+          return { kind: "fail", failure: fail(toStoreCode(toneRes.error), toneRes.message ?? "invalid tone") };
+        }
+        proposedPatch.tone = toneRes.tone;
+      }
+      if ("lineNumbers" in proposedPatch) {
+        const lnRes = normalizeSourceLineNumbers(proposedPatch.lineNumbers);
+        if (lnRes.error) {
+          return { kind: "fail", failure: fail(toStoreCode(lnRes.error), "invalid lineNumbers") };
+        }
+        proposedPatch.lineNumbers = lnRes.lineNumbers;
       }
       if ("provenance" in proposedPatch) {
         const pRes = validateProvenance(proposedPatch.provenance);
@@ -5088,8 +5955,8 @@ function planAndSimulateBlockOp(working, sub, ctx) {
   }
   if (sub.op === "insert") {
     if (!sub.block) return { kind: "fail", failure: fail(Err.INVALID_PARAMS, "insert requires a block") };
-    const { block, error } = buildBlock(working, sub.block, ctx.origin);
-    if (error) return { kind: "fail", failure: fail(toStoreCode(error), `invalid block: ${error}`) };
+    const { block, error, message } = buildBlock(working, sub.block, ctx.origin);
+    if (error) return { kind: "fail", failure: fail(toStoreCode(error), message ?? `invalid block: ${error}`) };
     if (block.type === "header" && !(block.fields?.titel ?? "").trim()) {
       return {
         kind: "fail",
@@ -5139,7 +6006,9 @@ function planAndSimulateBlockOp(working, sub, ctx) {
     return { kind: "fail", failure: t };
   }
   if (sub.op === "patch") {
-    const patchInput = sub.patch ?? {};
+    const validated = extractAndValidatePatchInput(sub, target.block.type);
+    if (validated.failure) return { kind: "fail", failure: validated.failure };
+    const patchInput = validated.patchInput;
     const applyPatchOnPacket = (p) => {
       const found = findBlock(p, sub.blockId);
       if (!found) throw new StoreError("not_found", `block ${sub.blockId} not found`);
@@ -5173,7 +6042,10 @@ function planAndSimulateBlockOp(working, sub, ctx) {
           const e = validateSlot(slotVal);
           if (e) throw new StoreError(e, "slot");
           if ((found.block.type === "header" || found.block.type === "heading") && slotVal.mode !== "full") {
-            throw new StoreError("invalid_block", "header/heading must use full slot");
+            throw new StoreError(
+              "invalid_block",
+              'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
+            );
           }
           if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
             throw new StoreError("asset_not_found", `asset ${slotVal.asset.id} not found`);
@@ -5208,7 +6080,25 @@ function planAndSimulateBlockOp(working, sub, ctx) {
           if (provRes.provenance === null) delete b.provenance;
           else if (provRes.provenance !== void 0) b.provenance = provRes.provenance;
           contentTouched = true;
-        } else if (["level", "tone", "numbered", "title", "lineNumbers"].includes(k)) {
+        } else if (k === "tone") {
+          const toneRes = normalizeCalloutTone(v);
+          if (toneRes.error) throw new StoreError(toneRes.error, toneRes.message ?? "invalid tone");
+          b.tone = toneRes.tone;
+          contentTouched = true;
+        } else if (k === "lineNumbers") {
+          const lnRes = normalizeSourceLineNumbers(v);
+          if (lnRes.error) throw new StoreError(lnRes.error, "invalid lineNumbers");
+          if (lnRes.lineNumbers) b.lineNumbers = lnRes.lineNumbers;
+          else delete b.lineNumbers;
+          contentTouched = true;
+        } else if (k === "title") {
+          if (v === void 0 || v === null || typeof v === "string" && !v.trim()) {
+            delete b.title;
+          } else {
+            b.title = typeof v === "string" ? v.trim() : String(v);
+          }
+          contentTouched = true;
+        } else if (["level", "numbered"].includes(k)) {
           b[k] = v;
           contentTouched = true;
         }
@@ -5356,6 +6246,7 @@ async function galleyEditBlock(deps, args) {
       }
       const loaded = store.load(pid);
       const sh = loaded.sheets[targetSid];
+      let sheetCompileError;
       const proof = deps.render && sh ? await (async () => {
         try {
           return toReceipt(
@@ -5363,7 +6254,8 @@ async function galleyEditBlock(deps, args) {
             loaded,
             sh
           );
-        } catch {
+        } catch (err) {
+          sheetCompileError = summarizeCompileError(err);
           return null;
         }
       })() : null;
@@ -5377,6 +6269,7 @@ async function galleyEditBlock(deps, args) {
         block: null,
         proposal: null,
         proof,
+        ...sheetCompileError ? { compileError: sheetCompileError } : {},
         staleDependents: staleBlockIds(loaded)
       };
     } catch (e) {
@@ -5403,6 +6296,13 @@ async function galleyEditBlock(deps, args) {
         if (!rawSub || typeof rawSub !== "object" || Array.isArray(rawSub)) {
           return fail(Err.INVALID_PARAMS, `batch ops[${i}] must be an object`);
         }
+        const rawSubRec = rawSub;
+        if (!rawSubRec.op && typeof rawSubRec.type === "string") {
+          return fail(
+            Err.INVALID_PARAMS,
+            `batch ops[${i}] missing "op": wrap as { op: "insert", sheetId, block: { ... } }`
+          );
+        }
         const sub = {
           ...rawSub,
           ...rawSub.sheetId === void 0 && args.sheetId !== void 0 ? { sheetId: args.sheetId } : {}
@@ -5415,7 +6315,10 @@ async function galleyEditBlock(deps, args) {
           now
         });
         if (planned.kind === "fail") {
-          return planned.failure;
+          return {
+            ...planned.failure,
+            message: `batch ops[${i}] (${String(sub?.op ?? "?")}): ${planned.failure.message}`
+          };
         }
         touchedSheetSet.add(planned.sheetId);
         lastSheetId = planned.sheetId;
@@ -5450,6 +6353,7 @@ async function galleyEditBlock(deps, args) {
       }
       const loaded = store.load(pid);
       const proofsBySheet = {};
+      const batchCompileErrors = [];
       if (deps.render) {
         const assetBytes = assetBytesForPacket(deps, loaded);
         for (const sid of loaded.sheetOrder) {
@@ -5458,8 +6362,10 @@ async function galleyEditBlock(deps, args) {
           if (!sh) continue;
           try {
             proofsBySheet[sid] = toReceipt(await deps.render(sh, loaded, assetBytes), loaded, sh);
-          } catch {
+          } catch (err) {
             proofsBySheet[sid] = null;
+            const summaryErr = summarizeCompileError(err);
+            batchCompileErrors.push(touchedSheetSet.size > 1 ? `${sid}: ${summaryErr}` : summaryErr);
           }
         }
       } else {
@@ -5495,6 +6401,7 @@ async function galleyEditBlock(deps, args) {
         proposals: proposalSummaries,
         proof: proofsBySheet[lastSheetId] ?? null,
         proofs: proofsBySheet,
+        ...batchCompileErrors.length > 0 ? { compileError: batchCompileErrors.join(" | ") } : {},
         staleDependents: staleBlockIds(loaded)
       };
     } catch (e) {
@@ -5537,6 +6444,7 @@ async function galleyEditBlock(deps, args) {
       store.addProposal(pid, prop);
       const loadedProp = store.load(pid);
       const propSheetId = prop.sheetId ?? planned.sheetId;
+      let propCompileError;
       const proofProp = deps.render ? await (async () => {
         try {
           const propSheet = loadedProp.sheets[propSheetId];
@@ -5545,7 +6453,8 @@ async function galleyEditBlock(deps, args) {
             loadedProp,
             propSheet
           );
-        } catch {
+        } catch (err) {
+          propCompileError = summarizeCompileError(err);
           return null;
         }
       })() : null;
@@ -5559,6 +6468,7 @@ async function galleyEditBlock(deps, args) {
         proposal: { id: prop.id, op: prop.op ?? "patch", targetBlockId: prop.targetBlockId, status: "pending" },
         proof: proofProp,
         proofs: { [propSheetId]: proofProp },
+        ...propCompileError ? { compileError: propCompileError } : {},
         staleDependents: staleBlockIds(loadedProp)
       };
     }
@@ -5571,6 +6481,7 @@ async function galleyEditBlock(deps, args) {
     );
     const loaded = store.load(pid);
     const touchedSheetId = planned.sheetId;
+    let singleCompileError;
     const proof = deps.render ? await (async () => {
       try {
         const touchedSheet = loaded.sheets[touchedSheetId];
@@ -5579,7 +6490,8 @@ async function galleyEditBlock(deps, args) {
           loaded,
           touchedSheet
         );
-      } catch {
+      } catch (err) {
+        singleCompileError = summarizeCompileError(err);
         return null;
       }
     })() : null;
@@ -5596,6 +6508,7 @@ async function galleyEditBlock(deps, args) {
       proposal: null,
       proof,
       proofs: { [touchedSheetId]: proof },
+      ...singleCompileError ? { compileError: singleCompileError } : {},
       staleDependents: staleBlockIds(loaded)
     };
   } catch (e) {
@@ -5681,8 +6594,18 @@ async function galleyExport(deps, args) {
             const sr = await deps.render(sh, packet, packetAssetBytes);
             renderedBySheet.set(sid, sr);
             proofMap[sid] = toReceipt(sr, packet, sh);
-          } catch {
-            proofMap[sid] = null;
+          } catch (err) {
+            proofMap[sid] = {
+              sheetId: sid,
+              pages: 0,
+              perPage: [],
+              lastPageLineCount: 0,
+              overflowLinesOnLastPage: 0,
+              targetPages: sh.geometry.targetPages ?? null,
+              targetPagesMet: sh.geometry.targetPages !== void 0 ? false : null,
+              compiledAtRev: packet.rev,
+              compileError: summarizeCompileError(err)
+            };
           }
         }
       }
@@ -5760,7 +6683,7 @@ async function galleyExport(deps, args) {
           format: args.format,
           pages: item.pages,
           sizeBytes: item.bytes.length,
-          sha256: createHash3("sha256").update(item.bytes).digest("hex")
+          sha256: createHash4("sha256").update(item.bytes).digest("hex")
         });
       }
     }
@@ -5849,7 +6772,8 @@ function toMarkdown(sheet, locale) {
         L.push(`| ${rowCells.join(" | ")} |`);
       }
     } else if (b.type === "callout") {
-      L.push(`> [${b.tone}] ${inlineToMarkdown(b.body).replace(/\n/g, "\n> ")}`);
+      const titlePrefix = b.title ? `**${b.title}** \u2014 ` : "";
+      L.push(`> [${b.tone}] ${titlePrefix}${inlineToMarkdown(b.body).replace(/\n/g, "\n> ")}`);
     } else {
       const body = b.body;
       L.push(body ? inlineToMarkdown(body) : "");
@@ -6445,6 +7369,192 @@ function unpinnedSessionFailure() {
     message: "no active packet bound to this session (call galley_open first)"
   };
 }
+var PROVENANCE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  description: "Optional source-grounding metadata (`{ sourceId, quoteSha256?, citation?, locator? }`).",
+  properties: {
+    sourceId: { type: "string" },
+    quoteSha256: { type: "string" },
+    citation: { type: "string" },
+    locator: { type: "string" }
+  },
+  required: ["sourceId"]
+};
+var SLOT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    mode: {
+      type: "string",
+      enum: ["full", "media-right", "media-left", "media-below", "two-column", "card-grid"]
+    },
+    asset: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: { type: "string" },
+        path: { type: "string" },
+        alt: { type: "string" },
+        widthCm: { type: "number" }
+      },
+      required: ["id", "path", "alt"]
+    },
+    columns: { type: "integer", enum: [2, 3, 4] },
+    cardHeightCm: { type: "number" }
+  },
+  required: ["mode"]
+};
+var HEADER_FIELDS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    title: { type: "string" },
+    titel: { type: "string" },
+    subtitle: { type: "string" },
+    untertitel: { type: "string" },
+    subject: { type: "string" },
+    fach: { type: "string" },
+    meta: { type: "string" },
+    group: { type: "string" },
+    klasse: { type: "string" },
+    date: { type: "string" },
+    datum: { type: "string" },
+    name: { type: "string" }
+  }
+};
+var INLINE_BODY_SCHEMA = {
+  oneOf: [
+    { type: "string" },
+    { type: "array", items: { type: "object", additionalProperties: true } }
+  ]
+};
+var TABLE_CELL_SCHEMA = {
+  oneOf: [
+    { type: "string" },
+    { type: "object", additionalProperties: true },
+    { type: "array", items: { type: "object", additionalProperties: true } }
+  ]
+};
+var DEPENDS_ON_SCHEMA = {
+  type: "array",
+  items: {
+    oneOf: [
+      { type: "string" },
+      {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          id: { type: "string" },
+          sinceHash: { type: "string" },
+          at: { type: "string" }
+        },
+        required: ["id"]
+      }
+    ]
+  }
+};
+var LINE_NUMBERS_OBJ_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    every: { type: "integer", minimum: 1 },
+    start: { type: "integer", minimum: 1 }
+  },
+  required: ["every"]
+};
+var BLOCK_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  description: "Block object (`{ type, body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }`).",
+  properties: {
+    id: { type: "string" },
+    type: {
+      type: "string",
+      enum: ["header", "heading", "prose", "source_text", "task", "table", "callout", "answer", "figure"]
+    },
+    body: INLINE_BODY_SCHEMA,
+    caption: { type: "string" },
+    title: { type: "string" },
+    titel: { type: "string" },
+    fields: HEADER_FIELDS_SCHEMA,
+    level: { type: "integer", enum: [1, 2, 3] },
+    numbered: { type: "boolean" },
+    tone: { type: "string", enum: ["info", "hint", "warning", "tip", "merksatz", "danger"] },
+    lineNumbers: {
+      oneOf: [{ type: "boolean" }, LINE_NUMBERS_OBJ_SCHEMA]
+    },
+    headers: { type: "array", items: TABLE_CELL_SCHEMA },
+    rows: { type: "array", items: { type: "array", items: TABLE_CELL_SCHEMA } },
+    colWidths: {
+      type: "array",
+      items: { oneOf: [{ type: "string" }, { type: "number" }] }
+    },
+    dependsOn: DEPENDS_ON_SCHEMA,
+    provenance: PROVENANCE_SCHEMA,
+    slot: SLOT_SCHEMA
+  },
+  required: ["type"]
+};
+var PATCH_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  description: "patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }` \u2014 pass `provenance: null` to clear).",
+  properties: {
+    body: INLINE_BODY_SCHEMA,
+    title: { oneOf: [{ type: "string" }, { type: "null" }] },
+    titel: { type: "string" },
+    subtitle: { type: "string" },
+    untertitel: { type: "string" },
+    subject: { type: "string" },
+    fach: { type: "string" },
+    meta: { type: "string" },
+    group: { type: "string" },
+    klasse: { type: "string" },
+    date: { type: "string" },
+    datum: { type: "string" },
+    name: { type: "string" },
+    fields: HEADER_FIELDS_SCHEMA,
+    level: { type: "integer", enum: [1, 2, 3] },
+    numbered: { type: "boolean" },
+    tone: { type: "string", enum: ["info", "hint", "warning", "tip", "merksatz", "danger"] },
+    lineNumbers: {
+      oneOf: [{ type: "boolean" }, LINE_NUMBERS_OBJ_SCHEMA, { type: "null" }]
+    },
+    headers: { type: "array", items: TABLE_CELL_SCHEMA },
+    rows: { type: "array", items: { type: "array", items: TABLE_CELL_SCHEMA } },
+    colWidths: {
+      oneOf: [
+        { type: "array", items: { oneOf: [{ type: "string" }, { type: "number" }] } },
+        { type: "null" }
+      ]
+    },
+    dependsOn: DEPENDS_ON_SCHEMA,
+    provenance: {
+      oneOf: [PROVENANCE_SCHEMA, { type: "null" }]
+    },
+    slot: SLOT_SCHEMA
+  }
+};
+var BATCH_OP_ITEM_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    op: { type: "string", enum: ["insert", "patch", "move", "remove"] },
+    sheetId: { type: "string" },
+    beforeId: { type: "string" },
+    afterId: { type: "string" },
+    afterBlockId: { type: "string" },
+    block: BLOCK_SCHEMA,
+    blockId: { type: "string" },
+    baseHash: { type: "string" },
+    patch: PATCH_SCHEMA,
+    toSheetId: { type: "string" },
+    toBeforeId: { type: "string" },
+    toAfterId: { type: "string" }
+  },
+  required: ["op"]
+};
 function registerGalleyTools(ctx) {
   const tools = ctx.tools;
   const disposers = [];
@@ -6455,10 +7565,10 @@ function registerGalleyTools(ctx) {
       ctx.logger?.(PLUGIN)?.warn?.("tool registration failed: %s", errorMessage(error));
     }
   };
-  const out = (props) => ({
-    schema: { type: "object", additionalProperties: true, properties: props },
+  const toolOutput = {
+    schema: { type: "object" },
     render: renderJson
-  });
+  };
   register({
     name: "galley_open",
     description: "Open (create) a new galley packet or switch to an existing packet via `id`. It becomes the active packet and returns a compact receipt (packetId, rev, per-sheet block outlines, per-sheet proofs) \u2014 never the full block bodies.",
@@ -6486,12 +7596,12 @@ function registerGalleyTools(ctx) {
         targetPages: { type: "integer" },
         blocks: {
           type: "array",
-          description: "Initial blocks (type + body + optional slot/level/\u2026 per spec 01).",
-          items: { type: "object", additionalProperties: true }
+          description: "Initial blocks on sheet s1 (type + body + optional fields/slot/level/provenance).",
+          items: BLOCK_SCHEMA
         },
         assets: {
           type: "array",
-          description: "Assets to stage for this packet (metadata; the pane uploads the bytes). Max 20.",
+          description: "Assets to stage for this packet (workspace or Fundus blob path, or metadata placeholder). Max 20.",
           items: {
             type: "object",
             additionalProperties: false,
@@ -6506,13 +7616,7 @@ function registerGalleyTools(ctx) {
         }
       }
     },
-    output: out({
-      ok: { type: "boolean" },
-      packetId: { type: "string" },
-      rev: { type: "integer" },
-      blocks: { type: "object" },
-      proofs: { type: "object" }
-    }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, root, sessionId } = await getToolContext(args, exec);
@@ -6539,14 +7643,7 @@ function registerGalleyTools(ctx) {
         sheetId: { type: "string" }
       }
     },
-    output: out({
-      ok: { type: "boolean" },
-      packetId: { type: "string" },
-      rev: { type: "integer" },
-      blocks: { type: "object" },
-      proofs: { type: "object" },
-      recentChanges: { type: "array", items: { type: "object", additionalProperties: true } }
-    }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
@@ -6560,7 +7657,7 @@ function registerGalleyTools(ctx) {
   });
   register({
     name: "galley_read_block",
-    description: "Read one or more blocks with their neighbors, dependency edges, dependents, and annotations. Pass blockId for a single block or blockIds (array) for a batch. Omit packetId to use the active packet.",
+    description: "Read one or more blocks with their plain/markup `bodyText`, neighbors, dependency edges, dependents, and annotations. Pass blockId for a single block or blockIds (array) for a batch. Omit packetId to use the active packet.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -6571,7 +7668,7 @@ function registerGalleyTools(ctx) {
         blockIds: { type: "array", items: { type: "string" }, description: "Batch: several block ids at once." }
       }
     },
-    output: out({ ok: { type: "boolean" }, packetId: { type: "string" }, blocks: { type: "array", items: { type: "object", additionalProperties: true } } }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
@@ -6585,7 +7682,7 @@ function registerGalleyTools(ctx) {
   });
   register({
     name: "galley_edit_block",
-    description: `The single writer for blocks AND sheets (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed).`,
+    description: `The single writer for blocks AND sheets (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed). (6) Block types (\`8\`): \`header | heading | prose | source_text | task | table | callout | answer\` (\`prose\` is unnumbered text/lead-in; \`callout\` renders an info/hint/warning box with optional \`title\` + \`body\`; \`op: "batch"\` accepts only block ops \`insert | patch | move | remove\`; staged images/plates attach via \`slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }\` on \`prose | task | callout | source_text | table | answer\`, whereas \`header\` and \`heading\` only allow \`mode: "full"\`). Inline \`$...$\` uses Typst math (\`eta\`, \`dot\`, \`frac(a, b)\`, \`P_("ein")\`; common LaTeX is auto-normalized), and \`source_text.body\` must contain only the verbatim quote when \`provenance\` is set.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -6605,22 +7702,14 @@ function registerGalleyTools(ctx) {
           minItems: 1,
           maxItems: MAX_BATCH_OPS,
           description: `batch: 1..${MAX_BATCH_OPS} block operations (\`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }\`) applied in one atomic commit.`,
-          items: { type: "object", additionalProperties: true }
+          items: BATCH_OP_ITEM_SCHEMA
         },
         beforeId: { type: "string", description: "insert: place before this block ID (omit `beforeId`/`afterId` to append to sheet end)." },
         afterId: { type: "string", description: "insert: place immediately after this block ID." },
-        block: {
-          type: "object",
-          additionalProperties: true,
-          description: 'insert: new block object (e.g. `{ type, body, dependsOn: ["b2"], provenance?: { sourceId, quoteSha256?, citation?, locator? } }`).'
-        },
+        block: BLOCK_SCHEMA,
         blockId: { type: "string", description: "patch / move / remove: target block ID." },
         baseHash: { type: "string", description: "Optional optimistic-lock hash; checked when supplied." },
-        patch: {
-          type: "object",
-          additionalProperties: true,
-          description: 'patch: fields to update (e.g. `{ body, dependsOn: ["b2"], colWidths, provenance }` \u2014 pass `provenance: null` to clear).'
-        },
+        patch: PATCH_SCHEMA,
         toSheetId: { type: "string", description: "move: target sheet ID for cross-sheet move." },
         toBeforeId: { type: "string", description: "move: place before this block ID." },
         toAfterId: { type: "string", description: "move: place after this block ID." },
@@ -6643,16 +7732,7 @@ function registerGalleyTools(ctx) {
       },
       required: ["op"]
     },
-    output: out({
-      ok: { type: "boolean" },
-      applied: { type: "boolean" },
-      packetId: { type: "string" },
-      sheetId: { type: "string" },
-      rev: { type: "integer" },
-      proof: { type: "object" },
-      proofs: { type: "object" },
-      staleDependents: { type: "array", items: { type: "string" } }
-    }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
@@ -6679,24 +7759,13 @@ function registerGalleyTools(ctx) {
         packetId: { type: "string", description: "Omit to use the active packet." },
         blockId: { type: "string" },
         action: { type: "string", enum: ["add", "list", "resolve", "unresolve"] },
-        body: {},
-        provenance: {
-          type: "object",
-          additionalProperties: false,
-          description: "Optional source-grounding metadata on `add` (`{ sourceId, quoteSha256?, citation?, locator? }`).",
-          properties: {
-            sourceId: { type: "string" },
-            quoteSha256: { type: "string" },
-            citation: { type: "string" },
-            locator: { type: "string" }
-          },
-          required: ["sourceId"]
-        },
+        body: INLINE_BODY_SCHEMA,
+        provenance: PROVENANCE_SCHEMA,
         annotationId: { type: "string" }
       },
       required: ["blockId", "action"]
     },
-    output: out({ ok: { type: "boolean" }, annotations: { type: "array", items: { type: "object", additionalProperties: true } } }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
@@ -6727,12 +7796,7 @@ function registerGalleyTools(ctx) {
       },
       required: ["format"]
     },
-    output: out({
-      ok: { type: "boolean" },
-      format: { type: "string" },
-      files: { type: "array", items: { type: "object", additionalProperties: true } },
-      preflightWarnings: { type: "array", items: { type: "object", additionalProperties: true } }
-    }),
+    output: toolOutput,
     async execute(args, exec) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
@@ -6808,6 +7872,20 @@ function apply(ctx) {
   } catch (error) {
     ctx.logger?.(PLUGIN)?.warn?.("pre-step inject registration failed (continuing without it): %s", errorMessage(error));
   }
+  ctx.inject(["regisseur"], (regCtx) => {
+    try {
+      const regisseur = regCtx.regisseur;
+      if (regisseur && typeof regisseur.registerHousekeeper === "function") {
+        const disposeHk = regisseur.registerHousekeeper(
+          "galley",
+          (cwd, opts) => defaultGalleyRegistry.runHousekeeping(cwd, opts)
+        );
+        regCtx.effect(() => disposeHk, "galley: regisseur housekeeper");
+      }
+    } catch (error) {
+      regCtx.logger?.(PLUGIN)?.warn?.("regisseur housekeeper registration failed: %s", errorMessage(error));
+    }
+  });
   ctx.inject(["webServer"], (webCtx) => {
     try {
       registerHealthRoute(webCtx);

@@ -9,7 +9,7 @@ import type { GalleyLocale } from './i18n.ts'
 export type { GalleyLocale }
 
 export const PLUGIN = 'dsh-galley'
-export const VERSION = '0.2.5'
+export const VERSION = '0.2.6'
 export const HEALTH_ROUTE = '/api/galley/health'
 export const STATE_ROUTE = '/api/galley/state'
 export const EDIT_ROUTE = '/api/galley/edit'
@@ -161,6 +161,7 @@ export interface TableBlock extends BlockBase {
 export interface CalloutBlock extends BlockBase {
   type: 'callout'
   tone: 'info' | 'hint' | 'warning'
+  title?: string
   body: Inline[]
 }
 export interface AnswerBlock extends BlockBase {
@@ -285,6 +286,8 @@ export interface SheetProofReceipt {
   /** Explicit boolean check: `pages <= targetPages` (`null` when unbounded). */
   targetPagesMet?: boolean | null
   compiledAtRev: number
+  /** Concise Typst compiler error summary when sheet compilation failed (`pages === 0`). */
+  compileError?: string | null
 }
 
 /** Page-local vertical hit-band derived from `#010000..#ff0000` Typst SVG anchors (0.2.4). */

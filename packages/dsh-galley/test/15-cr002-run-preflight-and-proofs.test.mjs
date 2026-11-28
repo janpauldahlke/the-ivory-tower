@@ -55,8 +55,8 @@ after(() => {
   rmSync(workspaceDir, { recursive: true, force: true })
 })
 
-test('CR-002: VERSION is 0.2.5', () => {
-  assert.equal(VERSION, '0.2.5')
+test('CR-002: VERSION is >= 0.2.5', () => {
+  assert.match(VERSION, /^0\.2\.[5-9]$|^0\.[3-9]\./)
 })
 
 test('CR-002.1: ctx.galley.runPreflight runs built-ins + registered hooks', () => {

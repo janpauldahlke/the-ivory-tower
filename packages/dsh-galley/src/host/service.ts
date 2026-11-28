@@ -5,16 +5,21 @@
  * verifiers) to register reusable templates and preflight checks with clean
  * disposers while keeping `dsh-galley` strictly within its typesetting bounded context.
  */
+import { createHash } from 'node:crypto'
 import type {
+  Block,
   BlockId,
   GalleyPacket,
   GalleyPreflightWarning,
   GalleyTemplateBlueprint,
   PacketId,
   SheetId,
+  SourceProvenance,
 } from '../shared/types.ts'
 import { getGalleyStrings } from '../shared/i18n.ts'
-import { StoreError, type GalleyStore } from './store.ts'
+import { parseInlines } from '../shared/inlineMarkup.ts'
+import { normalizeWebpAsset, probeImageDimensions } from './docx.ts'
+import { StoreError, allocateBlockId, hashBlock, validateProvenance, type GalleyStore } from './store.ts'
 import { getSessionActivePacket, getStoreForCwd, setSessionActivePacket } from './workspace.ts'
 
 export const BUILTIN_TEMPLATES: GalleyTemplateBlueprint[] = [
@@ -93,15 +98,88 @@ export const BUILTIN_TEMPLATES: GalleyTemplateBlueprint[] = [
 
 export type GalleyPreflightCheckFn = (packet: GalleyPacket, cwd: string) => GalleyPreflightWarning[]
 
+export type PreflightProofInput = {
+  overflowLinesOnLastPage?: number
+  compileError?: string | { message: string; blockId?: BlockId | null } | null
+}
+
+export interface GalleyStageMediaInput {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly assetId?: string
+  readonly bytes: Buffer
+  readonly mimeType: string
+  readonly title: string
+  readonly caption?: string
+  readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
+  readonly provenance?: SourceProvenance
+  readonly insertBlock?: boolean
+  readonly sheetId?: string
+}
+
+export interface GalleyStagedMediaReceipt {
+  readonly ok: true
+  readonly packetId: string
+  readonly assetId: string
+  readonly path: string
+  readonly mimeType: string
+  readonly widthPx: number
+  readonly heightPx: number
+  readonly insertedBlockId?: string | null
+  readonly recommendedSlot: {
+    readonly mode: 'media-below' | 'media-right' | 'media-left'
+    readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+  }
+  readonly recommendedBlock: {
+    readonly type: 'prose'
+    readonly body: string
+    readonly slot: {
+      readonly mode: 'media-below' | 'media-right' | 'media-left'
+      readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    }
+    readonly provenance?: SourceProvenance
+  }
+}
+
+export interface GalleyHousekeepingReceipt {
+  readonly removedPackets: string[]
+  readonly count: number
+  readonly dryRun: boolean
+}
+
+function extForStageMime(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case 'image/png':
+      return 'png'
+    case 'image/jpeg':
+    case 'image/jpg':
+      return 'jpg'
+    case 'image/gif':
+      return 'gif'
+    case 'image/svg+xml':
+      return 'svg'
+    case 'image/webp':
+      return 'webp'
+    default:
+      return 'png'
+  }
+}
+
 export interface GalleyService {
   registerTemplate(blueprint: GalleyTemplateBlueprint): () => void
   listTemplates(cwd?: string): GalleyTemplateBlueprint[]
   registerPreflight(id: string, check: GalleyPreflightCheckFn): () => void
   runPreflight(
     packet: GalleyPacket,
-    proofs?: Record<SheetId, { overflowLinesOnLastPage?: number } | null>,
+    proofs?: Record<SheetId, PreflightProofInput | null>,
     cwd?: string,
   ): GalleyPreflightWarning[]
+  stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt
+  runHousekeeping(
+    cwd?: string,
+    opts?: { dryRun?: boolean; nowMs?: number; maxEmptyAgeMs?: number },
+  ): GalleyHousekeepingReceipt
   getStore(cwd?: string): GalleyStore
   getSessionPacketId(cwd: string | undefined, sessionId: string): PacketId | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: PacketId): void
@@ -157,11 +235,37 @@ export class GalleyServiceRegistry {
 
   runPreflight(
     packet: GalleyPacket,
-    proofs: Record<SheetId, { overflowLinesOnLastPage?: number } | null> | undefined,
+    proofs: Record<SheetId, PreflightProofInput | null> | undefined,
     cwd: string,
   ): GalleyPreflightWarning[] {
     const warnings: GalleyPreflightWarning[] = []
     const pf = getGalleyStrings('en').preflight
+
+    // 0. Typst compile errors surfaced from sheet proof renders (CR-003 §2.1)
+    if (proofs) {
+      for (const sid of packet.sheetOrder) {
+        const pr = proofs[sid]
+        if (pr?.compileError) {
+          const errMsg =
+            typeof pr.compileError === 'string'
+              ? pr.compileError
+              : typeof pr.compileError.message === 'string'
+                ? pr.compileError.message
+                : 'Typst compile error'
+          const errBlockId =
+            typeof pr.compileError === 'object' && pr.compileError.blockId
+              ? pr.compileError.blockId
+              : undefined
+          warnings.push({
+            code: 'GALLEY_TYPST_COMPILE_ERROR',
+            severity: 'error',
+            sheetId: sid,
+            ...(errBlockId ? { blockId: errBlockId } : {}),
+            message: errMsg,
+          })
+        }
+      }
+    }
 
     // 1. Stale dependency edges
     for (const sid of packet.sheetOrder) {
@@ -301,6 +405,169 @@ export class GalleyServiceRegistry {
     return warnings
   }
 
+  stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt {
+    const { store, root } = getStoreForCwd(input.cwd)
+    const explicitPid = input.packetId?.trim() || null
+    const sid = input.sessionId?.trim() || null
+    const targetPacketId = explicitPid ?? (sid ? getSessionActivePacket(root, sid) : store.getActivePacket())
+    if (!targetPacketId) {
+      throw new StoreError('no_active_packet', 'no active Galley packet for this session (call galley_open first)')
+    }
+    const packet = store.load(targetPacketId)
+    if (!packet) {
+      throw new StoreError('not_found', `packet ${targetPacketId} not found`)
+    }
+    if (!Buffer.isBuffer(input.bytes) || input.bytes.length === 0) {
+      throw new StoreError('invalid_op', 'stageMedia requires non-empty image bytes')
+    }
+
+    let prov: SourceProvenance | undefined
+    if (input.provenance !== undefined) {
+      const provRes = validateProvenance(input.provenance)
+      if (provRes.error || provRes.provenance === null) {
+        throw new StoreError('invalid_op', 'invalid stageMedia provenance (sourceId required)')
+      }
+      prov = provRes.provenance
+    }
+
+    const normalized = normalizeWebpAsset(input.bytes, input.mimeType)
+    const dims =
+      normalized.widthPx && normalized.heightPx
+        ? { widthPx: normalized.widthPx, heightPx: normalized.heightPx }
+        : probeImageDimensions(normalized.bytes)
+    const bytesSha256 = createHash('sha256').update(normalized.bytes).digest('hex')
+    const ext = extForStageMime(normalized.mimeType)
+
+    let assetId = input.assetId?.trim() || ''
+    if (!assetId) {
+      const existingSameBytes = Object.values(packet.assets ?? {}).find((m) => m.bytesSha256 === bytesSha256)
+      if (existingSameBytes) {
+        assetId = existingSameBytes.id
+      } else {
+        let n = packet.nextAssetSeq ?? Object.keys(packet.assets ?? {}).length + 1
+        while (packet.assets && `a${n}` in packet.assets) n++
+        assetId = `a${n}`
+      }
+    }
+
+    const relPath = `assets/${assetId}.${ext}`
+    store.addAsset(
+      targetPacketId,
+      {
+        id: assetId,
+        path: relPath,
+        bytesSha256,
+        mimeType: normalized.mimeType,
+        widthPx: dims.widthPx,
+        heightPx: dims.heightPx,
+      },
+      normalized.bytes,
+      { bumpRev: !input.insertBlock },
+    )
+
+    const slotMode: 'media-below' | 'media-right' | 'media-left' =
+      input.slotMode === 'media-right' || input.slotMode === 'media-left' ? input.slotMode : 'media-below'
+    const alt = (input.title || assetId).trim() || assetId
+    const bodyText = (input.caption ?? input.title ?? '').trim()
+
+    const recommendedSlot = {
+      mode: slotMode,
+      asset: { id: assetId, path: relPath, alt },
+    } as const
+    const recommendedBlock = {
+      type: 'prose' as const,
+      body: bodyText,
+      slot: recommendedSlot,
+      ...(prov ? { provenance: prov } : {}),
+    }
+
+    let insertedBlockId: string | null = null
+    if (input.insertBlock === true) {
+      store.commit(
+        targetPacketId,
+        null,
+        (p) => {
+          const targetSheetId =
+            input.sheetId && p.sheets[input.sheetId] ? input.sheetId : p.sheetOrder[0]
+          const sh = p.sheets[targetSheetId]
+          if (!sh) throw new StoreError('invalid_op', `sheet ${targetSheetId} not found`)
+          const id = allocateBlockId(p)
+          const now = new Date().toISOString()
+          const block: Block = {
+            id,
+            type: 'prose',
+            hash: '',
+            dependsOn: [],
+            slot: {
+              mode: slotMode,
+              asset: { id: assetId, path: relPath, alt },
+            },
+            ...(prov ? { provenance: prov } : {}),
+            origin: 'agent',
+            updatedAt: now,
+            stale: null,
+            body: parseInlines(bodyText),
+          }
+          block.hash = hashBlock(block)
+          sh.blocks.push(block)
+          p.nextBlockSeq += 1
+          insertedBlockId = id
+          return id
+        },
+        {
+          actor: 'agent',
+          note: () => `stageMedia insert ${insertedBlockId ?? '?'} (${assetId})`,
+        },
+      )
+    }
+
+    return {
+      ok: true,
+      packetId: targetPacketId,
+      assetId,
+      path: relPath,
+      mimeType: normalized.mimeType,
+      widthPx: dims.widthPx,
+      heightPx: dims.heightPx,
+      insertedBlockId,
+      recommendedSlot,
+      recommendedBlock,
+    }
+  }
+
+  runHousekeeping(
+    cwd?: string,
+    opts?: { dryRun?: boolean; nowMs?: number; maxEmptyAgeMs?: number },
+  ): GalleyHousekeepingReceipt {
+    const { store } = getStoreForCwd(cwd)
+    const nowMs = opts?.nowMs ?? Date.now()
+    const maxAgeMs = opts?.maxEmptyAgeMs ?? 60 * 60 * 1000
+    const dryRun = Boolean(opts?.dryRun)
+    const pinned = store.getPinnedPacketIds()
+    const removedPackets: string[] = []
+
+    for (const summary of store.list()) {
+      if (pinned.has(summary.id)) continue
+      const packet = store.load(summary.id)
+      if (!packet) continue
+      const totalBlocks = packet.sheetOrder.reduce(
+        (acc, sid) => acc + (packet.sheets[sid]?.blocks.length ?? 0),
+        0,
+      )
+      if (totalBlocks > 0) continue
+      const pendingProps = store.listProposals(packet.id).some((p) => p.status === 'pending')
+      if (pendingProps) continue
+      const ts = Date.parse(packet.updatedAt || packet.createdAt || '')
+      if (!Number.isFinite(ts) || nowMs - ts < maxAgeMs) continue
+      removedPackets.push(packet.id)
+      if (!dryRun) {
+        store.delete(packet.id)
+      }
+    }
+
+    return { removedPackets, count: removedPackets.length, dryRun }
+  }
+
   toCordisService(): GalleyService {
     return {
       registerTemplate: (bp) => this.registerTemplate(bp),
@@ -313,6 +580,8 @@ export class GalleyServiceRegistry {
         const resolvedCwd = cwd ?? getStoreForCwd(undefined).cwd
         return this.runPreflight(packet, proofs, resolvedCwd)
       },
+      stageMedia: (input) => this.stageMedia(input),
+      runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
         const { root } = getStoreForCwd(cwd)

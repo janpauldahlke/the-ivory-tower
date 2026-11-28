@@ -30,6 +30,7 @@ import {
 } from '../shared/types.ts'
 import { compileSheet, mapDiagnosticsToBlocks } from '../typst/index.ts'
 import { defaultGalleyRegistry, type GalleyServiceRegistry } from './service.ts'
+import { normalizeWebpAsset, probeImageDimensionsOrNull } from './docx.ts'
 import { StoreError, findBlock } from './store.ts'
 import {
   Err,
@@ -649,8 +650,8 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           return
         }
         const stripped = rawB64.replace(/^data:[^;]+;base64,/, '')
-        const bytes = Buffer.from(stripped, 'base64')
-        if (bytes.length === 0 || bytes.length > MAX_ASSET_BYTES) {
+        const rawBytes = Buffer.from(stripped, 'base64')
+        if (rawBytes.length === 0 || rawBytes.length > MAX_ASSET_BYTES) {
           sendFailure(res, {
             ok: false,
             code: Err.INVALID_PARAMS,
@@ -658,19 +659,26 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           })
           return
         }
+        const normalizedAsset = normalizeWebpAsset(rawBytes, mimeType)
+        const bytes = normalizedAsset.bytes
+        const finalMime = normalizedAsset.mimeType
+        const probedDims =
+          normalizedAsset.widthPx && normalizedAsset.heightPx
+            ? { widthPx: normalizedAsset.widthPx, heightPx: normalizedAsset.heightPx }
+            : probeImageDimensionsOrNull(bytes)
         const seq = packet.nextAssetSeq ?? Object.keys(packet.assets ?? {}).length + 1
         let n = seq
         while (packet.assets && `a${n}` in packet.assets) n++
         const assetId = `a${n}`
-        const ext = extForMime(mimeType)
+        const ext = extForMime(finalMime)
         const relPath = `assets/${assetId}.${ext}`
         const meta: AssetMeta = {
           id: assetId,
           path: relPath,
           bytesSha256: createHash('sha256').update(bytes).digest('hex'),
-          mimeType,
-          widthPx: typeof body.widthPx === 'number' ? body.widthPx : undefined,
-          heightPx: typeof body.heightPx === 'number' ? body.heightPx : undefined,
+          mimeType: finalMime,
+          widthPx: typeof body.widthPx === 'number' ? body.widthPx : probedDims?.widthPx,
+          heightPx: typeof body.heightPx === 'number' ? body.heightPx : probedDims?.heightPx,
         }
         store.addAsset(pid, meta, bytes)
 

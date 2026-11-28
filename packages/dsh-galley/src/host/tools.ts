@@ -12,8 +12,9 @@
  * (headless store-logic tests). With it, receipts are derived per sheet.
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join, resolve, sep } from 'node:path'
 import type {
   GalleyPacket,
   GalleySheet,
@@ -43,14 +44,24 @@ import {
   hashBlock,
   validateProvenance,
 } from './store.ts'
-import { compileSheet, deriveHitBands, deriveReceipt, parseSvgPages, splitSvgPages } from '../typst/index.ts'
+import {
+  compileSheet,
+  deriveHitBands,
+  deriveReceipt,
+  normalizeMathForTypst,
+  parseSvgPages,
+  splitSvgPages,
+} from '../typst/index.ts'
 import { serializeInlines, parseInlines } from '../shared/inlineMarkup.ts'
 import { createGalleyHttpDispatcher, httpStatusForCode } from './httpDispatch.ts'
 import {
   GalleyServiceRegistry,
   defaultGalleyRegistry,
   BUILTIN_TEMPLATES,
+  type GalleyHousekeepingReceipt,
   type GalleyService,
+  type GalleyStageMediaInput,
+  type GalleyStagedMediaReceipt,
 } from './service.ts'
 import {
   getStoreForCwd,
@@ -64,21 +75,30 @@ import {
 } from './workspace.ts'
 import {
   exportSheetDocx,
-  unpackDocxEntries,
+  isWebpBuffer,
+  normalizeWebpAsset,
   probeImageDimensions,
+  probeImageDimensionsOrNull,
   probeSvgDimensions,
+  probeWebpDimensions,
   splitInlinesTwoColumn,
+  unpackDocxEntries,
 } from './docx.ts'
 
 export {
   exportSheetDocx,
   unpackDocxEntries,
+  isWebpBuffer,
+  probeWebpDimensions,
+  normalizeWebpAsset,
   probeImageDimensions,
+  probeImageDimensionsOrNull,
   probeSvgDimensions,
   splitInlinesTwoColumn,
   validateProvenance,
   deriveHitBands,
   deriveReceipt,
+  normalizeMathForTypst,
   parseSvgPages,
   splitSvgPages,
   serializeInlines,
@@ -101,7 +121,12 @@ export {
   clearSessionActivePacket,
   _resetGalleyWorkspaceForTests,
 }
-export type { GalleyService }
+export type {
+  GalleyService,
+  GalleyStageMediaInput,
+  GalleyStagedMediaReceipt,
+  GalleyHousekeepingReceipt,
+}
 
 // Re-export the store's public API so a single built artifact (`galley-core.mjs`)
 // serves both the six tools and the hermetic store tests.
@@ -238,6 +263,10 @@ export function blockText(block: Block): string {
       const head = (t.headers ?? []).map(cell).join(' | ')
       const body = (t.rows ?? []).map((r) => r.map(cell).join(' | ')).join('\n')
       return [head, body].filter(Boolean).join('\n')
+    }
+    case 'callout': {
+      const bodyTxt = inlineText((b.body as Inline[] | undefined) ?? undefined)
+      return block.title ? [block.title, bodyTxt].filter(Boolean).join(': ') : bodyTxt
     }
     default:
       return inlineText((b.body as Inline[] | undefined) ?? undefined)
@@ -606,31 +635,142 @@ function resolveHeaderPatchFields(
   return norm
 }
 
+const VALID_BLOCK_TYPES = [
+  'header',
+  'heading',
+  'prose',
+  'source_text',
+  'task',
+  'table',
+  'callout',
+  'answer',
+] as const
+
+const ALLOWED_BASE_PATCH_KEYS = new Set([
+  'body',
+  'title',
+  'fields',
+  'level',
+  'numbered',
+  'tone',
+  'lineNumbers',
+  'headers',
+  'rows',
+  'colWidths',
+  'dependsOn',
+  'provenance',
+  'slot',
+])
+
+const ALLOWED_PATCH_KEYS_LIST = [
+  'body',
+  'title',
+  'fields',
+  'level',
+  'numbered',
+  'tone',
+  'lineNumbers',
+  'headers',
+  'rows',
+  'colWidths',
+  'dependsOn',
+  'provenance',
+  'slot',
+].join(', ')
+
+function normalizeCalloutTone(
+  rawTone: unknown,
+): { tone: 'info' | 'hint' | 'warning'; error: string | null; message?: string } {
+  if (rawTone === undefined || rawTone === null || rawTone === '') {
+    return { tone: 'info', error: null }
+  }
+  const s = String(rawTone).trim().toLowerCase()
+  if (s === 'info' || s === 'merksatz' || s === 'note') return { tone: 'info', error: null }
+  if (s === 'hint' || s === 'tip') return { tone: 'hint', error: null }
+  if (s === 'warning' || s === 'danger' || s === 'caution') return { tone: 'warning', error: null }
+  return {
+    tone: 'info',
+    error: 'invalid_block',
+    message: `Unknown callout.tone "${String(rawTone)}". Valid tones: info, hint, warning (aliases: tip, merksatz, danger).`,
+  }
+}
+
+function normalizeSourceLineNumbers(
+  rawLn: unknown,
+): { lineNumbers: { every: number; start?: number } | undefined; error: string | null } {
+  if (rawLn === undefined || rawLn === null || rawLn === false) {
+    return { lineNumbers: undefined, error: null }
+  }
+  if (rawLn === true) {
+    return { lineNumbers: { every: 5, start: 1 }, error: null }
+  }
+  if (typeof rawLn === 'object' && !Array.isArray(rawLn)) {
+    const obj = rawLn as Record<string, unknown>
+    const every = obj.every === undefined ? 5 : Number(obj.every)
+    const start = obj.start === undefined ? undefined : Number(obj.start)
+    if (!Number.isFinite(every) || every < 1) return { lineNumbers: undefined, error: 'invalid_block' }
+    if (start !== undefined && (!Number.isFinite(start) || start < 1)) {
+      return { lineNumbers: undefined, error: 'invalid_block' }
+    }
+    return {
+      lineNumbers: {
+        every: Math.floor(every),
+        ...(start !== undefined ? { start: Math.floor(start) } : {}),
+      },
+      error: null,
+    }
+  }
+  return { lineNumbers: undefined, error: 'invalid_block' }
+}
+
+function summarizeCompileError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  const firstLine = raw.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? raw.trim()
+  return firstLine.length > 280 ? `${firstLine.slice(0, 277)}...` : firstLine || 'Typst compile failed'
+}
+
 /** Build a fully-formed Block from raw input (assigns id, defaults, hash). */
 export function buildBlock(
   packet: GalleyPacket,
   raw: Record<string, unknown>,
   origin: 'human' | 'agent',
-): { block: Block; error: string | null } {
-  const type = raw.type
-  if (!['header', 'heading', 'prose', 'source_text', 'task', 'table', 'callout', 'answer'].includes(String(type))) {
-    return { block: null as unknown as Block, error: 'invalid_block' }
+): { block: Block; error: string | null; message?: string } {
+  const rawTypeStr = String(raw.type ?? '')
+  const type = rawTypeStr === 'figure' ? 'prose' : rawTypeStr
+  const effectiveRawBody =
+    rawTypeStr === 'figure' && raw.body === undefined ? (raw.caption ?? '') : raw.body
+
+  if (!(VALID_BLOCK_TYPES as readonly string[]).includes(type)) {
+    return {
+      block: null as unknown as Block,
+      error: 'invalid_block',
+      message: `Unknown block.type "${rawTypeStr}". Valid types: ${VALID_BLOCK_TYPES.join(', ')}.`,
+    }
   }
   const slot = (raw.slot as LayoutSlot) ?? { mode: 'full' }
   const slotErr = validateSlot(slot)
   if (slotErr) return { block: null as unknown as Block, error: slotErr }
   // Spec 01 §3: header and heading blocks are always { mode: 'full' }.
   if ((type === 'header' || type === 'heading') && slot.mode !== 'full') {
-    return { block: null as unknown as Block, error: 'invalid_block' }
+    return {
+      block: null as unknown as Block,
+      error: 'invalid_block',
+      message:
+        'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
+    }
   }
   // A media slot references an asset that must already exist in the packet
   // (spec 02 §3 GALLEY_ASSET_NOT_FOUND). Assets are staged by the pane; the
   // tools only validate the reference.
   if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
-    return { block: null as unknown as Block, error: 'asset_not_found' }
+    return {
+      block: null as unknown as Block,
+      error: 'asset_not_found',
+      message: `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`,
+    }
   }
 
-  const bodyInlines = toInline(raw.body)
+  const bodyInlines = toInline(effectiveRawBody)
   if (bodyInlines.length > 0) {
     const e = validateInline(bodyInlines)
     if (e) return { block: null as unknown as Block, error: e }
@@ -675,11 +815,16 @@ export function buildBlock(
     case 'answer':
       base.body = bodyInlines
       break
-    case 'source_text':
-      base.title = raw.title
+    case 'source_text': {
+      if (typeof raw.title === 'string' && raw.title.trim()) {
+        base.title = raw.title.trim()
+      }
       base.body = bodyInlines
-      base.lineNumbers = raw.lineNumbers
+      const lnRes = normalizeSourceLineNumbers(raw.lineNumbers)
+      if (lnRes.error) return { block: null as unknown as Block, error: lnRes.error }
+      if (lnRes.lineNumbers) base.lineNumbers = lnRes.lineNumbers
       break
+    }
     case 'table': {
       const hRes = normalizeTableHeaders(raw.headers)
       if (hRes.error) return { block: null as unknown as Block, error: hRes.error }
@@ -692,10 +837,18 @@ export function buildBlock(
       if (wRes.colWidths) base.colWidths = wRes.colWidths
       break
     }
-    case 'callout':
-      base.tone = (raw.tone as 'info' | 'hint' | 'warning') ?? 'info'
+    case 'callout': {
+      const toneRes = normalizeCalloutTone(raw.tone)
+      if (toneRes.error) {
+        return { block: null as unknown as Block, error: toneRes.error, message: toneRes.message }
+      }
+      base.tone = toneRes.tone
+      if (typeof raw.title === 'string' && raw.title.trim()) {
+        base.title = raw.title.trim()
+      }
       base.body = bodyInlines
       break
+    }
   }
   const block = base as unknown as Block
   block.hash = hashBlock(block)
@@ -738,7 +891,7 @@ async function computeProofs(
     try {
       const sr = await render(sheet, packet, assetBytes)
       out[sid] = toReceipt(sr, packet, sheet)
-    } catch {
+    } catch (err) {
       const tp = sheet.geometry.targetPages
       out[sid] = {
         sheetId: sid,
@@ -749,6 +902,7 @@ async function computeProofs(
         targetPages: tp ?? null,
         targetPagesMet: tp !== undefined ? false : null,
         compiledAtRev: packet.rev,
+        compileError: summarizeCompileError(err),
       }
     }
   }
@@ -782,6 +936,104 @@ export interface OpenArgs {
   /** Provenance for initial `blocks` (default 'human' for pane/hermetic seed; 'agent' from LLM tool). */
   origin?: 'human' | 'agent'
   assets?: { id: string; path: string; mimeType: string; size?: number }[]
+}
+
+function isPathInsideRoot(candidatePath: string, allowedRoot: string): boolean {
+  const rel = resolve(candidatePath)
+  const root = resolve(allowedRoot)
+  return rel === root || rel.startsWith(root.endsWith(sep) ? root : root + sep)
+}
+
+function extFromOpenMime(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case 'image/png':
+      return 'png'
+    case 'image/jpeg':
+    case 'image/jpg':
+      return 'jpg'
+    case 'image/gif':
+      return 'gif'
+    case 'image/svg+xml':
+      return 'svg'
+    case 'image/webp':
+      return 'webp'
+    default:
+      return 'png'
+  }
+}
+
+function resolveOpenAssetPayload(
+  deps: GalleyToolsDeps,
+  a: { id: string; path: string; mimeType: string; size?: number },
+): {
+  meta: {
+    id: string
+    path: string
+    bytesSha256: string
+    mimeType: string
+    widthPx?: number
+    heightPx?: number
+  }
+  bytes: Buffer
+} {
+  const wsRoot = resolve(deps.cwd ?? process.cwd())
+  const fundusBlobsRoot = resolve(
+    process.env.IVORY_FUNDUS_DIR
+      ? join(process.env.IVORY_FUNDUS_DIR, 'blobs')
+      : join(homedir(), '.ivory-tower', 'fundus', 'blobs'),
+  )
+  const rawInputPath = String(a.path ?? '').trim()
+  let diskBytes: Buffer | null = null
+  if (rawInputPath) {
+    const candidate = resolve(wsRoot, rawInputPath)
+    if (
+      (isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) &&
+      existsSync(candidate)
+    ) {
+      try {
+        const st = statSync(candidate)
+        if (st.isFile() && st.size <= 12 * 1024 * 1024) {
+          diskBytes = readFileSync(candidate)
+        }
+      } catch {
+        diskBytes = null
+      }
+    }
+  }
+
+  if (diskBytes !== null && diskBytes.length > 0) {
+    const normalized = normalizeWebpAsset(diskBytes, a.mimeType)
+    const dims =
+      normalized.widthPx && normalized.heightPx
+        ? { widthPx: normalized.widthPx, heightPx: normalized.heightPx }
+        : probeImageDimensionsOrNull(normalized.bytes)
+    const ext = extFromOpenMime(normalized.mimeType)
+    const storedPath =
+      rawInputPath.startsWith('assets/') && !normalized.converted
+        ? `assets/${basename(rawInputPath)}`
+        : `assets/${a.id}.${ext}`
+    return {
+      bytes: normalized.bytes,
+      meta: {
+        id: a.id,
+        path: storedPath,
+        bytesSha256: createHash('sha256').update(normalized.bytes).digest('hex'),
+        mimeType: normalized.mimeType,
+        ...(dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {}),
+      },
+    }
+  }
+
+  const fallbackBytes = Buffer.alloc(Math.max(0, a.size ?? 0))
+  return {
+    bytes: fallbackBytes,
+    meta: {
+      id: a.id,
+      path: rawInputPath,
+      bytesSha256: createHash('sha256').update(fallbackBytes).digest('hex'),
+      mimeType: a.mimeType,
+    },
+  }
 }
 
 export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise<Ok<{
@@ -842,11 +1094,12 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
 
   try {
     const id = 'p-' + base32(randomBytes(8), 8)
-    const packetTitle =
-      args.title ??
-      (customBlueprint ? customBlueprint.title : 'Document')
     const packetLocale: GalleyLocale | undefined =
       (args as { locale?: GalleyLocale }).locale ?? customBlueprint?.locale
+    const isDeWorksheet = customBlueprint?.id === 'worksheet' && customBlueprint?.source === 'builtin' && packetLocale === 'de'
+    const packetTitle =
+      args.title ??
+      (isDeWorksheet ? 'Arbeitsblatt' : customBlueprint ? customBlueprint.title : 'Document')
     const rawColophon = args.colophon !== undefined ? args.colophon : customBlueprint?.colophon
     const normalizedColophon: boolean | string | undefined =
       rawColophon === true
@@ -874,6 +1127,25 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       assets: {},
     }
 
+    const preparedAssets: Array<{
+      meta: {
+        id: string
+        path: string
+        bytesSha256: string
+        mimeType: string
+        widthPx?: number
+        heightPx?: number
+      }
+      bytes: Buffer
+    }> = []
+    for (const a of args.assets ?? []) {
+      const prepared = resolveOpenAssetPayload(deps, a)
+      preparedAssets.push(prepared)
+      if (Object.keys(packet.assets).length < 20 || a.id in packet.assets) {
+        packet.assets[a.id] = prepared.meta
+      }
+    }
+
     if (customBlueprint) {
       const bpSheets = customBlueprint.sheets.length > 0
         ? customBlueprint.sheets
@@ -881,10 +1153,16 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       for (let idx = 0; idx < bpSheets.length; idx++) {
         const bs = bpSheets[idx]
         const sid: SheetId = bs.id || `s${idx + 1}`
+        const localizedSheetTitle =
+          isDeWorksheet && idx === 0
+            ? 'Arbeitsblatt'
+            : isDeWorksheet && idx === 1
+              ? 'Musterlösung'
+              : bs.title || `Sheet ${idx + 1}`
         packet.sheetOrder.push(sid)
         packet.sheets[sid] = {
           id: sid,
-          title: (idx === 0 && args.title) ? args.title : (bs.title || `Sheet ${idx + 1}`),
+          title: (idx === 0 && args.title) ? args.title : localizedSheetTitle,
           geometry: {
             ...JSON.parse(JSON.stringify(bs.geometry)),
             ...(idx === 0 && args.orientation ? { orientation: args.orientation } : {}),
@@ -894,16 +1172,26 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
         }
         for (const raw of bs.starterBlocks ?? []) {
           const clonedRaw = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
-          if (clonedRaw.type === 'header' && args.title && clonedRaw.fields && typeof clonedRaw.fields === 'object') {
-            ;(clonedRaw.fields as Record<string, unknown>).titel = args.title
+          if (clonedRaw.type === 'header' && clonedRaw.fields && typeof clonedRaw.fields === 'object') {
+            if (args.title) {
+              ;(clonedRaw.fields as Record<string, unknown>).titel = args.title
+            } else if (isDeWorksheet) {
+              ;(clonedRaw.fields as Record<string, unknown>).titel = 'Arbeitsblatt'
+            }
+          } else if (isDeWorksheet && clonedRaw.type === 'task' && clonedRaw.body === 'First task') {
+            clonedRaw.body = 'Erste Aufgabe'
+          } else if (isDeWorksheet && clonedRaw.type === 'heading' && clonedRaw.body === 'Answer Key') {
+            clonedRaw.body = 'Musterlösung'
+          } else if (isDeWorksheet && clonedRaw.type === 'answer' && clonedRaw.body === 'Expected answer') {
+            clonedRaw.body = 'Erwartete Lösung'
           }
           // Starter blocks inside built-in/plugin multi-block templates default to agent-editable scaffold
           const blockOrigin =
             seedOrigin === 'human' && (customBlueprint.source === 'builtin' || customBlueprint.source === 'plugin')
               ? 'agent'
               : seedOrigin
-          const { block, error } = buildBlock(packet, clonedRaw, blockOrigin)
-          if (error) return fail(toStoreCode(error), `template starter block: ${error}`)
+          const { block, error, message } = buildBlock(packet, clonedRaw, blockOrigin)
+          if (error) return fail(toStoreCode(error), message ?? `template starter block: ${error}`)
           packet.sheets[sid].blocks.push(block)
           packet.nextBlockSeq += 1
         }
@@ -927,20 +1215,21 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
 
     const firstSheet = packet.sheets[packet.sheetOrder[0]]
     for (const raw of args.blocks ?? []) {
-      const { block, error } = buildBlock(packet, raw, seedOrigin)
-      if (error) return fail(toStoreCode(error), `block ${raw.id ?? '?'}: ${error}`)
+      const normalizedRaw = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
+      const rawSlot = normalizedRaw.slot as { asset?: { id?: string; path?: string } } | undefined
+      if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
+        rawSlot.asset.path = packet.assets[rawSlot.asset.id].path
+      }
+      const { block, error, message } = buildBlock(packet, normalizedRaw, seedOrigin)
+      if (error) return fail(toStoreCode(error), message ?? `block ${raw.id ?? '?'}: ${error}`)
       firstSheet.blocks.push(block)
       packet.nextBlockSeq += 1
     }
+    // Reset packet.assets before create() so addAsset() enforces MAX_ASSETS_PER_PACKET cleanly.
+    packet.assets = {}
     store.create(packet)
-    for (const a of args.assets ?? []) {
-      const bytes = Buffer.alloc(a.size ?? 0)
-      store.addAsset(
-        id,
-        { id: a.id, path: a.path, bytesSha256: createHash('sha256').update(bytes).digest('hex'), mimeType: a.mimeType },
-        bytes,
-        { bumpRev: false },
-      )
+    for (const item of preparedAssets) {
+      store.addAsset(id, item.meta, item.bytes, { bumpRev: false })
     }
     const loaded = store.load(id)!
     store.setActivePacket(id)
@@ -1024,6 +1313,7 @@ export interface ReadBlockArgs {
 }
 export interface BlockRead {
   block: Block
+  bodyText: string
   context: string
   dependencies: BlockId[]
   dependents: BlockId[]
@@ -1056,7 +1346,9 @@ export async function galleyReadBlock(deps: GalleyToolsDeps, args: ReadBlockArgs
       .slice(Math.max(0, index - 2), index + 3)
       .map((b) => (b.id === block.id ? `[${b.id}] ` : '') + summary(b))
       .join('\n')
-    blocks.push({ block, context, dependencies, dependents, annotations })
+    const rawBody = (block as { body?: Inline[] }).body
+    const bodyText = Array.isArray(rawBody) ? serializeInlines(rawBody) : blockText(block)
+    blocks.push({ block, bodyText, context, dependencies, dependents, annotations })
   }
   return { ok: true, packetId: pid, blocks }
 }
@@ -1145,6 +1437,77 @@ type PlannedBlockStep =
       applyTo: (p: GalleyPacket) => BlockId
     }
 
+function extractAndValidatePatchInput(
+  sub: BatchBlockOp,
+  targetType: Block['type'],
+): { patchInput: Record<string, unknown>; failure: ToolFailure | null } {
+  let rawObj: Record<string, unknown> | null = null
+  if (sub.patch !== undefined) {
+    if (!sub.patch || typeof sub.patch !== 'object' || Array.isArray(sub.patch)) {
+      return {
+        patchInput: {},
+        failure: fail(Err.INVALID_PARAMS, `patch requires a non-empty patch object (allowed keys: ${ALLOWED_PATCH_KEYS_LIST})`),
+      }
+    }
+    rawObj = { ...sub.patch }
+  } else if (sub.block && typeof sub.block === 'object' && !Array.isArray(sub.block)) {
+    const { type: rawType, id: _dropId, caption, ...rest } = sub.block
+    if (rawType !== undefined) {
+      const normType = rawType === 'figure' ? 'prose' : String(rawType)
+      if (normType !== targetType) {
+        return {
+          patchInput: {},
+          failure: fail(
+            Err.BLOCK_TYPE_MISMATCH,
+            `patch cannot change block.type from "${targetType}" to "${String(rawType)}" (remove + insert instead)`,
+          ),
+        }
+      }
+    }
+    if (caption !== undefined && rest.body === undefined) {
+      rest.body = caption
+    }
+    rawObj = rest
+  }
+
+  if (!rawObj) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `patch requires a patch object with at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`,
+      ),
+    }
+  }
+
+  const keys = Object.keys(rawObj)
+  if (keys.length === 0) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `patch object is empty; supply at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`,
+      ),
+    }
+  }
+
+  const isHeader = targetType === 'header'
+  const unknownKeys = keys.filter(
+    (k) => !ALLOWED_BASE_PATCH_KEYS.has(k) && !(isHeader && HEADER_SHORTHAND_PATCH_KEYS.has(k)),
+  )
+  if (unknownKeys.length > 0) {
+    return {
+      patchInput: {},
+      failure: fail(
+        Err.INVALID_PARAMS,
+        `Unknown patch field(s): ${unknownKeys.join(', ')}. Allowed patch fields: ${ALLOWED_PATCH_KEYS_LIST}.`,
+      ),
+    }
+  }
+
+  return { patchInput: rawObj, failure: null }
+}
+
 function planAndSimulateBlockOp(
   working: GalleyPacket,
   sub: BatchBlockOp,
@@ -1223,8 +1586,8 @@ function planAndSimulateBlockOp(
   if (shouldPropose) {
     if (sub.op === 'insert') {
       if (!sub.block) return { kind: 'fail', failure: fail(Err.INVALID_PARAMS, 'insert requires a block') }
-      const { block: built, error } = buildBlock(working, sub.block, 'human')
-      if (error) return { kind: 'fail', failure: fail(toStoreCode(error), `invalid block: ${error}`) }
+      const { block: built, error, message } = buildBlock(working, sub.block, 'human')
+      if (error) return { kind: 'fail', failure: fail(toStoreCode(error), message ?? `invalid block: ${error}`) }
       if (built.type === 'header' && !(built.fields?.titel ?? '').trim()) {
         return {
           kind: 'fail',
@@ -1263,7 +1626,9 @@ function planAndSimulateBlockOp(
     }
 
     if (sub.op === 'patch') {
-      const rawPatch = { ...(sub.patch ?? {}) }
+      const validated = extractAndValidatePatchInput(sub, target.block.type)
+      if (validated.failure) return { kind: 'fail', failure: validated.failure }
+      const rawPatch = validated.patchInput
       const proposedPatch: Record<string, unknown> = {}
       if (target.block.type === 'header') {
         const hdrFields = resolveHeaderPatchFields(
@@ -1278,6 +1643,20 @@ function planAndSimulateBlockOp(
         }
       } else {
         Object.assign(proposedPatch, rawPatch)
+      }
+      if ('tone' in proposedPatch) {
+        const toneRes = normalizeCalloutTone(proposedPatch.tone)
+        if (toneRes.error) {
+          return { kind: 'fail', failure: fail(toStoreCode(toneRes.error), toneRes.message ?? 'invalid tone') }
+        }
+        proposedPatch.tone = toneRes.tone
+      }
+      if ('lineNumbers' in proposedPatch) {
+        const lnRes = normalizeSourceLineNumbers(proposedPatch.lineNumbers)
+        if (lnRes.error) {
+          return { kind: 'fail', failure: fail(toStoreCode(lnRes.error), 'invalid lineNumbers') }
+        }
+        proposedPatch.lineNumbers = lnRes.lineNumbers
       }
       if ('provenance' in proposedPatch) {
         const pRes = validateProvenance(proposedPatch.provenance)
@@ -1353,8 +1732,8 @@ function planAndSimulateBlockOp(
   // Direct mutation path: validate, simulate on `working`, and emit deterministic replay closure for `store.commit`.
   if (sub.op === 'insert') {
     if (!sub.block) return { kind: 'fail', failure: fail(Err.INVALID_PARAMS, 'insert requires a block') }
-    const { block, error } = buildBlock(working, sub.block, ctx.origin)
-    if (error) return { kind: 'fail', failure: fail(toStoreCode(error), `invalid block: ${error}`) }
+    const { block, error, message } = buildBlock(working, sub.block, ctx.origin)
+    if (error) return { kind: 'fail', failure: fail(toStoreCode(error), message ?? `invalid block: ${error}`) }
     if (block.type === 'header' && !(block.fields?.titel ?? '').trim()) {
       return {
         kind: 'fail',
@@ -1406,7 +1785,9 @@ function planAndSimulateBlockOp(
   }
 
   if (sub.op === 'patch') {
-    const patchInput = sub.patch ?? {}
+    const validated = extractAndValidatePatchInput(sub, target.block.type)
+    if (validated.failure) return { kind: 'fail', failure: validated.failure }
+    const patchInput = validated.patchInput
     const applyPatchOnPacket = (p: GalleyPacket): BlockId => {
       const found = findBlock(p, sub.blockId!)
       if (!found) throw new StoreError('not_found', `block ${sub.blockId} not found`)
@@ -1442,7 +1823,10 @@ function planAndSimulateBlockOp(
           const e = validateSlot(slotVal)
           if (e) throw new StoreError(e, 'slot')
           if ((found.block.type === 'header' || found.block.type === 'heading') && slotVal.mode !== 'full') {
-            throw new StoreError('invalid_block', 'header/heading must use full slot')
+            throw new StoreError(
+              'invalid_block',
+              'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
+            )
           }
           if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
             throw new StoreError('asset_not_found', `asset ${slotVal.asset.id} not found`)
@@ -1477,7 +1861,25 @@ function planAndSimulateBlockOp(
           if (provRes.provenance === null) delete b.provenance
           else if (provRes.provenance !== undefined) b.provenance = provRes.provenance
           contentTouched = true
-        } else if (['level', 'tone', 'numbered', 'title', 'lineNumbers'].includes(k)) {
+        } else if (k === 'tone') {
+          const toneRes = normalizeCalloutTone(v)
+          if (toneRes.error) throw new StoreError(toneRes.error, toneRes.message ?? 'invalid tone')
+          b.tone = toneRes.tone
+          contentTouched = true
+        } else if (k === 'lineNumbers') {
+          const lnRes = normalizeSourceLineNumbers(v)
+          if (lnRes.error) throw new StoreError(lnRes.error, 'invalid lineNumbers')
+          if (lnRes.lineNumbers) b.lineNumbers = lnRes.lineNumbers
+          else delete b.lineNumbers
+          contentTouched = true
+        } else if (k === 'title') {
+          if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) {
+            delete b.title
+          } else {
+            b.title = typeof v === 'string' ? v.trim() : String(v)
+          }
+          contentTouched = true
+        } else if (['level', 'numbered'].includes(k)) {
           b[k] = v
           contentTouched = true
         }
@@ -1591,6 +1993,8 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
   proposals?: ProposalSummary[]
   proof: SheetProofReceipt | null
   proofs?: Record<SheetId, SheetProofReceipt | null>
+  /** Concise Typst compiler error summary when sheet compilation threw after commit. */
+  compileError?: string
   /** Block ids now stale (StaleInfo != null) after this change. */
   staleDependents: BlockId[]
 }> | ToolFailure> {
@@ -1661,6 +2065,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
 
       const loaded = store.load(pid)!
       const sh = loaded.sheets[targetSid]
+      let sheetCompileError: string | undefined
       const proof =
         deps.render && sh
           ? await (async () => {
@@ -1670,7 +2075,8 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
                   loaded,
                   sh,
                 )
-              } catch {
+              } catch (err) {
+                sheetCompileError = summarizeCompileError(err)
                 return null
               }
             })()
@@ -1685,6 +2091,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
         block: null,
         proposal: null,
         proof,
+        ...(sheetCompileError ? { compileError: sheetCompileError } : {}),
         staleDependents: staleBlockIds(loaded),
       }
     } catch (e) {
@@ -1714,6 +2121,13 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
         if (!rawSub || typeof rawSub !== 'object' || Array.isArray(rawSub)) {
           return fail(Err.INVALID_PARAMS, `batch ops[${i}] must be an object`)
         }
+        const rawSubRec = rawSub as unknown as Record<string, unknown>
+        if (!rawSubRec.op && typeof rawSubRec.type === 'string') {
+          return fail(
+            Err.INVALID_PARAMS,
+            `batch ops[${i}] missing "op": wrap as { op: "insert", sheetId, block: { ... } }`,
+          )
+        }
         const sub: BatchBlockOp = {
           ...rawSub,
           ...(rawSub.sheetId === undefined && args.sheetId !== undefined ? { sheetId: args.sheetId } : {}),
@@ -1726,7 +2140,10 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
           now,
         })
         if (planned.kind === 'fail') {
-          return planned.failure
+          return {
+            ...planned.failure,
+            message: `batch ops[${i}] (${String(sub?.op ?? '?')}): ${planned.failure.message}`,
+          }
         }
         touchedSheetSet.add(planned.sheetId)
         lastSheetId = planned.sheetId
@@ -1766,6 +2183,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
 
       const loaded = store.load(pid)!
       const proofsBySheet: Record<SheetId, SheetProofReceipt | null> = {}
+      const batchCompileErrors: string[] = []
       if (deps.render) {
         const assetBytes = assetBytesForPacket(deps, loaded)
         for (const sid of loaded.sheetOrder) {
@@ -1774,8 +2192,10 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
           if (!sh) continue
           try {
             proofsBySheet[sid] = toReceipt(await deps.render(sh, loaded, assetBytes), loaded, sh)
-          } catch {
+          } catch (err) {
             proofsBySheet[sid] = null
+            const summaryErr = summarizeCompileError(err)
+            batchCompileErrors.push(touchedSheetSet.size > 1 ? `${sid}: ${summaryErr}` : summaryErr)
           }
         }
       } else {
@@ -1813,6 +2233,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
         proposals: proposalSummaries,
         proof: proofsBySheet[lastSheetId] ?? null,
         proofs: proofsBySheet,
+        ...(batchCompileErrors.length > 0 ? { compileError: batchCompileErrors.join(' | ') } : {}),
         staleDependents: staleBlockIds(loaded),
       }
     } catch (e) {
@@ -1857,6 +2278,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
       store.addProposal(pid, prop)
       const loadedProp = store.load(pid)!
       const propSheetId = prop.sheetId ?? planned.sheetId
+      let propCompileError: string | undefined
       const proofProp = deps.render
         ? await (async () => {
             try {
@@ -1866,7 +2288,8 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
                 loadedProp,
                 propSheet,
               )
-            } catch {
+            } catch (err) {
+              propCompileError = summarizeCompileError(err)
               return null
             }
           })()
@@ -1881,6 +2304,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
         proposal: { id: prop.id, op: prop.op ?? 'patch', targetBlockId: prop.targetBlockId, status: 'pending' },
         proof: proofProp,
         proofs: { [propSheetId]: proofProp },
+        ...(propCompileError ? { compileError: propCompileError } : {}),
         staleDependents: staleBlockIds(loadedProp),
       }
     }
@@ -1895,6 +2319,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
 
     const loaded = store.load(pid)!
     const touchedSheetId = planned.sheetId
+    let singleCompileError: string | undefined
     const proof = deps.render
       ? await (async () => {
           try {
@@ -1904,7 +2329,8 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
               loaded,
               touchedSheet,
             )
-          } catch {
+          } catch (err) {
+            singleCompileError = summarizeCompileError(err)
             return null
           }
         })()
@@ -1924,6 +2350,7 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
       proposal: null,
       proof,
       proofs: { [touchedSheetId]: proof },
+      ...(singleCompileError ? { compileError: singleCompileError } : {}),
       staleDependents: staleBlockIds(loaded),
     }
   } catch (e) {
@@ -2075,8 +2502,18 @@ export async function galleyExport(
             const sr = await deps.render(sh, packet, packetAssetBytes)
             renderedBySheet.set(sid, sr)
             proofMap[sid] = toReceipt(sr, packet, sh)
-          } catch {
-            proofMap[sid] = null
+          } catch (err) {
+            proofMap[sid] = {
+              sheetId: sid,
+              pages: 0,
+              perPage: [],
+              lastPageLineCount: 0,
+              overflowLinesOnLastPage: 0,
+              targetPages: sh.geometry.targetPages ?? null,
+              targetPagesMet: sh.geometry.targetPages !== undefined ? false : null,
+              compiledAtRev: packet.rev,
+              compileError: summarizeCompileError(err),
+            }
           }
         }
       }
@@ -2253,7 +2690,8 @@ function toMarkdown(sheet: GalleySheet, locale?: GalleyLocale): string {
         L.push(`| ${rowCells.join(' | ')} |`)
       }
     } else if (b.type === 'callout') {
-      L.push(`> [${b.tone}] ${inlineToMarkdown(b.body).replace(/\n/g, '\n> ')}`)
+      const titlePrefix = b.title ? `**${b.title}** — ` : ''
+      L.push(`> [${b.tone}] ${titlePrefix}${inlineToMarkdown(b.body).replace(/\n/g, '\n> ')}`)
     } else {
       const body = (b as { body?: Inline[] }).body
       L.push(body ? inlineToMarkdown(body) : '')

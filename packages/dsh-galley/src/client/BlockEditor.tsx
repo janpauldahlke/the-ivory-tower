@@ -450,9 +450,9 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
         </div>
       )}
 
-      {/* 4. CALLOUT tone selector */}
+      {/* 4. CALLOUT tone selector + optional title */}
       {block.type === 'callout' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 11 }}>
           <span>Tone:</span>
           {(['info', 'hint', 'warning'] as const).map((tone) => (
             <button
@@ -468,6 +468,13 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
               {tone}
             </button>
           ))}
+          <input
+            aria-label="Callout title"
+            placeholder="Title (optional)"
+            style={{ ...inputStyle, flex: '1 1 130px' }}
+            value={draft.calloutTitle}
+            onChange={(e) => updateDraft((p) => ({ ...p, calloutTitle: e.target.value }))}
+          />
         </div>
       )}
 

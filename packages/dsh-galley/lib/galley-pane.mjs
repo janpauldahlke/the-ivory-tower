@@ -389,6 +389,7 @@ function blockToDraftBuffer(block) {
     lineEvery: 0,
     lineStart: 1,
     calloutTone: "info",
+    calloutTitle: "",
     tableHeaders: ["Column 1", "Column 2"],
     tableRows: [["", ""]],
     slot: block.slot ? JSON.parse(JSON.stringify(block.slot)) : { mode: "full" },
@@ -419,6 +420,7 @@ function blockToDraftBuffer(block) {
       break;
     case "callout":
       base.calloutTone = block.tone ?? "info";
+      base.calloutTitle = block.title ?? "";
       base.markup = serializeInlines(block.body);
       break;
     case "table":
@@ -494,6 +496,7 @@ function draftBufferToPatch(draft) {
       break;
     case "callout":
       patch.tone = draft.calloutTone;
+      patch.title = draft.calloutTitle.trim() || null;
       patch.body = parseInlines(draft.markup);
       break;
     case "table":

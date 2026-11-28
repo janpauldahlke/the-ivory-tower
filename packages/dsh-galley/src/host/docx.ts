@@ -102,10 +102,111 @@ export function probeSvgDimensions(bytes: Buffer): { widthPx: number; heightPx: 
   return null
 }
 
+/** Check RIFF....WEBP magic header on a Buffer. */
+export function isWebpBuffer(bytes: Buffer): boolean {
+  return (
+    bytes.length >= 16 &&
+    bytes[0] === 0x52 && // R
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x46 && // F
+    bytes[8] === 0x57 && // W
+    bytes[9] === 0x45 && // E
+    bytes[10] === 0x42 && // B
+    bytes[11] === 0x50 // P
+  )
+}
+
+/** Parse intrinsic dimensions from a RIFF WEBP buffer (`VP8X`, `VP8L`, or `VP8 `). */
+export function probeWebpDimensions(bytes: Buffer): { widthPx: number; heightPx: number } | null {
+  if (!isWebpBuffer(bytes)) return null
+  let pos = 12
+  while (pos + 8 <= bytes.length) {
+    const fourCC = bytes.toString('ascii', pos, pos + 4)
+    const chunkSize = bytes.readUInt32LE(pos + 4)
+    const dataStart = pos + 8
+    if (fourCC === 'VP8X' && dataStart + 10 <= bytes.length) {
+      const wMinus1 = bytes[dataStart + 4] | (bytes[dataStart + 5] << 8) | (bytes[dataStart + 6] << 16)
+      const hMinus1 = bytes[dataStart + 7] | (bytes[dataStart + 8] << 8) | (bytes[dataStart + 9] << 16)
+      const widthPx = wMinus1 + 1
+      const heightPx = hMinus1 + 1
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx }
+    } else if (fourCC === 'VP8L' && dataStart + 5 <= bytes.length && bytes[dataStart] === 0x2f) {
+      const bits = bytes.readUInt32LE(dataStart + 1)
+      const widthPx = (bits & 0x3fff) + 1
+      const heightPx = ((bits >>> 14) & 0x3fff) + 1
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx }
+    } else if (
+      fourCC === 'VP8 ' &&
+      dataStart + 10 <= bytes.length &&
+      bytes[dataStart + 3] === 0x9d &&
+      bytes[dataStart + 4] === 0x01 &&
+      bytes[dataStart + 5] === 0x2a
+    ) {
+      const widthPx = bytes.readUInt16LE(dataStart + 6) & 0x3fff
+      const heightPx = bytes.readUInt16LE(dataStart + 8) & 0x3fff
+      if (widthPx > 0 && heightPx > 0) return { widthPx, heightPx }
+    }
+    pos = dataStart + chunkSize + (chunkSize & 1)
+  }
+  return null
+}
+
+/**
+ * Zero-new-dep WebP -> PNG normalizer via bundled `@resvg/resvg-js` (`<svg><image href="data:image/webp;base64,..."/></svg>`)
+ * so both Typst PDF and OOXML `.docx` render WebP archive images natively (CR-003 §2.4).
+ */
+export function normalizeWebpAsset(
+  bytes: Buffer,
+  mimeType: string,
+): { bytes: Buffer; mimeType: string; widthPx?: number; heightPx?: number; converted: boolean } {
+  const cleanMime = (mimeType || 'image/png').trim().toLowerCase()
+  if (cleanMime !== 'image/webp' && !isWebpBuffer(bytes)) {
+    const dims = probeImageDimensionsOrNull(bytes)
+    return {
+      bytes,
+      mimeType: mimeType || 'image/png',
+      ...(dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {}),
+      converted: false,
+    }
+  }
+  const webpDims = probeWebpDimensions(bytes) ?? { widthPx: 800, heightPx: 600 }
+  const w = Math.max(1, webpDims.widthPx)
+  const h = Math.max(1, webpDims.heightPx)
+  try {
+    const svgWrapper =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+      `<image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString('base64')}"/>` +
+      `</svg>`
+    const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng())
+    if (pngBytes.length > 0) {
+      const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h }
+      return {
+        bytes: pngBytes,
+        mimeType: 'image/png',
+        widthPx: pngDims.widthPx,
+        heightPx: pngDims.heightPx,
+        converted: true,
+      }
+    }
+  } catch {
+    /* fall back to raw WebP bytes if Resvg rejects malformed input */
+  }
+  return {
+    bytes,
+    mimeType: 'image/webp',
+    widthPx: w,
+    heightPx: h,
+    converted: false,
+  }
+}
+
 /** Intrinsic pixel dimensions, or null when the format/bytes yield none. */
 export function probeImageDimensionsOrNull(bytes: Buffer): { widthPx: number; heightPx: number } | null {
   const svg = probeSvgDimensions(bytes)
   if (svg) return svg
+  const webp = probeWebpDimensions(bytes)
+  if (webp) return webp
   // PNG: 8-byte signature + IHDR chunk (width @ 16, height @ 20, big-endian uint32)
   if (
     bytes.length >= 24 &&
@@ -668,6 +769,13 @@ function registerOrGetMedia(ctx: SheetBuildContext, assetId: string): MediaEmbed
       ext = 'png'
       mime = 'image/png'
     }
+  } else if (mime === 'image/webp' || isWebpBuffer(bytes)) {
+    const norm = normalizeWebpAsset(bytes, mime)
+    if (norm.converted) {
+      embedBytes = norm.bytes
+      ext = 'png'
+      mime = 'image/png'
+    }
   }
   const idx = ctx.mediaList.length + 1
   const embed: MediaEmbed = {
@@ -910,6 +1018,10 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
       const tone = block.tone ?? 'info'
       const colors = CALLOUT_HEX[tone]
       const label = pStr.calloutLabels[tone] ?? tone
+      const calloutTitle = typeof block.title === 'string' && block.title.trim() ? block.title.trim() : null
+      const titleRunXml = calloutTitle
+        ? `${renderTextRun(calloutTitle, { bold: true })}<w:r><w:br/></w:r>`
+        : ''
       return (
         '<w:p>' +
         '<w:pPr>' +
@@ -920,6 +1032,7 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
         '</w:pPr>' +
         renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 }) +
         '<w:r><w:br/></w:r>' +
+        titleRunXml +
         inlineToOoxml(block.body) +
         '</w:p>'
       )

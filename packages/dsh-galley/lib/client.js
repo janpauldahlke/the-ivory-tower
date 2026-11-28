@@ -440,6 +440,7 @@ function blockToDraftBuffer(block) {
     lineEvery: 0,
     lineStart: 1,
     calloutTone: "info",
+    calloutTitle: "",
     tableHeaders: ["Column 1", "Column 2"],
     tableRows: [["", ""]],
     slot: block.slot ? JSON.parse(JSON.stringify(block.slot)) : { mode: "full" },
@@ -470,6 +471,7 @@ function blockToDraftBuffer(block) {
       break;
     case "callout":
       base.calloutTone = block.tone ?? "info";
+      base.calloutTitle = block.title ?? "";
       base.markup = serializeInlines(block.body);
       break;
     case "table":
@@ -545,6 +547,7 @@ function draftBufferToPatch(draft) {
       break;
     case "callout":
       patch.tone = draft.calloutTone;
+      patch.title = draft.calloutTitle.trim() || null;
       patch.body = parseInlines(draft.markup);
       break;
     case "table":
@@ -938,7 +941,7 @@ function BlockEditor(props) {
             )
           ] })
         ] }),
-        block.type === "callout" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 5, fontSize: 11 }, children: [
+        block.type === "callout" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", fontSize: 11 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Tone:" }),
           ["info", "hint", "warning"].map((tone) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
             "button",
@@ -953,7 +956,17 @@ function BlockEditor(props) {
               children: tone
             },
             tone
-          ))
+          )),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+            "input",
+            {
+              "aria-label": "Callout title",
+              placeholder: "Title (optional)",
+              style: { ...inputStyle, flex: "1 1 130px" },
+              value: draft.calloutTitle,
+              onChange: (e) => updateDraft((p) => ({ ...p, calloutTitle: e.target.value }))
+            }
+          )
         ] }),
         supportsRichText && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }, children: [
@@ -1342,6 +1355,34 @@ var iconBtn = {
   cursor: "pointer",
   lineHeight: 1.35
 };
+function insertBlockRefInComposer(blockId) {
+  const text = `[Block ${blockId}] `;
+  if (typeof document !== "undefined") {
+    const el = document.querySelector("[data-composer-input]");
+    if (el) {
+      el.focus();
+      try {
+        if (typeof document.execCommand === "function" && document.execCommand("insertText", false, text)) {
+          return;
+        }
+      } catch {
+      }
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? el.value.length;
+        const nextVal = el.value.slice(0, start) + text + el.value.slice(end);
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, nextVal);
+        else el.value = nextVal;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.setSelectionRange(start + text.length, start + text.length);
+        return;
+      }
+    }
+  }
+  void globalThis.navigator?.clipboard?.writeText?.(text);
+}
 function BlockTray(props) {
   const {
     sheet,
@@ -1531,6 +1572,32 @@ function BlockTray(props) {
         ),
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", padding: "8px 10px" }, children: [
           insertAfterTarget === "__end__" && sheet.blocks.length === 0 && renderInsertPicker(void 0),
+          sheet.blocks.length === 0 && Object.keys(assets).length > 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+            "div",
+            {
+              "data-testid": "galley-staged-assets-hint",
+              style: {
+                marginBottom: 8,
+                padding: "6px 9px",
+                borderRadius: 5,
+                border: "1px solid rgba(59,130,246,0.35)",
+                background: "rgba(59,130,246,0.08)",
+                fontSize: 11,
+                textAlign: "center"
+              },
+              children: [
+                "0 blocks on sheet \xB7 ",
+                Object.keys(assets).length,
+                " staged",
+                " ",
+                Object.keys(assets).length === 1 ? "asset" : "assets",
+                " (",
+                Object.keys(assets).slice(0, 3).join(", "),
+                Object.keys(assets).length > 3 ? "\u2026" : "",
+                ") ready to insert"
+              ]
+            }
+          ),
           sheet.blocks.length === 0 && pendingInsertProposals.length === 0 && insertAfterTarget !== "__end__" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { opacity: 0.7, fontSize: 12, padding: "16px 4px", textAlign: "center" }, children: 'No blocks on this sheet yet \u2014 click "+ Add Block" to start.' }),
           sheet.blocks.map((block, index) => {
             const expanded = selectedBlockId === block.id;
@@ -1679,10 +1746,21 @@ function BlockTray(props) {
                         "button",
                         {
                           type: "button",
+                          "data-testid": `galley-ref-chat-${block.id}`,
+                          title: "Reference block in chat",
+                          onClick: () => insertBlockRefInComposer(block.id),
+                          style: iconBtn,
+                          children: "\u{1F4AC}"
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "button",
+                        {
+                          type: "button",
                           title: "Margin note",
                           onClick: () => setNoteOpenBlockId((cur) => cur === block.id ? null : block.id),
                           style: iconBtn,
-                          children: "\u{1F4AC}"
+                          children: "\u270E"
                         }
                       ),
                       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(

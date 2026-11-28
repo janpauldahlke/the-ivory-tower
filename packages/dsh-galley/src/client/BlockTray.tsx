@@ -89,6 +89,37 @@ const iconBtn: CSSProperties = {
   lineHeight: 1.35,
 }
 
+function insertBlockRefInComposer(blockId: BlockId): void {
+  const text = `[Block ${blockId}] `
+  if (typeof document !== 'undefined') {
+    const el = document.querySelector<HTMLElement>('[data-composer-input]')
+    if (el) {
+      el.focus()
+      try {
+        if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
+          return
+        }
+      } catch {
+        /* fall through to value/clipboard fallback */
+      }
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const start = el.selectionStart ?? el.value.length
+        const end = el.selectionEnd ?? el.value.length
+        const nextVal = el.value.slice(0, start) + text + el.value.slice(end)
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+        if (setter) setter.call(el, nextVal)
+        else el.value = nextVal
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+        el.setSelectionRange(start + text.length, start + text.length)
+        return
+      }
+    }
+  }
+  void globalThis.navigator?.clipboard?.writeText?.(text)
+}
+
 export function BlockTray(props: BlockTrayProps): ReactNode {
   const {
     sheet,
@@ -270,6 +301,26 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 10px' }}>
         {insertAfterTarget === '__end__' && sheet.blocks.length === 0 && renderInsertPicker(undefined)}
 
+        {sheet.blocks.length === 0 && Object.keys(assets).length > 0 && (
+          <div
+            data-testid="galley-staged-assets-hint"
+            style={{
+              marginBottom: 8,
+              padding: '6px 9px',
+              borderRadius: 5,
+              border: '1px solid rgba(59,130,246,0.35)',
+              background: 'rgba(59,130,246,0.08)',
+              fontSize: 11,
+              textAlign: 'center',
+            }}
+          >
+            0 blocks on sheet · {Object.keys(assets).length} staged{' '}
+            {Object.keys(assets).length === 1 ? 'asset' : 'assets'} (
+            {Object.keys(assets).slice(0, 3).join(', ')}
+            {Object.keys(assets).length > 3 ? '…' : ''}) ready to insert
+          </div>
+        )}
+
         {sheet.blocks.length === 0 && pendingInsertProposals.length === 0 && insertAfterTarget !== '__end__' && (
           <div style={{ opacity: 0.7, fontSize: 12, padding: '16px 4px', textAlign: 'center' }}>
             No blocks on this sheet yet — click "+ Add Block" to start.
@@ -414,15 +465,24 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                   )}
                 </div>
 
-                {/* Structural actions: note, +, up, down, remove */}
+                {/* Structural actions: chat-ref, note, +, up, down, remove */}
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    data-testid={`galley-ref-chat-${block.id}`}
+                    title="Reference block in chat"
+                    onClick={() => insertBlockRefInComposer(block.id)}
+                    style={iconBtn}
+                  >
+                    💬
+                  </button>
                   <button
                     type="button"
                     title="Margin note"
                     onClick={() => setNoteOpenBlockId((cur) => (cur === block.id ? null : block.id))}
                     style={iconBtn}
                   >
-                    💬
+                    ✎
                   </button>
                   <button
                     type="button"

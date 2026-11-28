@@ -712,6 +712,10 @@ export class GalleyStore {
     return pid
   }
 
+  getPinnedPacketIds(): Set<PacketId> {
+    return new Set(Object.values(this.readSessionMap()))
+  }
+
   pruneSessionPackets(deletedPacketId: PacketId): void {
     if (!existsSync(this.sessionsPath())) return
     const map = this.readSessionMap()

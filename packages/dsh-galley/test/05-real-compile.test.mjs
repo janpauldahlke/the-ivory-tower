@@ -232,7 +232,8 @@ test('§4 gate: host registerGalleyTools wires assetBytes + locks LLM origin/aut
     for (const [toolName, def] of registered.entries()) {
       const rendered = def.output.render({ ignoredArg: true }, { ok: true, marker: toolName })
       assert.match(rendered[0].text, new RegExp(`"marker":\\s*"${toolName}"`))
-      for (const prop of Object.values(def.output.schema.properties)) {
+      assert.equal(def.output.schema.type, 'object')
+      for (const prop of Object.values(def.output.schema.properties ?? {})) {
         assert.equal(Array.isArray(prop.type), false, `${toolName} output schema must not use array type unions`)
       }
     }

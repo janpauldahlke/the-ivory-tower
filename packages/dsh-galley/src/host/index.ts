@@ -40,7 +40,14 @@ import {
   type GalleyInjectDeps,
 } from './inject.ts'
 import { registerGalleyRoutes } from './routes.ts'
-import { defaultGalleyRegistry, GalleyServiceRegistry, type GalleyService } from './service.ts'
+import {
+  defaultGalleyRegistry,
+  GalleyServiceRegistry,
+  type GalleyHousekeepingReceipt,
+  type GalleyService,
+  type GalleyStageMediaInput,
+  type GalleyStagedMediaReceipt,
+} from './service.ts'
 import {
   getStoreForCwd,
   resolveGalleyCwd,
@@ -84,6 +91,9 @@ export {
 }
 export type {
   GalleyService,
+  GalleyStageMediaInput,
+  GalleyStagedMediaReceipt,
+  GalleyHousekeepingReceipt,
   GalleyDeltaSource,
   GalleyInjectDeps,
   FormatGalleyDeltaInput,
@@ -273,6 +283,204 @@ function unpinnedSessionFailure() {
   }
 }
 
+const PROVENANCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  description: 'Optional source-grounding metadata (`{ sourceId, quoteSha256?, citation?, locator? }`).',
+  properties: {
+    sourceId: { type: 'string' },
+    quoteSha256: { type: 'string' },
+    citation: { type: 'string' },
+    locator: { type: 'string' },
+  },
+  required: ['sourceId'],
+}
+
+const SLOT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    mode: {
+      type: 'string',
+      enum: ['full', 'media-right', 'media-left', 'media-below', 'two-column', 'card-grid'],
+    },
+    asset: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string' },
+        path: { type: 'string' },
+        alt: { type: 'string' },
+        widthCm: { type: 'number' },
+      },
+      required: ['id', 'path', 'alt'],
+    },
+    columns: { type: 'integer', enum: [2, 3, 4] },
+    cardHeightCm: { type: 'number' },
+  },
+  required: ['mode'],
+}
+
+const HEADER_FIELDS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    title: { type: 'string' },
+    titel: { type: 'string' },
+    subtitle: { type: 'string' },
+    untertitel: { type: 'string' },
+    subject: { type: 'string' },
+    fach: { type: 'string' },
+    meta: { type: 'string' },
+    group: { type: 'string' },
+    klasse: { type: 'string' },
+    date: { type: 'string' },
+    datum: { type: 'string' },
+    name: { type: 'string' },
+  },
+}
+
+const INLINE_BODY_SCHEMA = {
+  oneOf: [
+    { type: 'string' },
+    { type: 'array', items: { type: 'object', additionalProperties: true } },
+  ],
+}
+
+const TABLE_CELL_SCHEMA = {
+  oneOf: [
+    { type: 'string' },
+    { type: 'object', additionalProperties: true },
+    { type: 'array', items: { type: 'object', additionalProperties: true } },
+  ],
+}
+
+const DEPENDS_ON_SCHEMA = {
+  type: 'array',
+  items: {
+    oneOf: [
+      { type: 'string' },
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          sinceHash: { type: 'string' },
+          at: { type: 'string' },
+        },
+        required: ['id'],
+      },
+    ],
+  },
+}
+
+const LINE_NUMBERS_OBJ_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    every: { type: 'integer', minimum: 1 },
+    start: { type: 'integer', minimum: 1 },
+  },
+  required: ['every'],
+}
+
+const BLOCK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  description:
+    'Block object (`{ type, body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }`).',
+  properties: {
+    id: { type: 'string' },
+    type: {
+      type: 'string',
+      enum: ['header', 'heading', 'prose', 'source_text', 'task', 'table', 'callout', 'answer', 'figure'],
+    },
+    body: INLINE_BODY_SCHEMA,
+    caption: { type: 'string' },
+    title: { type: 'string' },
+    titel: { type: 'string' },
+    fields: HEADER_FIELDS_SCHEMA,
+    level: { type: 'integer', enum: [1, 2, 3] },
+    numbered: { type: 'boolean' },
+    tone: { type: 'string', enum: ['info', 'hint', 'warning', 'tip', 'merksatz', 'danger'] },
+    lineNumbers: {
+      oneOf: [{ type: 'boolean' }, LINE_NUMBERS_OBJ_SCHEMA],
+    },
+    headers: { type: 'array', items: TABLE_CELL_SCHEMA },
+    rows: { type: 'array', items: { type: 'array', items: TABLE_CELL_SCHEMA } },
+    colWidths: {
+      type: 'array',
+      items: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+    },
+    dependsOn: DEPENDS_ON_SCHEMA,
+    provenance: PROVENANCE_SCHEMA,
+    slot: SLOT_SCHEMA,
+  },
+  required: ['type'],
+}
+
+const PATCH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  description:
+    'patch: fields to update (`{ body?, title?, fields?, level?, numbered?, tone?, lineNumbers?, headers?, rows?, colWidths?, dependsOn?, provenance?, slot? }` — pass `provenance: null` to clear).',
+  properties: {
+    body: INLINE_BODY_SCHEMA,
+    title: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+    titel: { type: 'string' },
+    subtitle: { type: 'string' },
+    untertitel: { type: 'string' },
+    subject: { type: 'string' },
+    fach: { type: 'string' },
+    meta: { type: 'string' },
+    group: { type: 'string' },
+    klasse: { type: 'string' },
+    date: { type: 'string' },
+    datum: { type: 'string' },
+    name: { type: 'string' },
+    fields: HEADER_FIELDS_SCHEMA,
+    level: { type: 'integer', enum: [1, 2, 3] },
+    numbered: { type: 'boolean' },
+    tone: { type: 'string', enum: ['info', 'hint', 'warning', 'tip', 'merksatz', 'danger'] },
+    lineNumbers: {
+      oneOf: [{ type: 'boolean' }, LINE_NUMBERS_OBJ_SCHEMA, { type: 'null' }],
+    },
+    headers: { type: 'array', items: TABLE_CELL_SCHEMA },
+    rows: { type: 'array', items: { type: 'array', items: TABLE_CELL_SCHEMA } },
+    colWidths: {
+      oneOf: [
+        { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'number' }] } },
+        { type: 'null' },
+      ],
+    },
+    dependsOn: DEPENDS_ON_SCHEMA,
+    provenance: {
+      oneOf: [PROVENANCE_SCHEMA, { type: 'null' }],
+    },
+    slot: SLOT_SCHEMA,
+  },
+}
+
+const BATCH_OP_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    op: { type: 'string', enum: ['insert', 'patch', 'move', 'remove'] },
+    sheetId: { type: 'string' },
+    beforeId: { type: 'string' },
+    afterId: { type: 'string' },
+    afterBlockId: { type: 'string' },
+    block: BLOCK_SCHEMA,
+    blockId: { type: 'string' },
+    baseHash: { type: 'string' },
+    patch: PATCH_SCHEMA,
+    toSheetId: { type: 'string' },
+    toBeforeId: { type: 'string' },
+    toAfterId: { type: 'string' },
+  },
+  required: ['op'],
+}
+
 /** Register the six M1 tools (tools face). */
 export function registerGalleyTools(ctx: Context): () => void {
   const tools = (ctx as unknown as { tools: { register(def: Record<string, unknown>): () => void } }).tools
@@ -284,10 +492,10 @@ export function registerGalleyTools(ctx: Context): () => void {
       ctx.logger?.(PLUGIN)?.warn?.('tool registration failed: %s', errorMessage(error))
     }
   }
-  const out = (props: Record<string, unknown>) => ({
-    schema: { type: 'object', additionalProperties: true, properties: props },
+  const toolOutput = {
+    schema: { type: 'object' },
     render: renderJson,
-  })
+  }
 
   register({
     name: 'galley_open',
@@ -319,12 +527,12 @@ export function registerGalleyTools(ctx: Context): () => void {
         targetPages: { type: 'integer' },
         blocks: {
           type: 'array',
-          description: 'Initial blocks (type + body + optional slot/level/… per spec 01).',
-          items: { type: 'object', additionalProperties: true },
+          description: 'Initial blocks on sheet s1 (type + body + optional fields/slot/level/provenance).',
+          items: BLOCK_SCHEMA,
         },
         assets: {
           type: 'array',
-          description: 'Assets to stage for this packet (metadata; the pane uploads the bytes). Max 20.',
+          description: 'Assets to stage for this packet (workspace or Fundus blob path, or metadata placeholder). Max 20.',
           items: {
             type: 'object',
             additionalProperties: false,
@@ -339,10 +547,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         },
       },
     },
-    output: out({
-      ok: { type: 'boolean' }, packetId: { type: 'string' }, rev: { type: 'integer' },
-      blocks: { type: 'object' }, proofs: { type: 'object' },
-    }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, root, sessionId } = await getToolContext(args, exec)
@@ -373,10 +578,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         sheetId: { type: 'string' },
       },
     },
-    output: out({
-      ok: { type: 'boolean' }, packetId: { type: 'string' }, rev: { type: 'integer' },
-      blocks: { type: 'object' }, proofs: { type: 'object' }, recentChanges: { type: 'array', items: { type: 'object', additionalProperties: true } },
-    }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
@@ -392,7 +594,7 @@ export function registerGalleyTools(ctx: Context): () => void {
   register({
     name: 'galley_read_block',
     description:
-      'Read one or more blocks with their neighbors, dependency edges, dependents, and annotations. ' +
+      'Read one or more blocks with their plain/markup `bodyText`, neighbors, dependency edges, dependents, and annotations. ' +
       'Pass blockId for a single block or blockIds (array) for a batch. Omit packetId to use the active packet.',
     parameters: {
       type: 'object',
@@ -404,7 +606,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         blockIds: { type: 'array', items: { type: 'string' }, description: 'Batch: several block ids at once.' },
       },
     },
-    output: out({ ok: { type: 'boolean' }, packetId: { type: 'string' }, blocks: { type: 'array', items: { type: 'object', additionalProperties: true } } }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
@@ -427,7 +629,8 @@ export function registerGalleyTools(ctx: Context): () => void {
       '(2) `task` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless `body` already starts with a numbered prefix. ' +
       '(3) `dependsOn: ["b2"]` accepts block ID strings on both `insert` and `patch` (auto-snapshots `sinceHash`). ' +
       '(4) `table` accepts 2D strings with mini-markup (`headers: ["Col A","Col B"]`, `rows: [["1", "**Bold**"]]`) + optional `colWidths` (`["20%","80%"]`). ' +
-      '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed).',
+      '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed). ' +
+      '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an info/hint/warning box with optional `title` + `body`; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }` on `prose | task | callout | source_text | table | answer`, whereas `header` and `heading` only allow `mode: "full"`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -449,22 +652,14 @@ export function registerGalleyTools(ctx: Context): () => void {
           maxItems: MAX_BATCH_OPS,
           description:
             `batch: 1..${MAX_BATCH_OPS} block operations (\`{ op: "insert" | "patch" | "move" | "remove", sheetId?, block?, blockId?, patch?, beforeId?, afterId?, toSheetId?, toBeforeId?, toAfterId?, baseHash? }\`) applied in one atomic commit.`,
-          items: { type: 'object', additionalProperties: true },
+          items: BATCH_OP_ITEM_SCHEMA,
         },
         beforeId: { type: 'string', description: 'insert: place before this block ID (omit `beforeId`/`afterId` to append to sheet end).' },
         afterId: { type: 'string', description: 'insert: place immediately after this block ID.' },
-        block: {
-          type: 'object',
-          additionalProperties: true,
-          description: 'insert: new block object (e.g. `{ type, body, dependsOn: ["b2"], provenance?: { sourceId, quoteSha256?, citation?, locator? } }`).',
-        },
+        block: BLOCK_SCHEMA,
         blockId: { type: 'string', description: 'patch / move / remove: target block ID.' },
         baseHash: { type: 'string', description: 'Optional optimistic-lock hash; checked when supplied.' },
-        patch: {
-          type: 'object',
-          additionalProperties: true,
-          description: 'patch: fields to update (e.g. `{ body, dependsOn: ["b2"], colWidths, provenance }` — pass `provenance: null` to clear).',
-        },
+        patch: PATCH_SCHEMA,
         toSheetId: { type: 'string', description: 'move: target sheet ID for cross-sheet move.' },
         toBeforeId: { type: 'string', description: 'move: place before this block ID.' },
         toAfterId: { type: 'string', description: 'move: place after this block ID.' },
@@ -487,16 +682,7 @@ export function registerGalleyTools(ctx: Context): () => void {
       },
       required: ['op'],
     },
-    output: out({
-      ok: { type: 'boolean' },
-      applied: { type: 'boolean' },
-      packetId: { type: 'string' },
-      sheetId: { type: 'string' },
-      rev: { type: 'integer' },
-      proof: { type: 'object' },
-      proofs: { type: 'object' },
-      staleDependents: { type: 'array', items: { type: 'string' } },
-    }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
@@ -525,24 +711,13 @@ export function registerGalleyTools(ctx: Context): () => void {
         packetId: { type: 'string', description: 'Omit to use the active packet.' },
         blockId: { type: 'string' },
         action: { type: 'string', enum: ['add', 'list', 'resolve', 'unresolve'] },
-        body: {},
-        provenance: {
-          type: 'object',
-          additionalProperties: false,
-          description: 'Optional source-grounding metadata on `add` (`{ sourceId, quoteSha256?, citation?, locator? }`).',
-          properties: {
-            sourceId: { type: 'string' },
-            quoteSha256: { type: 'string' },
-            citation: { type: 'string' },
-            locator: { type: 'string' },
-          },
-          required: ['sourceId'],
-        },
+        body: INLINE_BODY_SCHEMA,
+        provenance: PROVENANCE_SCHEMA,
         annotationId: { type: 'string' },
       },
       required: ['blockId', 'action'],
     },
-    output: out({ ok: { type: 'boolean' }, annotations: { type: 'array', items: { type: 'object', additionalProperties: true } } }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
@@ -578,12 +753,7 @@ export function registerGalleyTools(ctx: Context): () => void {
       },
       required: ['format'],
     },
-    output: out({
-      ok: { type: 'boolean' },
-      format: { type: 'string' },
-      files: { type: 'array', items: { type: 'object', additionalProperties: true } },
-      preflightWarnings: { type: 'array', items: { type: 'object', additionalProperties: true } },
-    }),
+    output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
         const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
@@ -669,6 +839,28 @@ export function apply(ctx: Context): void {
   } catch (error) {
     ctx.logger?.(PLUGIN)?.warn?.('pre-step inject registration failed (continuing without it): %s', errorMessage(error))
   }
+  // Optional Regisseur housekeeper attachment (prunes unpinned 0-block empty packets > 1h old).
+  ctx.inject(['regisseur'], (regCtx: Context) => {
+    try {
+      const regisseur = (regCtx as unknown as {
+        regisseur?: {
+          registerHousekeeper?: (
+            id: string,
+            fn: (cwd: string, opts?: { dryRun?: boolean }) => Record<string, unknown>,
+          ) => () => void
+        }
+      }).regisseur
+      if (regisseur && typeof regisseur.registerHousekeeper === 'function') {
+        const disposeHk = regisseur.registerHousekeeper('galley', (cwd, opts) =>
+          defaultGalleyRegistry.runHousekeeping(cwd, opts) as unknown as Record<string, unknown>,
+        )
+        regCtx.effect(() => disposeHk, 'galley: regisseur housekeeper')
+      }
+    } catch (error) {
+      regCtx.logger?.(PLUGIN)?.warn?.('regisseur housekeeper registration failed: %s', errorMessage(error))
+    }
+  })
+
   // Routes only exist where a web server is present (dsh web); headless
   // profiles simply skip them.
   ctx.inject(['webServer'], (webCtx: Context) => {
