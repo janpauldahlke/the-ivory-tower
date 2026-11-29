@@ -237,6 +237,24 @@ function buildHomeCordisPatchYaml(preset) {
           supportsDeveloperRole: false
           maxTokensField: max_tokens
         models:
+          - id: /home/hagbard/dev/llama.cpp/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_XL.gguf
+            name: "Inkling 2 Mini Unsloth Q4_K_XL (local-coder --ink :8080)"
+            input:
+              - text
+              - image
+            contextWindow: 128000
+            maxTokens: 32768
+            reasoningEfforts:
+              'off': none
+              low: low
+              medium: medium
+              high: high
+            compat:
+              thinkingFormat: openai
+              supportsDeveloperRole: false
+              maxTokensField: max_tokens
+              requiresToolResultName: true
+              requiresReasoningContentOnAssistantMessages: true
           - id: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-it/Qwen3.8-27B-UD-Q4_K_XL.gguf
             name: "Qwen3.8 27B Unsloth Q4_K_XL (local-coder :8080)"
             input:
@@ -310,6 +328,14 @@ function buildWebProfileCordisPatchYaml(preset) {
                   retainTokens: 24576${
                     preset.includeLocalLlama
                       ? `
+                - provider: llama-local
+                  model: /home/hagbard/dev/llama.cpp/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_XL.gguf
+                  summarizationProvider: ${preset.compactProviderId}
+                  summarizationModel: ${JSON.stringify(preset.compactionModelId)}
+                  headroomTokens: 8192
+                  maxTokens: 8192
+                  thresholdRatio: 0.75
+                  retainTokens: 24576
                 - provider: llama-local
                   model: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-it/Qwen3.8-27B-UD-Q4_K_XL.gguf
                   summarizationProvider: ${preset.compactProviderId}
