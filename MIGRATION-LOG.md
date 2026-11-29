@@ -29,3 +29,11 @@
   - Removed legacy standalone `packages/dsh-fundus/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-fundus/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `28/28` tests green (`156 ms`); `compare-pack.mjs --brick dsh-fundus` green (`13` files exact match).
+
+## Brick #4 — `dsh-plates@0.1.3` (`345a184`)
+- **Import:** `wave1/dsh-plates-imported` — 7 commits preserved; git tree SHA `4e11019c89ca9f783459a9949714e5640a535015` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-plates/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-plates/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-plates/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `49/49` tests green (`118 ms`); `compare-pack.mjs --brick dsh-plates` green (`13` files exact match).
