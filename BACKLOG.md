@@ -118,4 +118,4 @@
 3. **Classroom Smartboard Presenter (`Tafel-Ansicht`)**, **Runtime Monetary Budget Guard (`@deepseek-ai/dsh-token-meter`)**, and OS Share / Resend delivery.
 
 ### 4.3 Explicit Non-Goals / Rejections
-- **Rejected:** Forking `@deepseek-ai/dsh-tool-fs`, `@deepseek-ai/dsh-desktop`, or `@deepseek-ai/deepseek-harness` core prematurely; `dsh-memento` flat chat memory in Studio (use noun-scoped `StudioBrief` + `Fundus`); hand-rolled raw SMTP client; open-recipient agent email; student/parent PII anywhere in Studio schemas.
+- **Rejected:** Forking `@deepseek-ai/dsh-tool-fs`, `@deepseek-ai/dsh-desktop`, or `@deepseek-ai/deepseek-harness` core prematurely; flat `ME.md`/`MEMORY.md` chat scratchpads in Studio (use noun-scoped `StudioBrief` + `Fundus` + episodic `Morgue`); hand-rolled raw SMTP client; open-recipient agent email; student/parent PII anywhere in Studio schemas.
