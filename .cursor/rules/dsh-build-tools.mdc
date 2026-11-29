@@ -1,0 +1,13 @@
+---
+description: Scoped rules for packages/dsh-build-tools (Dual-face esbuild bundler & verifier)
+globs: ["packages/dsh-build-tools/**"]
+alwaysApply: false
+---
+
+# `dsh-build-tools` — Welder Scope
+
+- **Bounded Context:** Dual-face bundler (`lib/index.js` ESM host + `lib/client.js` CJS `__ModuleLoader__` client + standalone `.mjs` test modules) & `dsh-verify-plugin`.
+- **CRITICAL Invariants:**
+  - Default banner/footer and externals are byte-frozen across all Studio plugins; changing output bytes breaks downstream verification.
+  - `AGENTS.md` inside `packages/dsh-build-tools/` is a **published public file** (`package.json#files`) — NEVER overwrite or delete it.
+- **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-build-tools run typecheck && pnpm --filter dsh-build-tools test`

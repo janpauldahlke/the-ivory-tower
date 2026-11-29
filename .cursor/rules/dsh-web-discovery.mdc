@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-web-discovery (Candidate URL discovery via serper.dev -> browser39 -> searxng)
+globs: ["packages/dsh-web-discovery/**"]
+alwaysApply: false
+---
+
+# `dsh-web-discovery` — Welder Scope
+
+- **Bounded Context:** Candidate URL supply companion (`discovery_search`: `serper.dev` → `browser39` → `searxng`, writing `{mission}/discovery.json` one-way into `dsh-web-missions`).
+- **Hermetic Test Rule:** Never hit live `serper.dev` or external internet in automated tests (credits are scarce; `scripts/smoke-m7.mjs` uses local HTTP/runner stubs).
+- **Inner Loop (`< 400 ms`):** `pnpm --filter dsh-web-discovery test`

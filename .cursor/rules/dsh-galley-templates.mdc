@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-galley-templates (Domain blueprint packs registered onto ctx.galley)
+globs: ["packages/dsh-galley-templates/**"]
+alwaysApply: false
+---
+
+# `dsh-galley-templates` — Welder Scope
+
+- **Bounded Context:** Selectable domain blueprint packs (`teaching-de` & `academic`) registered inward via `ctx.galley.registerTemplate`. This is where localized/didactic pack content belongs (keeping core `dsh-galley` domain-neutral).
+- **Test Coupling Note:** `test/01-packs.test.mjs` imports real `NativeArm` + `galley-core.mjs` from `../dsh-galley/lib/` (`../../dsh-galley/lib/`). Ensure `pnpm --filter dsh-galley run build` has completed before running tests, and never run concurrent rebuilds of `dsh-galley` during `dsh-galley-templates` tests.
+- **Inner Loop:** `pnpm --filter dsh-galley-templates test`

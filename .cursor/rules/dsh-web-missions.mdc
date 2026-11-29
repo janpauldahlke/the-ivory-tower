@@ -1,0 +1,10 @@
+---
+description: Scoped rules for packages/dsh-web-missions (Allowlisted browser39 crawl store & mission_verify claim checker)
+globs: ["packages/dsh-web-missions/**"]
+alwaysApply: false
+---
+
+# `dsh-web-missions` — Welder Scope
+
+- **Bounded Context:** Budgeted, allowlisted local web crawl store (`@aquintanar/browser39`), `mission_*` tools, `mission_verify` citation/numeric claim checker, and rightbar `Missions` pane.
+- **Test Command Note:** Uses `smoke` scripts rather than `node --test`: run `pnpm --filter dsh-web-missions run build && pnpm --filter dsh-web-missions run smoke` (keep `DSH_WEB_BASE` unset for offline hermetic runs).

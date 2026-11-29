@@ -1,0 +1,13 @@
+---
+description: Scoped rules for packages/dsh-galley (Block AST, Typst/DOCX workbench, proposals & ctx.galley)
+globs: ["packages/dsh-galley/**"]
+alwaysApply: false
+---
+
+# `dsh-galley` — Welder Scope
+
+- **Bounded Context:** Block-addressed document workbench (`ctx.galley`), human-origin proposals, margin annotations, native Typst arm (`@myriaddreamin/*`), `@resvg/resvg-js` rasterizer, and deterministic `.pdf`/`.docx` exporters.
+- **CRITICAL Seam Laws:**
+  - **Two-Shape GBNF Rule:** Root tool `parameters` stay closed (`additionalProperties: false`), while wide polymorphic `BLOCK_SCHEMA` / `PATCH_SCHEMA` bags stay open (`additionalProperties: true`) on the wire with strict key validation inside `execute()`.
+  - Unpinned `sessionId` resolves to `null` (never workspace-global fallback). Keep `@myriaddreamin/*` and `@resvg/*` external on host face.
+- **Inner Loop:** `pnpm --filter dsh-galley test` (rebuilds `lib/` + runs all hermetic suites).

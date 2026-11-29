@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-fundus (SQLite FTS5 + SHA-256 archive, quote preflight & media staging)
+globs: ["packages/dsh-fundus/**"]
+alwaysApply: false
+---
+
+# `dsh-fundus` — Welder Scope
+
+- **Bounded Context:** Global Tier-1 Studio vault (`~/.ivory-tower/fundus/fundus.sqlite` via `node:sqlite` FTS5 + SHA-256 blobs), symmetric verbatim quote verification (`fundus-quotes` sync preflight on `ctx.galley`), `StudioTailToolProvider` (`5` tail tools), and `Sources & Media` rightbar pane.
+- **Forbidden Imports:** Never import `dsh-plates` or `dsh-galley-templates`; attach inward via `ctx.inject(['galley'], ...)` and `ctx.inject(['regisseur'], ...)`.
+- **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-fundus test`

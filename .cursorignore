@@ -1,0 +1,15 @@
+# Cursor Indexer & Search Shield — keeps Lane-2 welders fast and Focused on active `src/` + `docs/agent/`
+# (Note: `packages/*/lib/` stays tracked in git for tarball parity, but hiding compiled bundles + sourcemaps
+# from Cursor's indexer cuts duplicate search noise by ~80%!)
+
+packages/*/lib/
+packages/*/fonts/
+packages/*/media/
+media/
+
+# Quarantined historical docs, forensic dogfood logs, and migration JSON dumps (NEVER active specs)
+archive/
+reviews/
+migration/baseline/
+metrics/
+BACKLOG.md

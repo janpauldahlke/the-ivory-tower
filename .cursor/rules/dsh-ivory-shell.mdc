@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-ivory-shell (preset-studio, Paper/Desk/Ink theme, Course shelf & Status bar)
+globs: ["packages/dsh-ivory-shell/**"]
+alwaysApply: false
+---
+
+# `dsh-ivory-shell` — Welder Scope
+
+- **Bounded Context:** Studio shell & `cordis.patch.yml` (`preset-studio`), Paper/Desk/Ink CSS tokens, `ctx.ivoryShell` Course store, `StudioShelf`, `StartDeskFrame`, `StagedProposalsDock`, `StatusBar`, and confined `/api/ivory-shell/reveal`.
+- **CRITICAL UI Laws:** Never default `cwd` to `'/'`; keep `ui-settings-general` & `ui-settings-models` enabled while hiding coder chrome; call `ctx.layout?.selectPanel?.(null)` on shelf navigation; embed CSS in TS (zero `.css` client sidecars).
+- **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-ivory-shell test`

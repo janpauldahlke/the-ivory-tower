@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-compaction-studio (Global llm/stream DE/EN 7-section editorial compaction)
+globs: ["packages/dsh-compaction-studio/**"]
+alwaysApply: false
+---
+
+# `dsh-compaction-studio` — Welder Scope
+
+- **Bounded Context:** Global `{ global: true }` `'llm/stream'` compaction interceptor preserving conversation language (DE/EN) across 7 editorial sections and canonical IDs (`b1…`, `p-…`, `pas-/src-…`, `plt-…`).
+- **CRITICAL `llm/stream` Law:** `options` is `Object.freeze`d, and `next()` closes over original `options`. Construct a detached `rewrittenOptions`, guard with a `WeakSet<object>`, and return `(this ?? ctx.llm).stream(rewrittenOptions)`.
+- **Inner Loop (`< 200 ms`):** `pnpm --filter dsh-compaction-studio test`

@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-plates (Deterministic SVG timelines, charts, flows & exercises)
+globs: ["packages/dsh-plates/**"]
+alwaysApply: false
+---
+
+# `dsh-plates` — Welder Scope
+
+- **Bounded Context:** Deterministic print-grade SVG compilers (`timeline`, `chart`, `flow`, `exercise`), `.dsh/plates/` store + GC, `plates-layout` sync preflight on `ctx.galley`, `StudioTailToolProvider` (`5` tail tools), and `Plates` rightbar pane.
+- **Forbidden Imports:** Never import `dsh-fundus` or `dsh-galley-templates`; stage into Galley strictly via `ctx.galley.stageMedia` (`actor: 'human'` on UI routes, `'agent'` on tool calls).
+- **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-plates test`

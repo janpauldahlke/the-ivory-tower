@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-regisseur (Postures, .dsh/* shield, BM25 tail gateway & turn-stopping gate)
+globs: ["packages/dsh-regisseur/**"]
+alwaysApply: false
+---
+
+# `dsh-regisseur` — Welder Scope
+
+- **Bounded Context:** Single-agent Studio orchestrator (`ctx.regisseur`): `plan | build | review` × `auto | human` composer pill, `ctx.tools.guard` + `.dsh/*` store shield, Okapi BM25 tail-tool gateway (`studio_find_tool` / `studio_call_tool`), `StudioBrief`, and `maxRepairsPerTurn = 1` exit gate.
+- **CRITICAL Waterfall Law:** `'tools/execute'` is an around-dispatch waterfall `(exec, next) => Promise<ToolExecutionResult>`. ALWAYS wrap observer code in `try/catch` and `return typeof next === 'function' ? next() : undefined`!
+- **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-regisseur test`
