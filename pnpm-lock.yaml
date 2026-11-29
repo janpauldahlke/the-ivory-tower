@@ -105,6 +105,21 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/dsh-ivory-shell:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      dsh-build-tools:
+        specifier: workspace:*
+        version: link:../dsh-build-tools
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/dsh-plates:
     devDependencies:
       '@types/node':

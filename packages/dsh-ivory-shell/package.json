@@ -70,9 +70,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "dsh-build-tools": "^0.2.0",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.6.0"
+    "dsh-build-tools": "workspace:*",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
   },
   "author": {
     "name": "Jan (HagbardCeline)",
