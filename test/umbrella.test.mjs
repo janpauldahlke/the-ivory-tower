@@ -76,7 +76,7 @@ describe('the-ivory-tower umbrella package', () => {
     assert.equal(pkg.name, 'the-ivory-tower')
     assert.equal(pkg.version, '0.1.0')
     assert.deepEqual(pkg.files, ['lib', 'README.md', 'LICENSE'])
-    for (const internal of ['operator', 'ARCHITECTURE.md', 'BACKLOG.md', 'packages', 'scripts', 'docs']) {
+    for (const internal of ['operator', 'techtalk', 'ARCHITECTURE.md', 'BACKLOG.md', 'packages', 'scripts', 'docs']) {
       assert.equal(pkg.files.includes(internal), false, `${internal} must not ship in root npm tarball`)
     }
   })

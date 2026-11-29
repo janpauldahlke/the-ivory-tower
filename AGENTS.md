@@ -37,6 +37,6 @@
 - **Whole-Workspace Gate:** `npm test && pnpm run build && pnpm run test:packages`
 - **Start / Sync Local Studio (`:3088`, Zero Symlinks):** `pnpm start` *(or `local-ivory`)*
 
-## 3. Long-Horizon State
+## 3. Long-Horizon State & Tech-Talk Telemetry
 - If `.dsh/task-status-inject.md` exists in the active `cwd`, treat it as binding task state and update via `status_*` tools.
-- If `operator/metrics/log-slice.mjs` is present locally, log completed slices only when requested.
+- After committing a completed slice, record telemetry via `node techtalk/log-slice.mjs --brick <pkg> --slice <id> --engine <carbon|cursor-auto|qwen38-local> --wall-min <N> --tests <INCREMENTAL_N> --usd <N> --notes '...'`.
