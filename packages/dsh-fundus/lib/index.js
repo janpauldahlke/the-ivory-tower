@@ -1432,20 +1432,20 @@ function parsePdfObjects(bytes) {
     if (sm) {
       const dict = sm[1] || "";
       let data = Buffer.from(sm[2] || "", "latin1");
-      const directLen = /\/Length\s+(\d+)(?!\s+\d+\s+R\b)/.exec(dict);
       const indirectLen = /\/Length\s+(\d+)\s+\d+\s+R\b/.exec(dict);
-      if (directLen) {
-        const len = Number(directLen[1]);
-        if (Number.isFinite(len) && len >= 0 && len <= data.length) {
-          data = data.subarray(0, len);
-        }
-      } else if (indirectLen) {
+      const directLen = !indirectLen ? /\/Length\s+(\d+)\b(?!\s+\d+\s+R\b)/.exec(dict) : null;
+      if (indirectLen) {
         const refId = Number(indirectLen[1]);
         const resolved = Number.isFinite(refId) && refId >= 0 ? resolveIndirectPdfLength(refId, objs, ascii) : null;
         if (resolved !== null && resolved <= data.length) {
           data = data.subarray(0, resolved);
         } else {
           data = stripPdfStreamTrailingNewline(data);
+        }
+      } else if (directLen) {
+        const len = Number(directLen[1]);
+        if (Number.isFinite(len) && len >= 0 && len <= data.length) {
+          data = data.subarray(0, len);
         }
       } else {
         data = stripPdfStreamTrailingNewline(data);

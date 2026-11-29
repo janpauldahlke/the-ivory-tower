@@ -1071,15 +1071,11 @@ function parsePdfObjects(bytes: Uint8Array): Map<number, ParsedPdfObject> {
     if (sm) {
       const dict = sm[1] || ''
       let data: Uint8Array = Buffer.from(sm[2] || '', 'latin1')
-      // Direct /Length N only when NOT an indirect reference (/Length N G R).
-      const directLen = /\/Length\s+(\d+)(?!\s+\d+\s+R\b)/.exec(dict)
+      // Check indirect /Length N G R FIRST so multi-digit N (e.g. /Length 15 0 R)
+      // can never backtrack (\d+) into a bogus 1-digit direct length!
       const indirectLen = /\/Length\s+(\d+)\s+\d+\s+R\b/.exec(dict)
-      if (directLen) {
-        const len = Number(directLen[1])
-        if (Number.isFinite(len) && len >= 0 && len <= data.length) {
-          data = data.subarray(0, len)
-        }
-      } else if (indirectLen) {
+      const directLen = !indirectLen ? /\/Length\s+(\d+)\b(?!\s+\d+\s+R\b)/.exec(dict) : null
+      if (indirectLen) {
         const refId = Number(indirectLen[1])
         const resolved =
           Number.isFinite(refId) && refId >= 0
@@ -1089,6 +1085,11 @@ function parsePdfObjects(bytes: Uint8Array): Map<number, ParsedPdfObject> {
           data = data.subarray(0, resolved)
         } else {
           data = stripPdfStreamTrailingNewline(data)
+        }
+      } else if (directLen) {
+        const len = Number(directLen[1])
+        if (Number.isFinite(len) && len >= 0 && len <= data.length) {
+          data = data.subarray(0, len)
         }
       } else {
         data = stripPdfStreamTrailingNewline(data)

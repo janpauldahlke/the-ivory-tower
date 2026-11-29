@@ -121,16 +121,16 @@ endobj
 3 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> >> >>
 endobj
-5 0 obj
-${compressed.length}
-endobj
 4 0 obj
-<< /Length 5 0 R /Filter /FlateDecode >>
+<< /Length 15 0 R /Filter /FlateDecode >>
 stream
 `,
     'utf8',
   )
-  const mid = Buffer.concat([compressed, Buffer.from('\nendstream\nendobj\n', 'utf8')])
+  const mid = Buffer.concat([
+    compressed,
+    Buffer.from(`\nendstream\nendobj\n15 0 obj\n${compressed.length}\nendobj\n`, 'utf8'),
+  ])
   const font = Buffer.from(
     `6 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
