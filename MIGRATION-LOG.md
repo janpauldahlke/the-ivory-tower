@@ -37,3 +37,11 @@
   - Removed legacy standalone `packages/dsh-plates/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-plates/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `49/49` tests green (`118 ms`); `compare-pack.mjs --brick dsh-plates` green (`13` files exact match).
+
+## Brick #5 — `dsh-compaction-studio@0.1.1` (`2cae1d5`)
+- **Import:** `wave1/dsh-compaction-studio-imported` — 5 commits preserved; git tree SHA `2af1640632fb3ca1a01fb2447033c86475ca11d9` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-compaction-studio/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-compaction-studio/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-compaction-studio/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `28/28` tests green (`46 ms`); `compare-pack.mjs --brick dsh-compaction-studio` green (`13` files exact match).
