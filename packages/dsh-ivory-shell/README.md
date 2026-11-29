@@ -1,6 +1,6 @@
 # dsh-ivory-shell
 
-> **Version:** `0.1.2` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`)
+> **Version:** `0.2.0` — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`)
 
 `dsh-ivory-shell` transforms DeepSeek Harness into a **calm, paper-first Document, Research & Curriculum Co-Authoring Studio** with **zero upstream fork**.
 

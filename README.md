@@ -33,7 +33,7 @@ Standard AI chat interfaces treat serious writing, teaching, and research like d
    When you need fresh facts or literature, the agent runs bounded **Web Missions** rather than opaque one-shot web summaries. Candidate URLs are discovered (`Serper`, local `browser39`, or `SearXNG`), fetched into a local project store, and checked deterministically so every cited source and number on screen actually appears in the retrieved pages before a mission closes.
 
 2. **A Local Library With Cryptographic Quote Provenance (*Fundus*):**  
-   Trusted mission pages, your own folders of `.md` / `.txt` / `.wiki` / `.csv` notes, and historical or scientific images are indexed locally in **Fundus** (SQLite full-text search + content-addressed SHA-256 storage). Whenever a primary-source quote is placed onto a document page, its **SHA-256 hash and exact wording** are verified against the archived passage — catching silent AI paraphrasing or quote drift automatically before you export.
+   Trusted mission pages, chat drag-and-drop uploads, your own folders of **`.docx`, `.odt`, text-layer `.pdf`**, `.md`, `.txt`, `.wiki`, and `.csv` documents, and historical or scientific images are indexed locally in **Fundus** (SQLite full-text search + content-addressed SHA-256 storage, zero external Office binaries). Whenever a primary-source quote is placed onto a document page, its **SHA-256 hash and exact wording** are verified against the archived passage (with explicit `'adapted'` attribution support for simplified excerpts) — catching silent AI paraphrasing or quote drift automatically before you export.
 
 3. **Side-by-Side Co-Authoring That Protects Your Hand (*Galley* & *Plates*):**  
    Beside the conversation sits **Galley** (*Setzerei*), a live page workbench typeset locally at true A4/Letter dimensions via **Typst**, paired with **Plates** (*Bildtafeln*) for crisp, deterministic vector timelines, charts, causal flows, and worksheet exercises.  
@@ -52,13 +52,13 @@ All Studio organs and shared build tooling live together under [`packages/`](./p
 
 | Package | Role in the Studio | Layer | Version |
 |---|---|---|---:|
-| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, Course shelf, Start Desk, staged-proposals banner & unified Status Bar | Shell | `0.1.2` |
-| [`dsh-regisseur`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur) | **Editorial Conductor:** `Plan · Build · Review` posture pill & tool guard, `.dsh/*` store shield, BM25 specialist tool gateway, `StudioBrief` & bounded self-repair gate | Control | `0.1.2` |
+| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, reactive Course shelf (`studio_create_course`), Start Desk, UI zoom & diagnostic issue reporter | Shell | `0.2.0` |
+| [`dsh-regisseur`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur) | **Editorial Conductor:** `Plan · Build · Review` posture pill & tool guard, `.dsh/*` store shield, BM25 specialist tool gateway, traceable chat-attachment admission, `StudioBrief` & bounded self-repair gate | Control | `0.1.3` |
 | [`dsh-compaction-studio`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-compaction-studio) | **Editorial Memory:** Language-preserving (EN/DE) 7-section session compaction retaining active document, source, and figure references | Control | `0.1.1` |
-| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, human-edit proposal protection, orange/green margin notes, EU AI Act footer presets, local Typst proofing & `.pdf`/`.docx` export | Craft | `0.2.7` |
+| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, HiDPI paper zoom, human-edit proposal protection, editable margin notes, header crest slots, EU AI Act footer presets, local Typst proofing & `.pdf`/`.docx` export | Craft | `0.2.8` |
 | [`dsh-galley-templates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley-templates) | **Domain Blueprints:** Selectable `teaching-de` (*Arbeitsblatt*, *Verlaufsplan*, *Quellensammlung*) & `academic` (*Seminar Handout*, *Literature Matrix*) packs | Craft | `0.1.0` |
-| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines, charts, causal flows, and worksheet exercises | Craft | `0.1.3` |
-| [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over local documents, web-mission imports & images, with verbatim quote verification & media staging | Knowledge | `0.1.5` |
+| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.4` |
+| [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over `.docx`/`.odt`/`.pdf`/`.md`/`.wiki`/`.csv`, web-mission imports & images, with verbatim/`adapted` quote verification & media staging | Knowledge | `0.2.0` |
 | [`dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions) | **Receipted Web Research:** Budgeted, allowlisted local `browser39` crawl store with deterministic citation and number verification (`mission_verify`) | Knowledge | `1.0.0` |
 | [`dsh-web-discovery`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery) | **Search URL Supply:** `serper.dev` → `browser39` → `searxng` candidate URL discovery companion feeding `dsh-web-missions` | Knowledge | `1.1.0` |
 | [`dsh-build-tools`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-build-tools) | **Dual-Face Plugin Bundler:** Shared `ESM` host + `CJS` web-client bundler, hermetic `.mjs` test emitter & artifact byte-diff verifier | Infra | `0.2.0` |
@@ -73,8 +73,19 @@ Prerequisites: Node.js `>= 20` (`24+` recommended for `dsh` host), `pnpm` `11+`,
 
 ```sh
 pnpm install           # install & build all 10 Studio workspace packages
-pnpm run test:packages # run all hermetic test & smoke suites (< 2.5s, offline)
+pnpm run ci            # run umbrella tests + build + 9/9 bundle conformance + all 10 hermetic suites
 pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) & launch Studio on :3088
+```
+
+### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
+
+[`apps/ivory-desktop`](./apps/ivory-desktop) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all 9 Studio runtime bricks into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS, `.exe` on Windows — zero local Node, Python, or CLI required for end users):
+
+```sh
+pnpm run desktop:stage         # stage hoisted dsh runtime + Studio brick tarballs
+pnpm run desktop:dev           # launch standalone Electron window directly (~2s)
+pnpm run desktop:smoke         # headless 5-organ live boot & HTTP verification
+pnpm run desktop:package:linux # build self-contained IvoryTower-*.AppImage
 ```
 
 ### Or Install Individual Published Bundles Into Any `dsh` Profile

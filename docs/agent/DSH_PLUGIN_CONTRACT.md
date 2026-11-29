@@ -118,6 +118,10 @@ ctx.effect(() => disposeTool, 'fundus: tool fundus_search')
 - **Append-Only Tail Delta Rule (`agent/pre-step`):** Never rewrite or remove earlier delta messages. Splice **zero** messages when state is unchanged; append at most **one** compact `UserMessage` when state transitions.
 - **Deterministic Tool Gate (`ctx.tools.guard`):** Enforce posture (`plan | build | review`) and `.dsh/*` path blocks synchronously (`0 ms`, zero KV-cache invalidation).
 - **Bounded Self-Repair Gate (`agent/turn-stopping`):** `dsh` has no built-in steer cap on `agent/turn-stopping`. Always cap automatic self-repair at **`maxRepairsPerTurn = 1`** per `(sessionId, turn)`; if still red on the 2nd check, hold packet in `🔒 Review` and return `void`.
+- **Real Attachment & Session-Log Wire Shapes (Never Invent Synthetic Mocks):**
+  - `user/message` attachment content parts carry an **object** `part.attachment = { attachmentId: "sha256:<64hex>", name, mediaType?, bytes? }` (resolved via `ctx.attachments.fileHostPath(part.attachment)` / `imageHostPath(part.attachment)`, stored at `$DSH_HOME/attachments/v1/{files,objects}/<2hex>/<64hex>`).
+  - Session logs live **2 directory levels deep** under `$DSH_HOME/sessions/--<encoded-cwd>--/session-<uuid>/session.v4.jsonl.zstd` (decompressible via Node 24's built-in `zlib.zstdDecompressSync`).
+  - Human UI actions over plugin HTTP routes (`/api/galley/*`, `/api/fundus/*`) do **not** trigger `'tools/result'`; emit/record explicit service hooks when compliance/audit organs need human UI visibility.
 
 ---
 
@@ -133,4 +137,5 @@ ctx.effect(() => disposeTool, 'fundus: tool fundus_search')
 1. **`ctx.webServer.register`:** Always use Node `(req, res)` `handler` (`WebRoute`), never `resource` (`WebResourceRoute` rejects `POST`/`DELETE` with `405`).
 2. **Client `ctx.slots`:** `slots.register(options, Component)` takes 2 arguments; wrap child slots (`'conversation.input.dock'`, `'sidebar.right.pane.tab'`) in `slots.inject` when available. Never place `position: fixed` descendants inside the sticky composer without portaling to `document.body`.
 3. **Standard Slot Selector Hooks:** `useWorkspaces`, `useSessions`, and `useSessionStatus` are selector hooks `((snap) => T) => T`, never plain objects. **Never default `cwd` to `'/'`** (`activeSession?.cwd || activeWorkspace?.path || null`).
-4. **Monorepo Tarball Packing & `:3090` Verification:** Always pack via **`pnpm pack`** (so `"dsh-build-tools": "workspace:*"` rewrites to `"0.2.0"` inside `.tgz`), and test composition exclusively on `:3090` with an isolated `DSH_HOME` (`./studio-kit/scripts/boot-3090.sh`).
+4. **Client Locale Service (`@deepseek-ai/dsh-client-locale`):** `LocaleRuntime` exposes the active UI language at **`ctx.locale.getSnapshot().active`** (NOT `ctx.locale.current` or `ctx.locale.locale`!). Declare `'locale'` in `inject` or resolve via `ctx.inject(['locale'], ...)` and subscribe via `ctx.locale.subscribe(cb)`.
+5. **Monorepo Tarball Packing & `:3090` Verification:** Always pack via **`pnpm pack`** (so `"dsh-build-tools": "workspace:*"` rewrites to `"0.2.0"` inside `.tgz`), and test composition exclusively on `:3090` with an isolated `DSH_HOME` (`./scripts/boot-3090.sh packages/<brick>`).

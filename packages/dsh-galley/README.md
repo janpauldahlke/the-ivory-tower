@@ -1,6 +1,6 @@
 # dsh-galley
 
-> **Status:** `0.2.7` — Deterministic `.pdf` / `.docx` / `.typ` / `.tex` / `.md` Exporters, `pageBreakBefore` & Mutable EU AI Act Colophon Presets, High-Salience Margin Annotations, Open-Bag `llama.cpp` GBNF Schemas, Offline SIL-OFL-1.1 Fonts + WASM Fallback Parity & `ctx.galley` Service
+> **Status:** `0.2.8` — Deterministic `.pdf` / `.docx` / `.typ` / `.tex` / `.md` Exporters, HiDPI Paper Zoom, Editable Margin Annotations, Mini Header Crest Slots, `adapted` Quote Provenance, `pageBreakBefore` & EU AI Act Colophon Presets, Offline SIL-OFL-1.1 Fonts + WASM Fallback Parity & `ctx.galley` Service
 
 Shared volatile **document workbench & typesetter** for human + agent co-authoring
 in the **[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)** (`dsh`) web and desktop UI.
