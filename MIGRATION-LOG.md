@@ -78,3 +78,11 @@
   - Runtime dep `@aquintanar/browser39@2.0.0` installed cleanly (no ignored-build-script approval required).
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-web-missions/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; smoke suites green (tool-face 10, untrusted 4, pane 61, r4 ALL GREEN, conclusion-md 7); `compare-pack.mjs --brick dsh-web-missions` green (`15` files exact match).
+
+## Brick #10 — `dsh-web-discovery@1.1.0` (`ecc1753`)
+- **Import:** `wave1/dsh-web-discovery-imported` — 24 commits preserved; git tree SHA `59adf66b3f70dcf810aa548e83b6e864d3515b08` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-web-discovery/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-web-discovery/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-web-discovery/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `89/89` smoke-m7 checks green; `compare-pack.mjs --brick dsh-web-discovery` green (`10` files exact match).
