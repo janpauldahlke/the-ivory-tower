@@ -1,0 +1,29 @@
+# Secrets / machine pins (never publish)
+ENV.md
+.env
+.env.*
+!.env.local.example
+*.key
+*.tgz
+
+# Build / deps (note: lib/ IS tracked in git)
+node_modules/
+dist/
+out/
+.probe/
+*.log
+.DS_Store
+.idea/
+
+# Session leftovers / long-horizon inject
+**/.dsh-session
+.dsh/
+STATUS.md
+
+# Local agent working set & specs (never published)
+AGENTS.md
+agent/
+agents/
+.agents/
+plan/
+operator/
