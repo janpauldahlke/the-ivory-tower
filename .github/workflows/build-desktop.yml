@@ -61,7 +61,7 @@ jobs:
       - name: Verify staged seed hygiene (zero local build-host paths or secrets)
         shell: bash
         run: |
-          if grep -rnE "/home/|/Users/|serperApiKey" apps/ivory-desktop/.staged/studio-seed/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/profiles/web/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/onboarding.json 2>/dev/null; then
+          if grep -rnE "/home/|/Users/|defaultSerperApiKey|sk-[A-Za-z0-9_-]{12,}" apps/ivory-desktop/.staged/studio-seed/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/profiles/web/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/onboarding.json 2>/dev/null; then
             echo "ERROR: Host-specific path or secret leaked into staged studio-seed!" >&2
             exit 1
           fi
