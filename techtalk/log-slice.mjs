@@ -68,7 +68,7 @@ function printSummary() {
     byBrick.set(r.brick, br)
   }
 
-  const RESERVE_USD = 200.0
+  const RESERVE_USD = 250.0
   let totalUsd = 0
 
   console.log('### Ivory Tower — Multi-Engine Division of Labor (Tech-Talk Summary)\n')

@@ -18,12 +18,12 @@ node techtalk/log-slice.mjs \
   --wall-min <N> --tests <INCREMENTAL_N> --defects <N> --usd <0.00> --notes '...'
 ```
 
-## Snapshot Summary (Through Wave-5 Live Dogfood Closeout & `IvoryTower-0.2.2` Station)
+## Snapshot Summary (Through Wave-6 Block-1 Weld & `dsh-morgue` Handover Station)
 
 | Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Actual / Est. USD |
 |---|---:|---:|---:|---:|---:|
-| `carbon` | 38 | 856.0 | 212 | 114 | $191.12 |
+| `carbon` | 39 | 891.0 | 212 | 116 | $200.00 |
 | `qwen38-local` | 3 | 50.0 | 5 | 5 | $0.00 |
 | `cursor-auto` | 18 | 255.5 | 104 | 16 | $0.00 |
 | `fable-5.2-max` | 1 | 12.0 | 0 | 6 | $5.00 |
-| **Total** | **60** | **1173.5** | **321** | **141** | **$196.12 / $200.00** |
+| **Total** | **61** | **1208.5** | **321** | **143** | **$205.00 / $250.00** |
