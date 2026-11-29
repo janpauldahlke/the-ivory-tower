@@ -9,6 +9,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml"><img src="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/the-ivory-tower"><img src="https://img.shields.io/npm/v/the-ivory-tower?color=3D6B4F&amp;label=npm" alt="npm version" /></a>
+</p>
+
+<p align="center">
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#the-ten-monorepo-packages">Packages</a> ·
   <a href="#quickstart">Quickstart</a> ·

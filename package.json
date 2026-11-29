@@ -39,6 +39,8 @@
     "build:packages": "pnpm --filter \"./packages/*\" --if-present run build && pnpm --filter dsh-build-tools --if-present run typecheck",
     "test": "node --test \"test/**/*.test.mjs\"",
     "test:packages": "pnpm --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test && pnpm --filter dsh-web-missions --if-present run smoke",
+    "verify:conformance": "node ./scripts/verify-conformance.mjs",
+    "ci": "npm test && pnpm run build && pnpm run verify:conformance && pnpm run test:packages",
     "new-brick": "node ./scripts/new-brick.mjs",
     "prepublishOnly": "npm test"
   },

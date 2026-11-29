@@ -22,8 +22,8 @@ node techtalk/log-slice.mjs \
 
 | Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Actual / Est. USD |
 |---|---:|---:|---:|---:|---:|
-| `carbon` | 33 | 674.0 | 211 | 96 | $155.90 |
+| `carbon` | 34 | 686.0 | 211 | 96 | $166.40 |
 | `qwen38-local` | 3 | 50.0 | 5 | 5 | $0.00 |
 | `cursor-auto` | 13 | 193.5 | 73 | 14 | $0.00 |
 | `fable-5.2-max` | 1 | 12.0 | 0 | 6 | $5.00 |
-| **Total** | **50** | **929.5** | **289** | **121** | **$160.90 / $200.00** |
+| **Total** | **51** | **941.5** | **289** | **121** | **$171.40 / $200.00** |
