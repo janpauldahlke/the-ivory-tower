@@ -1202,6 +1202,20 @@ function discoverAttachmentsFromText(text) {
   }
   return out;
 }
+function resolveDshHomeAttachmentFallback(kind, attachmentId, filename) {
+  const dshHome = process.env.DSH_HOME?.trim();
+  if (!dshHome) return void 0;
+  const m = /^sha256:([a-f0-9]{64})$/i.exec(attachmentId);
+  if (!m) return void 0;
+  const hex = m[1].toLowerCase();
+  const prefix = hex.slice(0, 2);
+  if (kind === "image") {
+    const objPath = `${dshHome}/attachments/v1/objects/${prefix}/${hex}`;
+    return objPath;
+  }
+  const cleanLeaf = filename.replace(/^.*[/\\]/, "").trim() || "file";
+  return `${dshHome}/attachments/v1/files/${prefix}/${hex}/${cleanLeaf}`;
+}
 function discoverAttachmentsFromParts(parts, attachments) {
   const out = [];
   for (const part of parts) {
@@ -1213,15 +1227,24 @@ function discoverAttachmentsFromParts(parts, attachments) {
       continue;
     }
     if (type !== "file" && type !== "image") continue;
-    const attachmentId = typeof p.attachment === "string" && p.attachment.trim() || typeof p.attachmentId === "string" && p.attachmentId.trim() || typeof p.id === "string" && p.id.trim() || "";
+    const attObj = p.attachment && typeof p.attachment === "object" && !Array.isArray(p.attachment) ? p.attachment : void 0;
+    const attachmentId = typeof p.attachment === "string" && p.attachment.trim() || typeof attObj?.attachmentId === "string" && attObj.attachmentId.trim() || typeof attObj?.id === "string" && attObj.id.trim() || typeof p.attachmentId === "string" && p.attachmentId.trim() || typeof p.id === "string" && p.id.trim() || "";
     if (!attachmentId) continue;
+    const filename = typeof attObj?.name === "string" && attObj.name.trim() || typeof attObj?.filename === "string" && attObj.filename.trim() || typeof p.filename === "string" && p.filename.trim() || typeof p.name === "string" && p.name.trim() || typeof p.fileName === "string" && p.fileName.trim() || "attachment";
+    const mediaType = typeof attObj?.mediaType === "string" && attObj.mediaType.trim() || typeof attObj?.mimeType === "string" && attObj.mimeType.trim() || typeof p.mediaType === "string" && p.mediaType.trim() || typeof p.mimeType === "string" && p.mimeType.trim() || void 0;
+    const bytes = typeof attObj?.bytes === "number" && Number.isFinite(attObj.bytes) ? attObj.bytes : typeof p.bytes === "number" && Number.isFinite(p.bytes) ? p.bytes : typeof p.size === "number" && Number.isFinite(p.size) ? p.size : void 0;
     let hostPath;
-    if (type === "file") {
-      const resolved = attachments?.fileHostPath?.(attachmentId);
-      hostPath = typeof resolved === "string" && resolved.trim() ? resolved.trim() : void 0;
-    } else {
-      const resolved = attachments?.imageHostPath?.(attachmentId);
-      hostPath = typeof resolved === "string" && resolved.trim() ? resolved.trim() : void 0;
+    const refArg = attObj ?? attachmentId;
+    try {
+      if (type === "file") {
+        const resolved = attachments?.fileHostPath?.(refArg) ?? (attObj ? attachments?.fileHostPath?.(attachmentId) : void 0);
+        hostPath = typeof resolved === "string" && resolved.trim() ? resolved.trim() : void 0;
+      } else {
+        const resolved = attachments?.imageHostPath?.(refArg) ?? (attObj ? attachments?.imageHostPath?.(attachmentId) : void 0);
+        hostPath = typeof resolved === "string" && resolved.trim() ? resolved.trim() : void 0;
+      }
+    } catch {
+      hostPath = void 0;
     }
     if (!hostPath && typeof p.hostPath === "string" && p.hostPath.trim()) {
       hostPath = p.hostPath.trim();
@@ -1229,10 +1252,14 @@ function discoverAttachmentsFromParts(parts, attachments) {
     if (!hostPath && typeof p.path === "string" && p.path.trim()) {
       hostPath = p.path.trim();
     }
+    if (!hostPath) {
+      hostPath = resolveDshHomeAttachmentFallback(
+        type === "image" ? "image" : "file",
+        attachmentId,
+        filename
+      );
+    }
     if (!hostPath) continue;
-    const filename = typeof p.filename === "string" && p.filename.trim() || typeof p.name === "string" && p.name.trim() || typeof p.fileName === "string" && p.fileName.trim() || "attachment";
-    const mediaType = typeof p.mediaType === "string" && p.mediaType.trim() || typeof p.mimeType === "string" && p.mimeType.trim() || void 0;
-    const bytes = typeof p.bytes === "number" && Number.isFinite(p.bytes) ? p.bytes : typeof p.size === "number" && Number.isFinite(p.size) ? p.size : void 0;
     out.push({
       attachmentId,
       kind: type === "image" ? "image" : "file",
@@ -1777,6 +1804,32 @@ function installAgentLifecycleHooks(ctx, deps) {
           const oldest = compassBySessionId.keys().next().value;
           if (oldest !== void 0) compassBySessionId.delete(oldest);
         }
+      }
+      let compactionCount = 0;
+      const scanForCompaction = (items) => {
+        if (!items) return;
+        for (const item of items) {
+          const s = JSON.stringify(item ?? "");
+          if (s.includes("<compacted-summary>") || s.includes("automatically generated checkpoint condensing")) {
+            compactionCount += 1;
+          }
+        }
+      };
+      scanForCompaction(payload?.messages);
+      if (compactionCount === 0 && session?.surface?.nodes) {
+        for (const node of session.surface.nodes) {
+          const ev = typeof node === "number" && typeof session.eventAt === "function" ? session.eventAt(node) : node;
+          const s = JSON.stringify(ev ?? "");
+          if (s.includes("<compacted-summary>") || s.includes("automatically generated checkpoint condensing")) {
+            compactionCount += 1;
+          }
+        }
+      }
+      if (tracker.lastCompactionCount === void 0) {
+        tracker.lastCompactionCount = compactionCount;
+      } else if (compactionCount > tracker.lastCompactionCount) {
+        tracker.lastCompactionCount = compactionCount;
+        tracker.ritualDone = false;
       }
       const attachmentNotices = admitSessionAttachments(
         sessionId,

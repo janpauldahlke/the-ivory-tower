@@ -511,8 +511,8 @@ test('M3.1 P2 & zero-skill packaging: neutral English header aliases, GFM pipe t
     assert.equal(mdRes.ok, true)
     const md = mdRes.text
 
-    // Header normalizes English aliases (`title`, `subtitle`, `meta`, `date`) + Name fill-in line
-    assert.match(md, /\*\*Consensus Protocols\*\* · CS 244 · Group: Section B · 2026-11-26 · Name: _{10,}/)
+    // Header normalizes English aliases (`title`, `subtitle`, `meta`, `date`) without forcing school "Group:/Klasse:" on neutral `meta` + Name fill-in line
+    assert.match(md, /\*\*Consensus Protocols\*\* · CS 244 · Section B · 2026-11-26 · Name: _{10,}/)
     // Source text retains title
     assert.match(md, /### Excerpt 1: Raft Paper §5\.2/)
     // Valid GFM pipe table with separators between every column and trailing pipes

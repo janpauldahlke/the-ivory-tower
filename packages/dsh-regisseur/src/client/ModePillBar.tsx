@@ -34,12 +34,17 @@ function getLocaleSvc(ctx: Context): ClientLocaleServiceLike | undefined {
 }
 
 function readLocale(ctx: Context, injectedSvc?: ClientLocaleServiceLike): RegisseurLocale {
-  const svc = injectedSvc ?? getLocaleSvc(ctx)
+  const svc = (injectedSvc ?? getLocaleSvc(ctx)) as
+    | (ClientLocaleServiceLike & { getSnapshot?: () => { active?: string; locale?: string } })
+    | undefined
+  const snap = svc?.getSnapshot?.()
   const docLang =
     typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string' && document.documentElement.lang.trim()
       ? document.documentElement.lang.trim()
       : undefined
   const raw =
+    snap?.active ??
+    snap?.locale ??
     svc?.current ??
     svc?.locale ??
     svc?.getLocale?.() ??

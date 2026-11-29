@@ -1248,7 +1248,8 @@ function safeClientGet(ctx, key) {
 }
 function readCurrentLocale(ctx) {
   const locSvc = safeClientGet(ctx, "locale");
-  const explicit = [locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
+  const snap = locSvc?.getSnapshot?.();
+  const explicit = [snap?.active, snap?.locale, locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
     (v) => typeof v === "string" && v.trim().length > 0
   );
   const raw = explicit ?? (typeof navigator !== "undefined" ? navigator.language : "en");

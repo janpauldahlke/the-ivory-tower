@@ -87,8 +87,10 @@ describe('W5-4 #E1 — studio_create_course tail tool', () => {
     assert.match(patch, /working_directory/)
     assert.match(patch, /cd \.\./)
     assert.match(patch, /- id:\s*ui-permission\s*\n\s*disabled:\s*true/)
+    // #W6-1: ui-sidebar-documentpreview MUST stay enabled so clicking presented PDF/DOCX cards opens preview
+    assert.doesNotMatch(patch, /- id:\s*ui-sidebar-documentpreview\s*\n\s*disabled:\s*true/)
+    assert.match(patch, /working in Ivory Tower/)
     for (const id of [
-      'ui-sidebar-documentpreview',
       'ui-sidebar-browser',
       'ui-account-notifications',
       'ui-schedule',

@@ -8,6 +8,7 @@
  * time via `@resvg/resvg-js` (deterministic) so Word renders them with a
  * correct aspect ratio (CR-001).
  */
+import { execFileSync } from 'node:child_process'
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from 'node:zlib'
 import { join } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
@@ -154,8 +155,11 @@ export function probeWebpDimensions(bytes: Buffer): { widthPx: number; heightPx:
 }
 
 /**
- * Zero-new-dep WebP -> PNG normalizer via bundled `@resvg/resvg-js` (`<svg><image href="data:image/webp;base64,..."/></svg>`)
- * so both Typst PDF and OOXML `.docx` render WebP archive images natively (CR-003 §2.4).
+ * WebP -> PNG normalizer (`#W6-2`):
+ * Uses `sharp` bundled in the `@deepseek-ai/dsh` host runtime when available so real
+ * `dsh-attachment-local` WebP images decode with full pixel fidelity (Resvg `usvg`
+ * ignores `data:image/webp` and emits a blank transparent canvas!), falling back to
+ * `Resvg` only in minimal unit-test sandboxes with synthetic 1×1 RIFF stubs.
  */
 export function normalizeWebpAsset(
   bytes: Buffer,
@@ -174,6 +178,39 @@ export function normalizeWebpAsset(
   const webpDims = probeWebpDimensions(bytes) ?? { widthPx: 800, heightPx: 600 }
   const w = Math.max(1, webpDims.widthPx)
   const h = Math.max(1, webpDims.heightPx)
+
+  // 1. Primary decoder: host-bundled `sharp` (real VP8/VP8L/VP8X WebP -> PNG)
+  try {
+    const anchor = process.argv[1] || process.cwd()
+    const script = `
+      const { createRequire } = require("node:module");
+      const fs = require("node:fs");
+      const req = createRequire(process.env.GALLEY_REQ_ANCHOR);
+      const sharp = req("sharp");
+      const input = fs.readFileSync(0);
+      sharp(input).png().toBuffer().then((b) => process.stdout.write(b)).catch(() => process.exit(2));
+    `
+    const decoded = execFileSync(process.execPath, ['-e', script], {
+      input: bytes,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', GALLEY_REQ_ANCHOR: anchor },
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 8_000,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    if (decoded && decoded.length > 0) {
+      const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h }
+      return {
+        bytes: Buffer.from(decoded),
+        mimeType: 'image/png',
+        widthPx: pngDims.widthPx,
+        heightPx: pngDims.heightPx,
+        converted: true,
+      }
+    }
+  } catch {
+    /* fall through to synthetic unit-test fallback when sharp is absent or synthetic RIFF stub */
+  }
+
   try {
     const svgWrapper =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
@@ -876,6 +913,9 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
       if (f.klasse) {
         const cleanVal = f.klasse.replace(/^(?:Group|Klasse)\s*:\s*/i, '')
         metaRows.push({ label: isDe ? 'Klasse' : 'Group', value: cleanVal })
+      }
+      if ((f as { meta?: string }).meta) {
+        metaRows.push({ label: 'Info', value: (f as { meta: string }).meta })
       }
       if (f.datum) metaRows.push({ label: isDe ? 'Datum' : 'Date', value: f.datum })
       if (f.name !== undefined) {

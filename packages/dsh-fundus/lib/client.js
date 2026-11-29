@@ -58,7 +58,11 @@ var STRINGS = {
     insertedNotice: "Inserted into document ({assetId})",
     refInChat: "Reference in chat",
     chatUpload: "Chat upload",
-    closeLightbox: "Close"
+    closeLightbox: "Close",
+    scopeCourse: "This course",
+    scopeAll: "All courses",
+    sortNewest: "Newest first",
+    sortAlpha: "Title A\u2013Z"
   },
   de: {
     tabTitle: "Quellen & Medien",
@@ -85,7 +89,11 @@ var STRINGS = {
     insertedNotice: "In Dokument eingef\xFCgt ({assetId})",
     refInChat: "Im Chat referenzieren",
     chatUpload: "Chat-Upload",
-    closeLightbox: "Schlie\xDFen"
+    closeLightbox: "Schlie\xDFen",
+    scopeCourse: "Dieser Kurs",
+    scopeAll: "Alle Kurse",
+    sortNewest: "Neueste zuerst",
+    sortAlpha: "Titel A\u2013Z"
   }
 };
 function t(locale, key) {
@@ -125,10 +133,12 @@ function useNoopSessions(selector) {
 function useNoopWorkspaces(selector) {
   return selector({ items: [] });
 }
-function readLocaleCode(ctx) {
+function readLocaleCode(ctx, injectedLoc) {
   try {
-    const loc = typeof ctx?.get === "function" ? ctx.get("locale") : void 0;
-    const raw = loc?.current ?? loc?.locale ?? loc?.lang ?? loc?.getLocale?.() ?? (typeof navigator !== "undefined" ? navigator.language : "en");
+    const loc = injectedLoc ?? (typeof ctx?.get === "function" ? ctx.get("locale") : void 0);
+    const snap = loc?.getSnapshot?.();
+    const docLang = typeof document !== "undefined" && typeof document.documentElement?.lang === "string" && document.documentElement.lang.trim() ? document.documentElement.lang.trim() : void 0;
+    const raw = snap?.active ?? snap?.locale ?? loc?.current ?? loc?.locale ?? loc?.lang ?? loc?.getLocale?.() ?? docLang ?? (typeof navigator !== "undefined" ? navigator.language : "en");
     return String(raw).toLowerCase().startsWith("de") ? "de" : "en";
   } catch {
     return "en";
@@ -197,13 +207,27 @@ function FundusPane(props = {}) {
   const [locale, setLocale] = (0, import_react.useState)(() => readLocaleCode(ctx));
   (0, import_react.useEffect)(() => {
     setLocale(readLocaleCode(ctx));
+    let directUnsub;
+    let injectedUnsub;
     try {
       const loc = typeof ctx?.get === "function" ? ctx.get("locale") : void 0;
-      const unsub = loc?.subscribe?.(() => setLocale(readLocaleCode(ctx)));
-      return typeof unsub === "function" ? unsub : void 0;
+      const u = loc?.subscribe?.(() => setLocale(readLocaleCode(ctx, loc)));
+      if (typeof u === "function") directUnsub = u;
+      if (!directUnsub && typeof ctx?.inject === "function") {
+        ;
+        ctx.inject(["locale"], (lCtx) => {
+          const lSvc = lCtx?.locale ?? lCtx?.get?.("locale");
+          setLocale(readLocaleCode(lCtx, lSvc));
+          const iu = lSvc?.subscribe?.(() => setLocale(readLocaleCode(lCtx, lSvc)));
+          if (typeof iu === "function") injectedUnsub = iu;
+        });
+      }
     } catch {
-      return void 0;
     }
+    return () => {
+      directUnsub?.();
+      injectedUnsub?.();
+    };
   }, [ctx]);
   const cleanSessionId = typeof rawSessionId === "string" && rawSessionId.trim() ? rawSessionId.trim() : null;
   const sessionCwd = useSessions((snap) => {
@@ -227,8 +251,15 @@ function FundusPane(props = {}) {
     return typeof first === "string" && first.trim() && first.trim() !== "/" ? first.trim() : null;
   });
   const resolvedCwd = sessionCwd || workspaceCwd || null;
+  const activeCourseTag = (() => {
+    if (!resolvedCwd) return null;
+    const leaf = resolvedCwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+    return leaf.replace(/ä/gi, "ae").replace(/ö/gi, "oe").replace(/ü/gi, "ue").replace(/ß/g, "ss").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || null;
+  })();
   const [query, setQuery] = (0, import_react.useState)("");
   const [filter, setFilter] = (0, import_react.useState)("all");
+  const [courseOnly, setCourseOnly] = (0, import_react.useState)(false);
+  const [sortBy, setSortBy] = (0, import_react.useState)("newest");
   const [hits, setHits] = (0, import_react.useState)([]);
   const [stats, setStats] = (0, import_react.useState)({ sources: 0, passages: 0, media: 0 });
   const [expanded, setExpanded] = (0, import_react.useState)(null);
@@ -244,11 +275,16 @@ function FundusPane(props = {}) {
   const prevSessionBusy = (0, import_react.useRef)(sessionBusy);
   const queryRef = (0, import_react.useRef)(query);
   const filterRef = (0, import_react.useRef)(filter);
+  const courseTagRef = (0, import_react.useRef)(courseOnly ? activeCourseTag : null);
   queryRef.current = query;
   filterRef.current = filter;
-  const load = (0, import_react.useCallback)(async (q, kind) => {
+  courseTagRef.current = courseOnly ? activeCourseTag : null;
+  const load = (0, import_react.useCallback)(async (q, kind, tagFilter) => {
     try {
-      const res = await fetch(`/api/fundus/search?q=${encodeURIComponent(q || "*")}&kind=${kind}&limit=25`);
+      const tagParam = tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : "";
+      const res = await fetch(
+        `/api/fundus/search?q=${encodeURIComponent(q || "*")}&kind=${kind}&limit=40${tagParam}`
+      );
       const json = await res.json();
       setHits(json.hits ?? []);
       if (json.stats) setStats(json.stats);
@@ -277,19 +313,20 @@ function FundusPane(props = {}) {
     }
   }, []);
   const refreshAll = (0, import_react.useCallback)(() => {
-    void load(queryRef.current, filterRef.current);
+    void load(queryRef.current, filterRef.current, courseTagRef.current);
     void loadUnimportedMissions(resolvedCwd);
   }, [load, loadUnimportedMissions, resolvedCwd]);
   (0, import_react.useEffect)(() => {
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void load(query, filter), 150);
+    const tagFilter = courseOnly ? activeCourseTag : null;
+    timer.current = setTimeout(() => void load(query, filter, tagFilter), 150);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [query, filter, load]);
+  }, [query, filter, courseOnly, activeCourseTag, load]);
   (0, import_react.useEffect)(() => {
     void loadUnimportedMissions(resolvedCwd);
-    void load(queryRef.current, filterRef.current);
+    void load(queryRef.current, filterRef.current, courseTagRef.current);
   }, [resolvedCwd, load, loadUnimportedMissions]);
   (0, import_react.useEffect)(() => {
     const wasBusy = prevSessionBusy.current;
@@ -606,10 +643,48 @@ sha256: ${json.quoteSha256 ?? ""}`);
         onChange: (e) => setQuery(e.target.value)
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-pills", children: pills.map(([id, label2]) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: filter === id ? "is-active" : "", onClick: () => setFilter(id), children: label2 }, id)) }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-fundus-pills", style: { justifyContent: "space-between", alignItems: "center" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { style: { display: "inline-flex", gap: 4, flexWrap: "wrap" }, children: [
+        pills.map(([id, label2]) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: filter === id ? "is-active" : "", onClick: () => setFilter(id), children: label2 }, id)),
+        activeCourseTag ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          "button",
+          {
+            type: "button",
+            className: courseOnly ? "is-active" : "",
+            onClick: () => setCourseOnly((v) => !v),
+            title: activeCourseTag,
+            children: courseOnly ? t(locale, "scopeCourse") : t(locale, "scopeAll")
+          }
+        ) : null
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+        "select",
+        {
+          className: "dsh-fundus-btn",
+          value: sortBy,
+          onChange: (e) => setSortBy(e.target.value === "alpha" ? "alpha" : "newest"),
+          style: { padding: "2px 6px" },
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "newest", children: t(locale, "sortNewest") }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "alpha", children: t(locale, "sortAlpha") })
+          ]
+        }
+      )
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-fundus-list", children: [
       !hits.length ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dsh-fundus-empty", children: t(locale, "empty") }) : null,
-      hits.map((hit) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("article", { className: "dsh-fundus-card", onClick: () => void expand(hit), children: [
+      [...hits].sort((a, b) => {
+        if (sortBy === "alpha") return String(a.title ?? "").localeCompare(String(b.title ?? ""));
+        if (!query.trim()) {
+          const aCourse = activeCourseTag && a.tags?.includes(activeCourseTag) ? 1 : 0;
+          const bCourse = activeCourseTag && b.tags?.includes(activeCourseTag) ? 1 : 0;
+          if (bCourse !== aCourse) return bCourse - aCourse;
+        }
+        const ta = String(a.updatedAt ?? "");
+        const tb = String(b.updatedAt ?? "");
+        if (ta && tb && tb !== ta) return tb.localeCompare(ta);
+        return 0;
+      }).map((hit) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("article", { className: "dsh-fundus-card", onClick: () => void expand(hit), children: [
         hit.kind === "media" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
           "img",
           {
@@ -724,7 +799,9 @@ var STYLE = `[data-dsh-fundus],.dsh-fundus-pane{--f-paper:var(--ivory-paper,#FAF
 function resolveLocale(ctx) {
   try {
     const loc = typeof ctx.get === "function" ? ctx.get("locale") : void 0;
-    const raw = loc?.current ?? loc?.locale ?? loc?.lang ?? loc?.getLocale?.() ?? "";
+    const docLang = typeof document !== "undefined" && typeof document.documentElement?.lang === "string" && document.documentElement.lang.trim() ? document.documentElement.lang.trim() : void 0;
+    const snap = loc?.getSnapshot?.();
+    const raw = snap?.active ?? snap?.locale ?? loc?.current ?? loc?.locale ?? loc?.lang ?? loc?.getLocale?.() ?? docLang ?? "";
     return String(raw).toLowerCase().startsWith("de") ? "de" : "en";
   } catch {
     return "en";

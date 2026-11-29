@@ -19,9 +19,23 @@ function resolveLocale(ctx: Context): LocaleCode {
             locale?: string
             lang?: string
             getLocale?: () => string
+            getSnapshot?: () => { active?: string; locale?: string }
           } | undefined)
         : undefined
-    const raw = loc?.current ?? loc?.locale ?? loc?.lang ?? loc?.getLocale?.() ?? ''
+    const docLang =
+      typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string' && document.documentElement.lang.trim()
+        ? document.documentElement.lang.trim()
+        : undefined
+    const snap = loc?.getSnapshot?.()
+    const raw =
+      snap?.active ??
+      snap?.locale ??
+      loc?.current ??
+      loc?.locale ??
+      loc?.lang ??
+      loc?.getLocale?.() ??
+      docLang ??
+      ''
     return String(raw).toLowerCase().startsWith('de') ? 'de' : 'en'
   } catch {
     return 'en'

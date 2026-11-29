@@ -343,6 +343,46 @@ export function mapStoreCode(code: string): string {
 export const MAX_INLINE_NODES = 5000
 export const MAX_INLINE_DEPTH = 3
 
+function coerceWidthCm(rawAsset: Record<string, unknown>): number | undefined {
+  const cand = rawAsset.widthCm ?? rawAsset.width
+  if (typeof cand === 'number' && Number.isFinite(cand) && cand > 0) {
+    return Math.min(18, Math.max(0.8, Math.round(cand * 100) / 100))
+  }
+  if (typeof cand === 'string') {
+    const trimmed = cand.trim().toLowerCase()
+    const cmMatch = /^(\d+(?:\.\d+)?)\s*(?:cm)?$/.exec(trimmed)
+    if (cmMatch) {
+      const v = Number(cmMatch[1])
+      if (Number.isFinite(v) && v > 0) return Math.min(18, Math.max(0.8, Math.round(v * 100) / 100))
+    }
+    const mmMatch = /^(\d+(?:\.\d+)?)\s*mm$/.exec(trimmed)
+    if (mmMatch) {
+      const v = Number(mmMatch[1]) / 10
+      if (Number.isFinite(v) && v > 0) return Math.min(18, Math.max(0.8, Math.round(v * 100) / 100))
+    }
+  }
+  return undefined
+}
+
+export function normalizeSlotInput(rawSlot: LayoutSlot | null | undefined): LayoutSlot {
+  if (!rawSlot || typeof rawSlot !== 'object') return { mode: 'full' }
+  if (rawSlot.asset && typeof rawSlot.asset === 'object') {
+    const coerced = coerceWidthCm(rawSlot.asset as unknown as Record<string, unknown>)
+    if (coerced !== undefined) {
+      return {
+        ...rawSlot,
+        asset: {
+          id: rawSlot.asset.id,
+          path: rawSlot.asset.path,
+          alt: rawSlot.asset.alt ?? '',
+          widthCm: coerced,
+        },
+      }
+    }
+  }
+  return rawSlot
+}
+
 export function validateSlot(slot: LayoutSlot): string | null {
   if (!slot || typeof slot !== 'object') return 'invalid_slot'
   if (slot.mode === 'full' && slot.asset) return 'invalid_slot'
@@ -539,8 +579,10 @@ export function normalizeHeaderFields(rawFields: unknown): Record<string, unknow
   if (subtitle !== undefined && subtitle !== '') out.subtitle = subtitle
   const fach = str(f.fach) ?? str(f.subject)
   if (fach !== undefined) out.fach = fach
-  const klasse = str(f.klasse) ?? str(f.group) ?? str(f.meta)
+  const klasse = str(f.klasse) ?? str(f.group)
   if (klasse !== undefined) out.klasse = klasse
+  const meta = str(f.meta)
+  if (meta !== undefined && meta !== '') out.meta = meta
   const datum = str(f.datum) ?? str(f.date)
   if (datum !== undefined) out.datum = datum
   if ('name' in f && f.name !== undefined && f.name !== null) {
@@ -817,16 +859,23 @@ export function buildBlock(
       message: 'pageBreakBefore must be boolean or null',
     }
   }
-  const slot = (raw.slot as LayoutSlot | null | undefined) ?? { mode: 'full' }
+  const slot = normalizeSlotInput(raw.slot as LayoutSlot | null | undefined)
   const slotErr = validateSlot(slot)
   if (slotErr) return { block: null as unknown as Block, error: slotErr }
-  // Spec 01 §3: header and heading blocks are always { mode: 'full' }.
-  if ((type === 'header' || type === 'heading') && slot.mode !== 'full') {
+  // Spec 01 §3 + #W6-5: heading blocks are always { mode: 'full' }; header additionally allows mini crest/logo media-right / media-left.
+  if (type === 'heading' && slot.mode !== 'full') {
     return {
       block: null as unknown as Block,
       error: 'invalid_block',
       message:
-        'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
+        'heading blocks only support slot.mode="full"; attach media slots to header (media-right/media-left), prose, task, callout, source_text, table, or answer.',
+    }
+  }
+  if (type === 'header' && slot.mode !== 'full' && slot.mode !== 'media-right' && slot.mode !== 'media-left') {
+    return {
+      block: null as unknown as Block,
+      error: 'invalid_block',
+      message: 'header blocks only support slot.mode="full", "media-right", or "media-left".',
     }
   }
   // A media slot references an asset that must already exist in the packet
@@ -2061,13 +2110,24 @@ function planAndSimulateBlockOp(
             b.slot = { mode: 'full' }
             contentTouched = true
           } else {
-            const slotVal = v as LayoutSlot
+            const slotVal = normalizeSlotInput(v as LayoutSlot)
             const e = validateSlot(slotVal)
             if (e) throw new StoreError(e, 'slot')
-            if ((found.block.type === 'header' || found.block.type === 'heading') && slotVal.mode !== 'full') {
+            if (found.block.type === 'heading' && slotVal.mode !== 'full') {
               throw new StoreError(
                 'invalid_block',
-                'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.',
+                'heading blocks only support slot.mode="full"; attach media slots to header (media-right/media-left), prose, task, callout, source_text, table, or answer.',
+              )
+            }
+            if (
+              found.block.type === 'header' &&
+              slotVal.mode !== 'full' &&
+              slotVal.mode !== 'media-right' &&
+              slotVal.mode !== 'media-left'
+            ) {
+              throw new StoreError(
+                'invalid_block',
+                'header blocks only support slot.mode="full", "media-right", or "media-left".',
               )
             }
             if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
@@ -3021,6 +3081,7 @@ function toMarkdown(sheet: GalleySheet, locale?: GalleyLocale): string {
       if (f.subtitle) meta.push(f.subtitle)
       if (f.fach) meta.push(isDe ? `Fach: ${f.fach}` : f.fach)
       if (f.klasse) meta.push(f.klasse.includes(':') ? f.klasse : `${pStr.groupPrefix}${f.klasse}`)
+      if (f.meta) meta.push(f.meta)
       if (f.datum) meta.push(isDe ? `Datum: ${f.datum}` : f.datum)
       if (f.name !== undefined) {
         meta.push(f.name ? `${pStr.namePrefix}${f.name}` : `${pStr.namePrefix}________________________`)

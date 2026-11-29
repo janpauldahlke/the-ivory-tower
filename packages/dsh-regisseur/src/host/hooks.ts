@@ -106,6 +106,25 @@ function discoverAttachmentsFromText(text: string): DiscoveredChatAttachment[] {
   return out
 }
 
+function resolveDshHomeAttachmentFallback(
+  kind: 'file' | 'image',
+  attachmentId: string,
+  filename: string,
+): string | undefined {
+  const dshHome = process.env.DSH_HOME?.trim()
+  if (!dshHome) return undefined
+  const m = /^sha256:([a-f0-9]{64})$/i.exec(attachmentId)
+  if (!m) return undefined
+  const hex = m[1]!.toLowerCase()
+  const prefix = hex.slice(0, 2)
+  if (kind === 'image') {
+    const objPath = `${dshHome}/attachments/v1/objects/${prefix}/${hex}`
+    return objPath
+  }
+  const cleanLeaf = filename.replace(/^.*[/\\]/, '').trim() || 'file'
+  return `${dshHome}/attachments/v1/files/${prefix}/${hex}/${cleanLeaf}`
+}
+
 function discoverAttachmentsFromParts(
   parts: unknown[],
   attachments: AttachmentsServiceLike | undefined,
@@ -122,20 +141,57 @@ function discoverAttachmentsFromParts(
     }
 
     if (type !== 'file' && type !== 'image') continue
+    const attObj =
+      p.attachment && typeof p.attachment === 'object' && !Array.isArray(p.attachment)
+        ? (p.attachment as Record<string, unknown>)
+        : undefined
     const attachmentId =
       (typeof p.attachment === 'string' && p.attachment.trim()) ||
+      (typeof attObj?.attachmentId === 'string' && attObj.attachmentId.trim()) ||
+      (typeof attObj?.id === 'string' && attObj.id.trim()) ||
       (typeof p.attachmentId === 'string' && p.attachmentId.trim()) ||
       (typeof p.id === 'string' && p.id.trim()) ||
       ''
     if (!attachmentId) continue
 
+    const filename =
+      (typeof attObj?.name === 'string' && attObj.name.trim()) ||
+      (typeof attObj?.filename === 'string' && attObj.filename.trim()) ||
+      (typeof p.filename === 'string' && p.filename.trim()) ||
+      (typeof p.name === 'string' && p.name.trim()) ||
+      (typeof p.fileName === 'string' && p.fileName.trim()) ||
+      'attachment'
+    const mediaType =
+      (typeof attObj?.mediaType === 'string' && attObj.mediaType.trim()) ||
+      (typeof attObj?.mimeType === 'string' && attObj.mimeType.trim()) ||
+      (typeof p.mediaType === 'string' && p.mediaType.trim()) ||
+      (typeof p.mimeType === 'string' && p.mimeType.trim()) ||
+      undefined
+    const bytes =
+      typeof attObj?.bytes === 'number' && Number.isFinite(attObj.bytes)
+        ? attObj.bytes
+        : typeof p.bytes === 'number' && Number.isFinite(p.bytes)
+          ? p.bytes
+          : typeof p.size === 'number' && Number.isFinite(p.size)
+            ? p.size
+            : undefined
+
     let hostPath: string | undefined
-    if (type === 'file') {
-      const resolved = attachments?.fileHostPath?.(attachmentId)
-      hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
-    } else {
-      const resolved = attachments?.imageHostPath?.(attachmentId)
-      hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
+    const refArg = attObj ?? attachmentId
+    try {
+      if (type === 'file') {
+        const resolved =
+          (attachments?.fileHostPath as ((r: unknown) => unknown) | undefined)?.(refArg) ??
+          (attObj ? attachments?.fileHostPath?.(attachmentId) : undefined)
+        hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
+      } else {
+        const resolved =
+          (attachments?.imageHostPath as ((r: unknown) => unknown) | undefined)?.(refArg) ??
+          (attObj ? attachments?.imageHostPath?.(attachmentId) : undefined)
+        hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
+      }
+    } catch {
+      hostPath = undefined
     }
     if (!hostPath && typeof p.hostPath === 'string' && p.hostPath.trim()) {
       hostPath = p.hostPath.trim()
@@ -143,23 +199,14 @@ function discoverAttachmentsFromParts(
     if (!hostPath && typeof p.path === 'string' && p.path.trim()) {
       hostPath = p.path.trim()
     }
+    if (!hostPath) {
+      hostPath = resolveDshHomeAttachmentFallback(
+        type === 'image' ? 'image' : 'file',
+        attachmentId,
+        filename,
+      )
+    }
     if (!hostPath) continue
-
-    const filename =
-      (typeof p.filename === 'string' && p.filename.trim()) ||
-      (typeof p.name === 'string' && p.name.trim()) ||
-      (typeof p.fileName === 'string' && p.fileName.trim()) ||
-      'attachment'
-    const mediaType =
-      (typeof p.mediaType === 'string' && p.mediaType.trim()) ||
-      (typeof p.mimeType === 'string' && p.mimeType.trim()) ||
-      undefined
-    const bytes =
-      typeof p.bytes === 'number' && Number.isFinite(p.bytes)
-        ? p.bytes
-        : typeof p.size === 'number' && Number.isFinite(p.size)
-          ? p.size
-          : undefined
 
     out.push({
       attachmentId,
@@ -319,6 +366,7 @@ interface CompassSessionTracker {
   ritualDone: boolean
   lastMode: RegisseurMode
   lastBriefRev: number
+  lastCompactionCount?: number
 }
 
 interface RegisseurSourceMeta {
@@ -940,6 +988,34 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
           const oldest = compassBySessionId.keys().next().value
           if (oldest !== undefined) compassBySessionId.delete(oldest)
         }
+      }
+
+      // #W6-6 — detect new compaction boundary so LANGUAGE LOCK is re-injected once post-compaction
+      let compactionCount = 0
+      const scanForCompaction = (items: Iterable<unknown> | undefined) => {
+        if (!items) return
+        for (const item of items) {
+          const s = JSON.stringify(item ?? '')
+          if (s.includes('<compacted-summary>') || s.includes('automatically generated checkpoint condensing')) {
+            compactionCount += 1
+          }
+        }
+      }
+      scanForCompaction(payload?.messages)
+      if (compactionCount === 0 && session?.surface?.nodes) {
+        for (const node of session.surface.nodes) {
+          const ev = typeof node === 'number' && typeof session.eventAt === 'function' ? session.eventAt(node) : node
+          const s = JSON.stringify(ev ?? '')
+          if (s.includes('<compacted-summary>') || s.includes('automatically generated checkpoint condensing')) {
+            compactionCount += 1
+          }
+        }
+      }
+      if (tracker.lastCompactionCount === undefined) {
+        tracker.lastCompactionCount = compactionCount
+      } else if (compactionCount > tracker.lastCompactionCount) {
+        tracker.lastCompactionCount = compactionCount
+        tracker.ritualDone = false
       }
 
       // W5-5 — first-class chat attachment admission (once per attachmentId)

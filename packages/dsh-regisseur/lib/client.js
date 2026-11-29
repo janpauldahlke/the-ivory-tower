@@ -131,8 +131,9 @@ function getLocaleSvc(ctx) {
 }
 function readLocale(ctx, injectedSvc) {
   const svc = injectedSvc ?? getLocaleSvc(ctx);
+  const snap = svc?.getSnapshot?.();
   const docLang = typeof document !== "undefined" && typeof document.documentElement?.lang === "string" && document.documentElement.lang.trim() ? document.documentElement.lang.trim() : void 0;
-  const raw = svc?.current ?? svc?.locale ?? svc?.getLocale?.() ?? docLang ?? (typeof navigator !== "undefined" ? navigator.language : "en");
+  const raw = snap?.active ?? snap?.locale ?? svc?.current ?? svc?.locale ?? svc?.getLocale?.() ?? docLang ?? (typeof navigator !== "undefined" ? navigator.language : "en");
   return normalizeLocale(raw);
 }
 function resolveSlotRuntime(props) {

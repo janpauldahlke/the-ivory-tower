@@ -145,7 +145,9 @@ function resolvePlatesLocale(ctx) {
   try {
     const target = ctx ?? boundClientCtx;
     const svc = typeof target?.get === "function" ? target.get("locale") : void 0;
-    const raw = svc?.current ?? svc?.locale ?? svc?.lang ?? svc?.getLocale?.() ?? svc?.getSnapshot?.()?.locale ?? (typeof navigator !== "undefined" ? navigator.language : "");
+    const docLang = typeof document !== "undefined" && typeof document.documentElement?.lang === "string" && document.documentElement.lang.trim() ? document.documentElement.lang.trim() : void 0;
+    const snap = svc?.getSnapshot?.();
+    const raw = snap?.active ?? snap?.locale ?? svc?.current ?? svc?.locale ?? svc?.lang ?? svc?.getLocale?.() ?? docLang ?? (typeof navigator !== "undefined" ? navigator.language : "");
     if (String(raw).toLowerCase().startsWith("de")) return "de";
   } catch {
   }

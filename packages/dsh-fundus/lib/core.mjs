@@ -2668,7 +2668,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             heightPx: r.height_px ?? null,
             caption: r.caption ?? "",
             license: r.license,
-            tags
+            tags,
+            ...r.updated_at ? { updatedAt: r.updated_at } : {}
           });
         } else if (r.entry_kind === "source") {
           hits.push({
@@ -2680,7 +2681,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             passageCount: r.passage_count ?? 0,
             license: r.license,
             tags,
-            snippet: (r.snippet ?? "").slice(0, 240)
+            snippet: (r.snippet ?? "").slice(0, 240),
+            ...r.updated_at ? { updatedAt: r.updated_at } : {}
           });
         } else {
           hits.push({
@@ -2693,7 +2695,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
             quoteSha256: r.quote_sha256 ?? "",
             license: r.license,
             tags,
-            snippet: (r.snippet ?? "").slice(0, 240)
+            snippet: (r.snippet ?? "").slice(0, 240),
+            ...r.updated_at ? { updatedAt: r.updated_at } : {}
           });
         }
       }
@@ -2721,7 +2724,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         const exactTotal = this.db.prepare(totalSql).get(...params).c;
         const sql = `
           SELECT s.source_id AS entry_id, 'source' AS entry_kind, s.source_id, s.title, s.citation,
-                 s.license, s.tags_json, s.passage_count,
+                 s.license, s.tags_json, s.passage_count, s.updated_at,
                  (SELECT substr(p.body, 1, 240) FROM passages p WHERE p.source_id = s.source_id ORDER BY p.ordinal ASC LIMIT 1) AS snippet
           FROM sources s
           WHERE 1=1 ${filterSql}

@@ -31,6 +31,10 @@ const STRINGS = {
     refInChat: 'Reference in chat',
     chatUpload: 'Chat upload',
     closeLightbox: 'Close',
+    scopeCourse: 'This course',
+    scopeAll: 'All courses',
+    sortNewest: 'Newest first',
+    sortAlpha: 'Title A–Z',
   },
   de: {
     tabTitle: 'Quellen & Medien',
@@ -58,6 +62,10 @@ const STRINGS = {
     refInChat: 'Im Chat referenzieren',
     chatUpload: 'Chat-Upload',
     closeLightbox: 'Schließen',
+    scopeCourse: 'Dieser Kurs',
+    scopeAll: 'Alle Kurse',
+    sortNewest: 'Neueste zuerst',
+    sortAlpha: 'Titel A–Z',
   },
 } as const
 

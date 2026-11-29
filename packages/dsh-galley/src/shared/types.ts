@@ -128,6 +128,7 @@ export interface HeaderBlock extends BlockBase {
     subtitle?: string
     fach?: string
     klasse?: string
+    meta?: string
     datum?: string
     name?: string
     _unknownKeys?: string[]

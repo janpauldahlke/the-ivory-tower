@@ -102,9 +102,6 @@ function buildHomeCordisPatchYaml(preset) {
 - id: ui-permission
   disabled: true
 
-- id: ui-sidebar-documentpreview
-  disabled: true
-
 - id: ui-sidebar-browser
   disabled: true
 
@@ -390,7 +387,8 @@ function buildWebProfileCordisPatchYaml(preset) {
         config:
           prefix: >-
             You are a meticulous editorial, research, and curriculum co-authoring partner
-            working in a structured document studio. Collaborate as a sharp peer: keep prose
+            working in Ivory Tower, a local-first document, source-archive, and vector-plate
+            studio. Collaborate as a sharp peer: keep prose
             clear, verify primary sources, respect page budgets and house style, and prefer
             dedicated studio tools (such as galley and archive tools) when available. Never
             write or edit files inside .dsh/ directly via filesystem tools. Never call

@@ -51,7 +51,7 @@ type LocaleServiceLike = {
   locale?: string
   lang?: string
   getLocale?: () => string
-  getSnapshot?: () => { locale?: string }
+  getSnapshot?: () => { active?: string; locale?: string }
   subscribe?: (fn: () => void) => (() => void) | void
 }
 
@@ -67,12 +67,19 @@ export function resolvePlatesLocale(ctx?: { get?: (key: string) => unknown } | n
     const svc = (typeof target?.get === 'function' ? target.get('locale') : undefined) as
       | LocaleServiceLike
       | undefined
+    const docLang =
+      typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string' && document.documentElement.lang.trim()
+        ? document.documentElement.lang.trim()
+        : undefined
+    const snap = svc?.getSnapshot?.()
     const raw =
+      snap?.active ??
+      snap?.locale ??
       svc?.current ??
       svc?.locale ??
       svc?.lang ??
       svc?.getLocale?.() ??
-      svc?.getSnapshot?.()?.locale ??
+      docLang ??
       (typeof navigator !== 'undefined' ? navigator.language : '')
     if (String(raw).toLowerCase().startsWith('de')) return 'de'
   } catch {

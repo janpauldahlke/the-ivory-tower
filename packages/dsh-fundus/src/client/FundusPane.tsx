@@ -66,15 +66,27 @@ function useNoopWorkspaces<T>(
   return selector({ items: [] })
 }
 
-function readLocaleCode(ctx?: { get?: (k: string) => unknown }): LocaleCode {
+function readLocaleCode(
+  ctx?: { get?: (k: string) => unknown; inject?: (deps: string[], fn: (c: any) => void) => void },
+  injectedLoc?: LocaleServiceLike,
+): LocaleCode {
   try {
     const loc =
-      typeof ctx?.get === 'function' ? (ctx.get('locale') as LocaleServiceLike | undefined) : undefined
+      injectedLoc ??
+      (typeof ctx?.get === 'function' ? (ctx.get('locale') as LocaleServiceLike | undefined) : undefined)
+    const snap = (loc as (LocaleServiceLike & { getSnapshot?: () => { active?: string; locale?: string } }) | undefined)?.getSnapshot?.()
+    const docLang =
+      typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string' && document.documentElement.lang.trim()
+        ? document.documentElement.lang.trim()
+        : undefined
     const raw =
+      snap?.active ??
+      snap?.locale ??
       loc?.current ??
       loc?.locale ??
       loc?.lang ??
       loc?.getLocale?.() ??
+      docLang ??
       (typeof navigator !== 'undefined' ? navigator.language : 'en')
     return String(raw).toLowerCase().startsWith('de') ? 'de' : 'en'
   } catch {
@@ -148,16 +160,30 @@ export function FundusPane(props: FundusSlotProps = {}) {
     useWorkspaces = useNoopWorkspaces,
   } = props
 
-  const [locale, setLocale] = useState<LocaleCode>(() => readLocaleCode(ctx))
+  const [locale, setLocale] = useState<LocaleCode>(() => readLocaleCode(ctx as any))
   useEffect(() => {
-    setLocale(readLocaleCode(ctx))
+    setLocale(readLocaleCode(ctx as any))
+    let directUnsub: (() => void) | undefined
+    let injectedUnsub: (() => void) | undefined
     try {
       const loc =
         typeof ctx?.get === 'function' ? (ctx.get('locale') as LocaleServiceLike | undefined) : undefined
-      const unsub = loc?.subscribe?.(() => setLocale(readLocaleCode(ctx)))
-      return typeof unsub === 'function' ? unsub : undefined
+      const u = loc?.subscribe?.(() => setLocale(readLocaleCode(ctx as any, loc)))
+      if (typeof u === 'function') directUnsub = u
+      if (!directUnsub && typeof (ctx as any)?.inject === 'function') {
+        ;(ctx as any).inject(['locale'], (lCtx: any) => {
+          const lSvc = (lCtx?.locale ?? lCtx?.get?.('locale')) as LocaleServiceLike | undefined
+          setLocale(readLocaleCode(lCtx, lSvc))
+          const iu = lSvc?.subscribe?.(() => setLocale(readLocaleCode(lCtx, lSvc)))
+          if (typeof iu === 'function') injectedUnsub = iu
+        })
+      }
     } catch {
-      return undefined
+      /* ignore */
+    }
+    return () => {
+      directUnsub?.()
+      injectedUnsub?.()
     }
   }, [ctx])
 
@@ -184,9 +210,23 @@ export function FundusPane(props: FundusSlotProps = {}) {
     return typeof first === 'string' && first.trim() && first.trim() !== '/' ? first.trim() : null
   })
   const resolvedCwd = sessionCwd || workspaceCwd || null
+  const activeCourseTag = (() => {
+    if (!resolvedCwd) return null
+    const leaf = resolvedCwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+    return leaf
+      .replace(/ä/gi, 'ae')
+      .replace(/ö/gi, 'oe')
+      .replace(/ü/gi, 'ue')
+      .replace(/ß/g, 'ss')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || null
+  })()
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [courseOnly, setCourseOnly] = useState(false)
+  const [sortBy, setSortBy] = useState<'newest' | 'alpha'>('newest')
   const [hits, setHits] = useState<Hit[]>([])
   const [stats, setStats] = useState({ sources: 0, passages: 0, media: 0 })
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -203,12 +243,17 @@ export function FundusPane(props: FundusSlotProps = {}) {
   const prevSessionBusy = useRef(sessionBusy)
   const queryRef = useRef(query)
   const filterRef = useRef(filter)
+  const courseTagRef = useRef<string | null>(courseOnly ? activeCourseTag : null)
   queryRef.current = query
   filterRef.current = filter
+  courseTagRef.current = courseOnly ? activeCourseTag : null
 
-  const load = useCallback(async (q: string, kind: Filter) => {
+  const load = useCallback(async (q: string, kind: Filter, tagFilter?: string | null) => {
     try {
-      const res = await fetch(`/api/fundus/search?q=${encodeURIComponent(q || '*')}&kind=${kind}&limit=25`)
+      const tagParam = tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : ''
+      const res = await fetch(
+        `/api/fundus/search?q=${encodeURIComponent(q || '*')}&kind=${kind}&limit=40${tagParam}`,
+      )
       const json = (await res.json()) as { hits?: Hit[]; stats?: typeof stats }
       setHits(json.hits ?? [])
       if (json.stats) setStats(json.stats)
@@ -242,22 +287,23 @@ export function FundusPane(props: FundusSlotProps = {}) {
   }, [])
 
   const refreshAll = useCallback(() => {
-    void load(queryRef.current, filterRef.current)
+    void load(queryRef.current, filterRef.current, courseTagRef.current)
     void loadUnimportedMissions(resolvedCwd)
   }, [load, loadUnimportedMissions, resolvedCwd])
 
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void load(query, filter), 150)
+    const tagFilter = courseOnly ? activeCourseTag : null
+    timer.current = setTimeout(() => void load(query, filter, tagFilter), 150)
     return () => {
       if (timer.current) clearTimeout(timer.current)
     }
-  }, [query, filter, load])
+  }, [query, filter, courseOnly, activeCourseTag, load])
 
   // #E10 — refresh on cwd transitions
   useEffect(() => {
     void loadUnimportedMissions(resolvedCwd)
-    void load(queryRef.current, filterRef.current)
+    void load(queryRef.current, filterRef.current, courseTagRef.current)
   }, [resolvedCwd, load, loadUnimportedMissions])
 
   // #E10 — turn completion (session busy true → false)
@@ -610,16 +656,53 @@ export function FundusPane(props: FundusSlotProps = {}) {
         placeholder={t(locale, 'searchPlaceholder')}
         onChange={(e: { target: { value: string } }) => setQuery(e.target.value)}
       />
-      <div className="dsh-fundus-pills">
-        {pills.map(([id, label]) => (
-          <button key={id} type="button" className={filter === id ? 'is-active' : ''} onClick={() => setFilter(id)}>
-            {label}
-          </button>
-        ))}
+      <div className="dsh-fundus-pills" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+          {pills.map(([id, label]) => (
+            <button key={id} type="button" className={filter === id ? 'is-active' : ''} onClick={() => setFilter(id)}>
+              {label}
+            </button>
+          ))}
+          {activeCourseTag ? (
+            <button
+              type="button"
+              className={courseOnly ? 'is-active' : ''}
+              onClick={() => setCourseOnly((v) => !v)}
+              title={activeCourseTag}
+            >
+              {courseOnly ? t(locale, 'scopeCourse') : t(locale, 'scopeAll')}
+            </button>
+          ) : null}
+        </span>
+        <select
+          className="dsh-fundus-btn"
+          value={sortBy}
+          onChange={(e: { target: { value: string } }) =>
+            setSortBy(e.target.value === 'alpha' ? 'alpha' : 'newest')
+          }
+          style={{ padding: '2px 6px' }}
+        >
+          <option value="newest">{t(locale, 'sortNewest')}</option>
+          <option value="alpha">{t(locale, 'sortAlpha')}</option>
+        </select>
       </div>
       <div className="dsh-fundus-list">
         {!hits.length ? <p className="dsh-fundus-empty">{t(locale, 'empty')}</p> : null}
-        {hits.map((hit) => (
+        {[...hits]
+          .sort((a, b) => {
+            if (sortBy === 'alpha') return String(a.title ?? '').localeCompare(String(b.title ?? ''))
+            // Boost active-course-tagged & chat-upload items to top on browse when timestamps tie
+            if (!query.trim()) {
+              const aCourse = activeCourseTag && a.tags?.includes(activeCourseTag) ? 1 : 0
+              const bCourse = activeCourseTag && b.tags?.includes(activeCourseTag) ? 1 : 0
+              if (bCourse !== aCourse) return bCourse - aCourse
+            }
+            const ta = String((a as any).updatedAt ?? '')
+            const tb = String((b as any).updatedAt ?? '')
+            if (ta && tb && tb !== ta) return tb.localeCompare(ta)
+            return 0
+          })
+          .map((hit) => (
           <article key={hit.id} className="dsh-fundus-card" onClick={() => void expand(hit)}>
             {hit.kind === 'media' ? (
               <img

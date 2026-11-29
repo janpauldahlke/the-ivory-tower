@@ -739,12 +739,16 @@ function wrapSlot(block, body, assets) {
   const slot = block.slot;
   switch (slot?.mode) {
     case "media-right": {
-      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
-      return `#grid(columns: (65%, 35%), column-gutter: 12pt)[${body}][${img}]`;
+      const explicitW = slot.asset?.widthCm;
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, explicitW) : "";
+      const cols = explicitW && Number.isFinite(explicitW) && explicitW > 0 ? `(1fr, ${explicitW}cm)` : `(65%, 35%)`;
+      return `#grid(columns: ${cols}, column-gutter: 12pt)[${body}][${img}]`;
     }
     case "media-left": {
-      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
-      return `#grid(columns: (35%, 65%), column-gutter: 12pt)[${img}][${body}]`;
+      const explicitW = slot.asset?.widthCm;
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, explicitW) : "";
+      const cols = explicitW && Number.isFinite(explicitW) && explicitW > 0 ? `(${explicitW}cm, 1fr)` : `(35%, 65%)`;
+      return `#grid(columns: ${cols}, column-gutter: 12pt)[${img}][${body}]`;
     }
     case "media-below": {
       const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : "";
@@ -785,6 +789,9 @@ function blockTypst(block, index, assets, taskNum, locale) {
         const groupText = f.klasse.includes(":") ? f.klasse : `${pStr.groupPrefix}${f.klasse}`;
         meta.push(`#text(size: 9pt, fill: luma(110), ${typString(groupText)})`);
       }
+      if (f.meta) {
+        meta.push(`#text(size: 9pt, fill: luma(110), ${typString(f.meta)})`);
+      }
       if (f.datum) meta.push(`#text(size: 9pt, fill: luma(110), ${typString(f.datum)})`);
       const right = `[${meta.length ? meta.join("#linebreak()") : ""}]`;
       const left = [];
@@ -794,8 +801,17 @@ function blockTypst(block, index, assets, taskNum, locale) {
         const nameVal = f.name.trim() ? f.name : "________________________";
         left.push(`#text(size: 9pt, fill: luma(110), ${typString(pStr.namePrefix + nameVal)})`);
       }
+      const leftBox = `[${left.length ? `${left.join("#linebreak()")}#linebreak()` : ""}]`;
+      const hdrSlot = block.slot;
+      if (hdrSlot?.asset && (hdrSlot.mode === "media-right" || hdrSlot.mode === "media-left")) {
+        const crestW = hdrSlot.asset.widthCm ?? 1.8;
+        const crestImg = `[${mediaImage(assets, hdrSlot.asset.id, crestW)}]`;
+        const bannerRow = hdrSlot.mode === "media-left" ? `#grid(columns: (${crestW}cm, 1fr, auto), column-gutter: 10pt, align: (horizon, top, top))${crestImg}${leftBox}${right}` : `#grid(columns: (1fr, auto, ${crestW}cm), column-gutter: 10pt, align: (top, top, horizon))${leftBox}${right}${crestImg}`;
+        lines.push(bannerRow, `#rect(width: 100%, height: 0.6pt, fill: luma(170))`);
+        return lines.join("\n");
+      }
       lines.push(
-        `#grid(columns: (1fr, auto), column-gutter: 12pt, align: (top, top))[${left.length ? `${left.join("#linebreak()")}#linebreak()` : ""}]${right}`,
+        `#grid(columns: (1fr, auto), column-gutter: 12pt, align: (top, top))${leftBox}${right}`,
         `#rect(width: 100%, height: 0.6pt, fill: luma(170))`
       );
       break;
@@ -1623,6 +1639,7 @@ import { randomUUID } from "node:crypto";
 import { createHash as createHash2 } from "node:crypto";
 
 // src/host/docx.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { join as join4 } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
@@ -1730,6 +1747,35 @@ function normalizeWebpAsset(bytes, mimeType) {
   const webpDims = probeWebpDimensions(bytes) ?? { widthPx: 800, heightPx: 600 };
   const w = Math.max(1, webpDims.widthPx);
   const h = Math.max(1, webpDims.heightPx);
+  try {
+    const anchor = process.argv[1] || process.cwd();
+    const script = `
+      const { createRequire } = require("node:module");
+      const fs = require("node:fs");
+      const req = createRequire(process.env.GALLEY_REQ_ANCHOR);
+      const sharp = req("sharp");
+      const input = fs.readFileSync(0);
+      sharp(input).png().toBuffer().then((b) => process.stdout.write(b)).catch(() => process.exit(2));
+    `;
+    const decoded = execFileSync2(process.execPath, ["-e", script], {
+      input: bytes,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", GALLEY_REQ_ANCHOR: anchor },
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 8e3,
+      stdio: ["pipe", "pipe", "ignore"]
+    });
+    if (decoded && decoded.length > 0) {
+      const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
+      return {
+        bytes: Buffer.from(decoded),
+        mimeType: "image/png",
+        widthPx: pngDims.widthPx,
+        heightPx: pngDims.heightPx,
+        converted: true
+      };
+    }
+  } catch {
+  }
   try {
     const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
     const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng());
@@ -2216,6 +2262,9 @@ function renderBlockCoreXml(ctx, block, availTwips) {
       if (f.klasse) {
         const cleanVal = f.klasse.replace(/^(?:Group|Klasse)\s*:\s*/i, "");
         metaRows.push({ label: isDe ? "Klasse" : "Group", value: cleanVal });
+      }
+      if (f.meta) {
+        metaRows.push({ label: "Info", value: f.meta });
       }
       if (f.datum) metaRows.push({ label: isDe ? "Datum" : "Date", value: f.datum });
       if (f.name !== void 0) {
@@ -5201,6 +5250,44 @@ function assetBytesForPacket(deps, packet) {
 }
 var MAX_INLINE_NODES = 5e3;
 var MAX_INLINE_DEPTH = 3;
+function coerceWidthCm(rawAsset) {
+  const cand = rawAsset.widthCm ?? rawAsset.width;
+  if (typeof cand === "number" && Number.isFinite(cand) && cand > 0) {
+    return Math.min(18, Math.max(0.8, Math.round(cand * 100) / 100));
+  }
+  if (typeof cand === "string") {
+    const trimmed = cand.trim().toLowerCase();
+    const cmMatch = /^(\d+(?:\.\d+)?)\s*(?:cm)?$/.exec(trimmed);
+    if (cmMatch) {
+      const v = Number(cmMatch[1]);
+      if (Number.isFinite(v) && v > 0) return Math.min(18, Math.max(0.8, Math.round(v * 100) / 100));
+    }
+    const mmMatch = /^(\d+(?:\.\d+)?)\s*mm$/.exec(trimmed);
+    if (mmMatch) {
+      const v = Number(mmMatch[1]) / 10;
+      if (Number.isFinite(v) && v > 0) return Math.min(18, Math.max(0.8, Math.round(v * 100) / 100));
+    }
+  }
+  return void 0;
+}
+function normalizeSlotInput(rawSlot) {
+  if (!rawSlot || typeof rawSlot !== "object") return { mode: "full" };
+  if (rawSlot.asset && typeof rawSlot.asset === "object") {
+    const coerced = coerceWidthCm(rawSlot.asset);
+    if (coerced !== void 0) {
+      return {
+        ...rawSlot,
+        asset: {
+          id: rawSlot.asset.id,
+          path: rawSlot.asset.path,
+          alt: rawSlot.asset.alt ?? "",
+          widthCm: coerced
+        }
+      };
+    }
+  }
+  return rawSlot;
+}
 function validateSlot(slot) {
   if (!slot || typeof slot !== "object") return "invalid_slot";
   if (slot.mode === "full" && slot.asset) return "invalid_slot";
@@ -5356,8 +5443,10 @@ function normalizeHeaderFields(rawFields) {
   if (subtitle !== void 0 && subtitle !== "") out.subtitle = subtitle;
   const fach = str(f.fach) ?? str(f.subject);
   if (fach !== void 0) out.fach = fach;
-  const klasse = str(f.klasse) ?? str(f.group) ?? str(f.meta);
+  const klasse = str(f.klasse) ?? str(f.group);
   if (klasse !== void 0) out.klasse = klasse;
+  const meta = str(f.meta);
+  if (meta !== void 0 && meta !== "") out.meta = meta;
   const datum = str(f.datum) ?? str(f.date);
   if (datum !== void 0) out.datum = datum;
   if ("name" in f && f.name !== void 0 && f.name !== null) {
@@ -5597,14 +5686,21 @@ function buildBlock(packet, raw, origin, opts) {
       message: "pageBreakBefore must be boolean or null"
     };
   }
-  const slot = raw.slot ?? { mode: "full" };
+  const slot = normalizeSlotInput(raw.slot);
   const slotErr = validateSlot(slot);
   if (slotErr) return { block: null, error: slotErr };
-  if ((type === "header" || type === "heading") && slot.mode !== "full") {
+  if (type === "heading" && slot.mode !== "full") {
     return {
       block: null,
       error: "invalid_block",
-      message: 'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
+      message: 'heading blocks only support slot.mode="full"; attach media slots to header (media-right/media-left), prose, task, callout, source_text, table, or answer.'
+    };
+  }
+  if (type === "header" && slot.mode !== "full" && slot.mode !== "media-right" && slot.mode !== "media-left") {
+    return {
+      block: null,
+      error: "invalid_block",
+      message: 'header blocks only support slot.mode="full", "media-right", or "media-left".'
     };
   }
   if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
@@ -6524,13 +6620,19 @@ function planAndSimulateBlockOp(working, sub, ctx) {
             b.slot = { mode: "full" };
             contentTouched = true;
           } else {
-            const slotVal = v;
+            const slotVal = normalizeSlotInput(v);
             const e = validateSlot(slotVal);
             if (e) throw new StoreError(e, "slot");
-            if ((found.block.type === "header" || found.block.type === "heading") && slotVal.mode !== "full") {
+            if (found.block.type === "heading" && slotVal.mode !== "full") {
               throw new StoreError(
                 "invalid_block",
-                'header and heading blocks only support slot.mode="full"; attach media slots to prose, task, callout, source_text, table, or answer.'
+                'heading blocks only support slot.mode="full"; attach media slots to header (media-right/media-left), prose, task, callout, source_text, table, or answer.'
+              );
+            }
+            if (found.block.type === "header" && slotVal.mode !== "full" && slotVal.mode !== "media-right" && slotVal.mode !== "media-left") {
+              throw new StoreError(
+                "invalid_block",
+                'header blocks only support slot.mode="full", "media-right", or "media-left".'
               );
             }
             if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
@@ -7339,6 +7441,7 @@ function toMarkdown(sheet, locale) {
       if (f.subtitle) meta.push(f.subtitle);
       if (f.fach) meta.push(isDe ? `Fach: ${f.fach}` : f.fach);
       if (f.klasse) meta.push(f.klasse.includes(":") ? f.klasse : `${pStr.groupPrefix}${f.klasse}`);
+      if (f.meta) meta.push(f.meta);
       if (f.datum) meta.push(isDe ? `Datum: ${f.datum}` : f.datum);
       if (f.name !== void 0) {
         meta.push(f.name ? `${pStr.namePrefix}${f.name}` : `${pStr.namePrefix}________________________`);

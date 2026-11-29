@@ -614,12 +614,16 @@ function wrapSlot(block: Block, body: string, assets?: Record<string, unknown>):
   const slot = block.slot
   switch (slot?.mode) {
     case 'media-right': {
-      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
-      return `#grid(columns: (65%, 35%), column-gutter: 12pt)[${body}][${img}]`
+      const explicitW = slot.asset?.widthCm
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, explicitW) : ''
+      const cols = explicitW && Number.isFinite(explicitW) && explicitW > 0 ? `(1fr, ${explicitW}cm)` : `(65%, 35%)`
+      return `#grid(columns: ${cols}, column-gutter: 12pt)[${body}][${img}]`
     }
     case 'media-left': {
-      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
-      return `#grid(columns: (35%, 65%), column-gutter: 12pt)[${img}][${body}]`
+      const explicitW = slot.asset?.widthCm
+      const img = slot.asset ? sideSlotMediaImage(assets, slot.asset.id, explicitW) : ''
+      const cols = explicitW && Number.isFinite(explicitW) && explicitW > 0 ? `(${explicitW}cm, 1fr)` : `(35%, 65%)`
+      return `#grid(columns: ${cols}, column-gutter: 12pt)[${img}][${body}]`
     }
     case 'media-below': {
       const img = slot.asset ? mediaImage(assets, slot.asset.id, slot.asset.widthCm) : ''
@@ -674,6 +678,9 @@ export function blockTypst(
         const groupText = f.klasse.includes(':') ? f.klasse : `${pStr.groupPrefix}${f.klasse}`
         meta.push(`#text(size: 9pt, fill: luma(110), ${typString(groupText)})`)
       }
+      if (f.meta) {
+        meta.push(`#text(size: 9pt, fill: luma(110), ${typString(f.meta)})`)
+      }
       if (f.datum) meta.push(`#text(size: 9pt, fill: luma(110), ${typString(f.datum)})`)
       const right = `[${meta.length ? meta.join('#linebreak()') : ''}]`
       const left: string[] = []
@@ -683,9 +690,20 @@ export function blockTypst(
         const nameVal = f.name.trim() ? f.name : '________________________'
         left.push(`#text(size: 9pt, fill: luma(110), ${typString(pStr.namePrefix + nameVal)})`)
       }
+      const leftBox = `[${left.length ? `${left.join('#linebreak()')}#linebreak()` : ''}]`
+      const hdrSlot = block.slot
+      if (hdrSlot?.asset && (hdrSlot.mode === 'media-right' || hdrSlot.mode === 'media-left')) {
+        const crestW = hdrSlot.asset.widthCm ?? 1.8
+        const crestImg = `[${mediaImage(assets, hdrSlot.asset.id, crestW)}]`
+        const bannerRow =
+          hdrSlot.mode === 'media-left'
+            ? `#grid(columns: (${crestW}cm, 1fr, auto), column-gutter: 10pt, align: (horizon, top, top))${crestImg}${leftBox}${right}`
+            : `#grid(columns: (1fr, auto, ${crestW}cm), column-gutter: 10pt, align: (top, top, horizon))${leftBox}${right}${crestImg}`
+        lines.push(bannerRow, `#rect(width: 100%, height: 0.6pt, fill: luma(170))`)
+        return lines.join('\n')
+      }
       lines.push(
-        `#grid(columns: (1fr, auto), column-gutter: 12pt, align: (top, top))` +
-          `[${left.length ? `${left.join('#linebreak()')}#linebreak()` : ''}]${right}`,
+        `#grid(columns: (1fr, auto), column-gutter: 12pt, align: (top, top))${leftBox}${right}`,
         `#rect(width: 100%, height: 0.6pt, fill: luma(170))`,
       )
       break

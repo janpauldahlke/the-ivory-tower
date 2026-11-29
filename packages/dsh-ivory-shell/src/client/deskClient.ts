@@ -469,8 +469,11 @@ export function safeClientGet<T>(ctx: Context, key: string): T | undefined {
 }
 
 export function readCurrentLocale(ctx: Context): IvoryLocale {
-  const locSvc = safeClientGet<Context['locale']>(ctx, 'locale')
-  const explicit = [locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
+  const locSvc = safeClientGet<
+    Context['locale'] & { getSnapshot?: () => { active?: string; locale?: string } }
+  >(ctx, 'locale')
+  const snap = locSvc?.getSnapshot?.()
+  const explicit = [snap?.active, snap?.locale, locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
     (v): v is string => typeof v === 'string' && v.trim().length > 0,
   )
   const raw = explicit ?? (typeof navigator !== 'undefined' ? navigator.language : 'en')
