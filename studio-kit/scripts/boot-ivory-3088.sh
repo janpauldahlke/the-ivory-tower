@@ -5,8 +5,8 @@
 # - Uses `~/.dsh-ivory` as a standalone, self-contained `DSH_HOME` (`~/IvoryTower/Courses` for courses).
 # - Copies credentials/env once (`cp -p`, never `ln -s`) and configures `llm-pi-ai` (`llama-local`,
 #   `ollama-local`, `openrouter`) in `~/.dsh-ivory/cordis.patch.yml`.
-# - Installs studio bricks via real `npm pack` `.tgz` tarballs + `dsh plugin --profile web add`
-#   (zero `link:` folder symlinks).
+# - Installs studio bricks via real `pnpm pack` `.tgz` tarballs + `dsh plugin --profile web add`
+#   (zero `link:` folder symlinks; `pnpm pack` rewrites `"workspace:*"` → concrete versions).
 #
 # Usage:
 #   ./studio-kit/scripts/boot-ivory-3088.sh                 # boot persistent Studio on :3088
@@ -15,6 +15,7 @@
 set -eu
 
 DEV_ROOT="/home/hagbard/dev"
+MONOREPO_ROOT="${DEV_ROOT}/the-ivory-tower"
 SOURCE_DSH_HOME="${HOME}/.dsh"
 IVORY_HOME="${DSH_IVORY_HOME:-${HOME}/.dsh-ivory}"
 COURSES_ROOT="${IVORY_COURSES_ROOT:-${HOME}/IvoryTower/Courses}"
@@ -172,12 +173,20 @@ sync_tarball_packages() {
     dsh-ivory-shell \
     dsh-regisseur
   do
-    pkg_dir="$DEV_ROOT/$pkg"
+    # Prefer monorepo packages/<brick>; fall back to standalone ~/dev/<brick>
+    if [ -f "$MONOREPO_ROOT/packages/$pkg/package.json" ]; then
+      pkg_dir="$MONOREPO_ROOT/packages/$pkg"
+    elif [ -f "$DEV_ROOT/$pkg/package.json" ]; then
+      pkg_dir="$DEV_ROOT/$pkg"
+    else
+      echo "[ivory-3088] SKIP $pkg (not found in monorepo or $DEV_ROOT)" >&2
+      continue
+    fi
     if [ -f "$pkg_dir/lib/index.js" ]; then
-      echo "[ivory-3088] packing $pkg -> $TARBALL_DIR"
-      tgz_name=$(cd "$pkg_dir" && npm pack --quiet --pack-destination "$TARBALL_DIR" | tail -n 1)
+      echo "[ivory-3088] packing $pkg ($pkg_dir) -> $TARBALL_DIR"
+      tgz_path=$(cd "$pkg_dir" && pnpm pack --pack-destination "$TARBALL_DIR" | tail -n 1)
       rm -rf "${IVORY_HOME:?}/profiles/web/node_modules/${pkg:?}"
-      set -- "$@" "$TARBALL_DIR/$tgz_name"
+      set -- "$@" "$tgz_path"
     fi
   done
 

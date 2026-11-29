@@ -39,9 +39,17 @@ fi
 
 unset LLAMA_API_KEY LLAMA_API_KEY_FILE
 
-# Install/refresh current brick in the isolated web profile (never touches ~/.dsh).
+# Pack current brick via pnpm pack (rewrites "workspace:*" → concrete versions) into an
+# isolated tarball dir, then install the .tgz (never add a workspace folder path — that
+# would leave EUNSUPPORTEDPROTOCOL for dsh plugin add).
+TARBALL_DIR="${IVORY_DSH_HOME}/tarballs"
+mkdir -p "$TARBALL_DIR"
+rm -f "${TARBALL_DIR:?}"/*.tgz
+echo "[ivory-3090] packing $DIR -> $TARBALL_DIR"
+TGZ_PATH=$(cd "$DIR" && pnpm pack --pack-destination "$TARBALL_DIR" | tail -n 1)
+echo "[ivory-3090] installing $TGZ_PATH into $IVORY_DSH_HOME/profiles/web"
 env -u DSH_WEB_URL -u DSH_SHELL -u DSH_SESSION_ID -u DSH_PROFILE -u DSH_PROFILE_DIR \
-  DSH_HOME="$IVORY_DSH_HOME" dsh plugin --profile web add "$DIR"
+  DSH_HOME="$IVORY_DSH_HOME" dsh plugin --profile web add "$TGZ_PATH"
 
 if [ "${1:-}" = "--dump-config" ]; then
   shift

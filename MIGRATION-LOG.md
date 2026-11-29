@@ -86,3 +86,80 @@
   - Removed legacy standalone `packages/dsh-web-discovery/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-web-discovery/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `89/89` smoke-m7 checks green; `compare-pack.mjs --brick dsh-web-discovery` green (`10` files exact match).
+
+## Phase 4 — Whole-Workspace Acceptance & Isolated `:3090` Smoke
+
+### 4.1 Launcher Script Updates
+- `studio-kit/scripts/boot-ivory-3088.sh`: `sync_tarball_packages()` now resolves `packages/$pkg` inside `/home/hagbard/dev/the-ivory-tower` first (fallback `$DEV_ROOT/$pkg`) and packs via **`pnpm pack --pack-destination "$TARBALL_DIR"`** (never `npm pack`). Does **not** boot `:3088`.
+- `studio-kit/scripts/boot-3090.sh`: packs the target brick via **`pnpm pack`** into `$IVORY_DSH_HOME/tarballs` before `dsh plugin --profile web add` (safe for `workspace:*`).
+
+### 4.2 Whole-Workspace Gate
+- `npm test` — `6/6` green (umbrella + compare-pack unit tests).
+- `pnpm run build:packages` — `10/10` packages built green.
+- `pnpm run test:packages` — all package tests + `dsh-web-missions` smoke green.
+- `node migration/compare-pack.mjs --require-all-10` — **10/10** tarball & manifest parity verified.
+
+### 4.3 Isolated `:3090` Full-Stack Tarball Smoke
+- Packed `#2..#10` (`9` runtime Studio bundles) via `pnpm pack` into `/tmp/wave1-smoke/tarballs`.
+- Installed into `DSH_HOME="/tmp/wave1-smoke/dsh-home"` (`dsh plugin --profile web add …/*.tgz`).
+- `dsh --profile web --dump-config` listed all 9 studio plugins.
+- Booted `dsh web --port 3090 --no-open` as PID `73284`; HTTP `200` health JSON:
+  - `/api/ivory-shell/status` → `ok:true`, `version:"0.1.2"`, `galleyMounted:true`
+  - `/api/regisseur/health` → `ok:true`, **`tailToolCount:10`**, `providers:["fundus","plates"]`
+  - `/api/fundus/health` → `ok:true`, `version:"0.1.5"`
+  - `/api/plates/health` → `ok:true`, `version:"0.1.3"`, `galleyMounted:true`
+  - `/api/galley/health` → `ok:true`, `version:"0.2.7"`, `arm:"native"`
+- Killed **only** PID `73284`; `ss -ltn 'sport = :3090'` empty; removed `/tmp/wave1-smoke`.
+
+### 4.4 Native History Check (`git log --oneline -n 3 -- packages/<brick>`)
+```
+### packages/dsh-build-tools
+dc43321 wave1: wire dsh-build-tools into workspace
+24224e4 0.2.0: remove soft prepare fallback ...
+470a9f8 Export ./package.json; document the dsh plugin zoo ...
+
+### packages/dsh-galley
+3b194ff wave1: wire dsh-galley into workspace and record pilot receipts
+6de412c feat(0.2.7): open GBNF bag schemas ...
+9104fa8 feat(0.2.6): close Wave-2 dogfood ...
+
+### packages/dsh-fundus
+419f311 wave1: wire dsh-fundus into workspace
+dd115ce feat(0.1.5): preprocess .wiki intake ...
+cf26ca5 feat(0.1.4): add fundus_stage_media ...
+
+### packages/dsh-plates
+465ffa7 wave1: wire dsh-plates into workspace
+d7eec2c feat(0.1.3): forward human actor on UI insert ...
+8389af0 feat(0.1.2): widen venn-2 ellipses ...
+
+### packages/dsh-compaction-studio
+463f6da wave1: wire dsh-compaction-studio into workspace
+599ddfd fix(prompt): cite canonical studio IDs ... (0.1.1)
+eb7e7cd feat(host): wire v0.1.0 Cordis global llm/stream ...
+
+### packages/dsh-galley-templates
+90e8ea6 wave1: wire dsh-galley-templates into workspace
+92f486b fix: return disposer from Cordis ctx.effect ...
+52fa0b6 feat(m1): template & preflight pack companion ...
+
+### packages/dsh-ivory-shell
+30dac39 wave1: wire dsh-ivory-shell into workspace
+3b0e6d8 feat(0.1.2): hide coder trajectory chrome ...
+def88e5 feat(0.1.1): unblock mid-turn nav ...
+
+### packages/dsh-regisseur
+026db0a wave1: wire dsh-regisseur into workspace
+44df2f8 feat(0.1.2): make studio_brief op optional ...
+2c29239 fix(0.1.2): delegate around-dispatch tools/execute waterfall ...
+
+### packages/dsh-web-missions
+c01e95d wave1: wire dsh-web-missions into workspace
+437918e Add P_01 provenance ...
+fe72cb8 docs hygiene
+
+### packages/dsh-web-discovery
+25c2586 wave1: wire dsh-web-discovery into workspace
+d32efa9 release: 1.1.0 — Serper primary discovery engine.
+932319e fix: prefer profile SERPER_API_KEY over cwd config.
+```
