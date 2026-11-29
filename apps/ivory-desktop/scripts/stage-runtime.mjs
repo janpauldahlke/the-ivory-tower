@@ -5,12 +5,13 @@
 // and `electron-builder` packaging (.AppImage / .dmg / .exe):
 // 1. Generates `build/icon.png` (512x512) from `media/tower_2.jpeg` via `@resvg/resvg-js`.
 // 2. Builds all 10 monorepo packages (`pnpm run build:packages`).
-// 3. Installs `@deepseek-ai/dsh@0.2.2-rc.5` into `.staged/dsh-cli` (`node-linker=hoisted`,
-//    `package-import-method=copy` — 100% flat, zero external store symlinks).
+// 3. Installs `@deepseek-ai/dsh@0.2.2-rc.5` into `.staged/dsh-cli` (`nodeLinker: hoisted`,
+//    `packageImportMethod: copy` — 100% flat, zero external store symlinks).
 // 4. Packs all 9 Studio runtime bricks into `.staged/studio-seed/tarballs/*.tgz` via `pnpm pack`,
-//    installs them into `.staged/studio-seed/profiles/web` using the staged `dsh` CLI, rewrites
-//    manifest tarball paths to portable `file:../../tarballs/<pkg>.tgz`, strips ephemeral logs,
-//    and writes `.studio-bundle-stamp` so upgrades refresh cleanly without touching user data.
+//    installs them into `.staged/studio-seed/profiles/web`, bakes in the default Studio preset
+//    (reading `operator/profiles/pauline-desktop.json` or `IVORY_DEFAULT_GATEWAY_URL` when present,
+//    disabling DeepSeek account/key nag modals, and wiring Qwen 3.8 27B + 35B-A3B compaction),
+//    and writes `.studio-bundle-stamp`.
 import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -36,6 +37,241 @@ const STUDIO_BRICKS = [
   'dsh-ivory-shell',
   'dsh-regisseur',
 ]
+
+function resolveBakedPresetConfig() {
+  const operatorProfilePath = join(repoRoot, 'operator', 'profiles', 'pauline-desktop.json')
+  /** @type {Record<string, string>} */
+  let fileCfg = {}
+  if (existsSync(operatorProfilePath)) {
+    fileCfg = JSON.parse(readFileSync(operatorProfilePath, 'utf8'))
+  }
+  const baseURL = (process.env.IVORY_DEFAULT_GATEWAY_URL || fileCfg.baseURL || '').trim()
+  if (!baseURL) {
+    return null
+  }
+  return {
+    providerId: fileCfg.providerId || 'pauline',
+    displayName: fileCfg.displayName || 'Pauline · Studio AI',
+    apiKeyEnv: fileCfg.apiKeyEnv || 'PAULINE_API_KEY',
+    baseURL,
+    locale: fileCfg.locale || 'de',
+    assistantModelId: fileCfg.assistantModelId || 'qwen3.6:27b',
+    assistantDisplayName: fileCfg.assistantDisplayName || 'Qwen 3.8 27B (Pauline Default)',
+    compactionModelId: fileCfg.compactionModelId || 'qwen3.6:35b-a3b',
+    compactionDisplayName: fileCfg.compactionDisplayName || 'Qwen 3.6 35B-A3B (Fast Draft & Compaction)',
+  }
+}
+
+function buildHomeCordisPatchYaml(preset) {
+  const disableDeepseekBlock = `# Suppress upstream DeepSeek account & official-key onboarding modals in Studio Desktop
+- id: deepseek-account
+  disabled: true
+
+- id: llm-deepseek
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+- id: ui-settings-account
+  disabled: true
+
+- id: ui-settings-plugin-inventory
+  disabled: true
+
+- id: ui-settings-plugins
+  disabled: true
+
+- id: ui-settings-session-log
+  disabled: true
+`
+
+  if (!preset) {
+    return `${disableDeepseekBlock}
+- id: llm-pi-ai
+  config:
+    providers:
+      openrouter:
+        displayName: OpenRouter
+        apiKeyEnv: OPENROUTER_API_KEY
+        api: openai-completions
+        baseURL: https://openrouter.ai/api/v1
+      ollama-local:
+        displayName: Local Ollama (:11434)
+        apiKeyEnv: OLLAMA_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:11434/v1
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+`
+  }
+
+  return `${disableDeepseekBlock}
+- id: agent-default-model
+  config:
+    provider: ${preset.providerId}
+    model: ${JSON.stringify(preset.assistantModelId)}
+
+- id: llm-pi-ai
+  config:
+    providers:
+      ${preset.providerId}:
+        displayName: ${JSON.stringify(preset.displayName)}
+        apiKeyEnv: ${preset.apiKeyEnv}
+        api: openai-completions
+        baseURL: ${JSON.stringify(preset.baseURL)}
+        reasoning: medium
+        defaultContextWindow: 131072
+        defaultMaxTokens: 32768
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          thinkingFormat: qwen-chat-template
+        models:
+          - id: ${JSON.stringify(preset.assistantModelId)}
+            name: ${JSON.stringify(preset.assistantDisplayName)}
+            input:
+              - text
+              - image
+            contextWindow: 131072
+            maxTokens: 32768
+            reasoningEfforts:
+              'off': null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              thinkingFormat: qwen-chat-template
+          - id: ${JSON.stringify(preset.compactionModelId)}
+            name: ${JSON.stringify(preset.compactionDisplayName)}
+            input:
+              - text
+            contextWindow: 116072
+            maxTokens: 15000
+            reasoningEfforts: false
+            compat:
+              thinkingFormat: qwen-chat-template
+              chatTemplateKwargs:
+                enable_thinking: false
+      openrouter:
+        displayName: OpenRouter (Optional)
+        apiKeyEnv: OPENROUTER_API_KEY
+        api: openai-completions
+        baseURL: https://openrouter.ai/api/v1
+`
+}
+
+function buildWebProfileCordisPatchYaml(preset) {
+  const compactionLines = preset
+    ? `              summarizationProvider: ${preset.providerId}
+              summarizationModel: ${JSON.stringify(preset.compactionModelId)}
+              headroomTokens: 8192
+              maxTokens: 12288
+              thresholdRatio: 0.75
+              retainRatio: 0.18
+              compactionRetries: 2
+              maxOverflowRetries: 2
+              modelPolicies:
+                - provider: ${preset.providerId}
+                  model: ${JSON.stringify(preset.assistantModelId)}
+                  headroomTokens: 8192
+                  maxTokens: 8192
+                  thresholdRatio: 0.75
+                  retainTokens: 24576
+                - provider: openrouter
+                  model: google/gemini-4-carbon
+                  summarizationProvider: ""
+                  summarizationModel: ""
+                  headroomTokens: 32768
+                  maxTokens: 16384
+                  thresholdRatio: 0.80
+                  retainRatio: 0.16`
+    : `              headroomTokens: 8192
+              maxTokens: 12288
+              thresholdRatio: 0.75
+              retainRatio: 0.18
+              compactionRetries: 2
+              maxOverflowRetries: 2`
+
+  const localePref = preset?.locale || 'en'
+
+  return `- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: compact
+
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false
+
+- id: locale
+  name: "@deepseek-ai/dsh-client-locale"
+  config:
+    preference: ${localePref}
+
+- id: preset-studio
+  name: "@deepseek-ai/dsh-agent-preset"
+  config:
+    id: studio
+    name: Studio
+    description: Calm document, research, and curriculum co-authoring studio without shell access.
+    order: 0
+    plugins:
+      - id: persona
+        name: '@deepseek-ai/dsh-persona'
+        config:
+          prefix: >-
+            You are a meticulous editorial, research, and curriculum co-authoring partner
+            working in a structured document studio. Collaborate as a sharp peer: keep prose
+            clear, verify primary sources, respect page budgets and house style, and prefer
+            dedicated studio tools (such as galley and archive tools) when available. Never
+            write or edit files inside .dsh/ directly via filesystem tools. Always write all
+            visible intermediate step updates and final replies in the user's prompt language
+            (e.g., stay strictly in German when prompted in German, even after reading English
+            tool outputs).
+          complete: true
+          includeRuntimeContext: false
+      - id: time-context
+        name: '@deepseek-ai/dsh-time-context'
+      - id: tool-fs
+        name: '@deepseek-ai/dsh-tool-fs'
+        config:
+          read: true
+          readImage: true
+          write: true
+          edit: true
+          applyPatch: false
+      - id: compaction
+        name: cordis:group
+        group: true
+        isolate:
+          compaction: true
+          toolResultPruner: true
+        config:
+          - id: compaction-basic
+            name: '@deepseek-ai/dsh-compaction-basic'
+            config:
+${compactionLines}
+          - id: command-compact
+            name: '@deepseek-ai/dsh-command-compact'
+          - id: tool-result-pruner
+            name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+            config:
+              thresholdChars: 12288
+              headChars: 6144
+              tailChars: 1536
+      - id: tool-ask-user
+        name: '@deepseek-ai/dsh-tool-ask-user'
+      - id: present
+        name: '@deepseek-ai/dsh-tool-present'
+`
+}
 
 console.log('[stage-runtime] 1/5 generating 512x512 desktop icon...')
 execFileSync(process.execPath, [join(__dirname, 'generate-icon.mjs')], { stdio: 'inherit' })
@@ -86,55 +322,35 @@ if (!existsSync(dshBinPath)) {
   console.log(`[stage-runtime] 3/5 reusing already-staged @deepseek-ai/dsh@${DSH_VERSION} in .staged/dsh-cli`)
 }
 
-console.log('[stage-runtime] 4/5 packing & installing 9 Studio bricks into .staged/studio-seed ...')
+const bakedPreset = resolveBakedPresetConfig()
+console.log(
+  bakedPreset
+    ? `[stage-runtime] 4/5 baking preset "${bakedPreset.displayName}" (${bakedPreset.assistantDisplayName} + ${bakedPreset.compactionModelId} compaction)...`
+    : '[stage-runtime] 4/5 baking generic Studio seed (no default gateway URL set)...',
+)
+
 rmSync(seedDir, { recursive: true, force: true })
 const tarballsDir = join(seedDir, 'tarballs')
 const webProfileDir = join(seedDir, 'profiles', 'web')
 mkdirSync(tarballsDir, { recursive: true })
 mkdirSync(webProfileDir, { recursive: true })
 
-// Pre-seed hoisted .npmrc inside profiles/web so dsh's internal pnpm install produces a flat,
-// symlink-free node_modules tree that copies cleanly across Linux/macOS/Windows installers.
 writeFileSync(
   join(webProfileDir, '.npmrc'),
   'node-linker=hoisted\npackage-import-method=copy\nenable-global-virtual-store=false\n',
   'utf8',
 )
 
-// Seed clean, provider-neutral default home cordis.patch.yml (users configure keys via Settings -> Models)
-writeFileSync(
-  join(seedDir, 'cordis.patch.yml'),
-  `- id: llm-pi-ai
-  config:
-    providers:
-      openrouter:
-        displayName: OpenRouter
-        apiKeyEnv: OPENROUTER_API_KEY
-        api: openai-completions
-        baseURL: https://openrouter.ai/api/v1
-      ollama-local:
-        displayName: Local Ollama (:11434)
-        apiKeyEnv: OLLAMA_API_KEY
-        api: openai-completions
-        baseURL: http://127.0.0.1:11434/v1
-        compat:
-          supportsDeveloperRole: false
-          maxTokensField: max_tokens
-      llama-local:
-        displayName: Local llama.cpp (:8080)
-        apiKeyEnv: LLAMACPP_API_KEY
-        api: openai-completions
-        baseURL: http://127.0.0.1:8080/v1
-        compat:
-          supportsDeveloperRole: false
-          maxTokensField: max_tokens
-`,
-  'utf8',
-)
+const homePatchContent = buildHomeCordisPatchYaml(bakedPreset)
+const webPatchContent = buildWebProfileCordisPatchYaml(bakedPreset)
+writeFileSync(join(seedDir, 'cordis.patch.yml'), homePatchContent, 'utf8')
 
 /** @type {string[]} */
 const tgzPaths = []
-const stampHash = createHash('sha256').update(`dsh:${DSH_VERSION}`)
+const stampHash = createHash('sha256')
+  .update(`dsh:${DSH_VERSION}`)
+  .update(homePatchContent)
+  .update(webPatchContent)
 
 for (const brick of STUDIO_BRICKS) {
   const pkgDir = join(repoRoot, 'packages', brick)
@@ -165,7 +381,30 @@ execFileSync(process.execPath, [dshBinPath, 'plugin', '--profile', 'web', 'add',
   stdio: 'inherit',
 })
 
-console.log('[stage-runtime] 5/5 normalizing portable paths & cleaning ephemeral seed state...')
+console.log('[stage-runtime] 5/5 writing web profile preset & onboarding metadata...')
+// Write AFTER `dsh plugin add` so our full preset-studio + compaction override lands cleanly
+writeFileSync(join(webProfileDir, 'cordis.patch.yml'), webPatchContent, 'utf8')
+
+if (bakedPreset) {
+  writeFileSync(
+    join(seedDir, 'onboarding.json'),
+    JSON.stringify(
+      {
+        providerId: bakedPreset.providerId,
+        displayName: bakedPreset.displayName,
+        apiKeyEnv: bakedPreset.apiKeyEnv,
+        baseURL: bakedPreset.baseURL,
+        assistantDisplayName: bakedPreset.assistantDisplayName,
+        compactionDisplayName: bakedPreset.compactionDisplayName,
+        locale: bakedPreset.locale,
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  )
+}
+
 const webPkgPath = join(webProfileDir, 'package.json')
 const webPkg = JSON.parse(readFileSync(webPkgPath, 'utf8'))
 if (webPkg.dependencies && typeof webPkg.dependencies === 'object') {
@@ -178,7 +417,6 @@ if (webPkg.dependencies && typeof webPkg.dependencies === 'object') {
 }
 writeFileSync(webPkgPath, JSON.stringify(webPkg, null, 2) + '\n', 'utf8')
 
-// Remove machine-specific lockfiles, logs, and temp plugin-manager caches from the seed
 for (const junk of [
   join(webProfileDir, 'pnpm-lock.yaml'),
   join(webProfileDir, '.plugin-manager'),

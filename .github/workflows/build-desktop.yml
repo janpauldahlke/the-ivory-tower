@@ -2,6 +2,11 @@ name: Build Desktop Installers
 
 on:
   workflow_dispatch:
+    inputs:
+      gateway_url:
+        description: 'Optional default OpenAI-compatible gateway URL baked into Pauline/Studio preset'
+        required: false
+        type: string
   push:
     tags:
       - 'desktop-v*'
@@ -32,6 +37,7 @@ jobs:
 
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      IVORY_DEFAULT_GATEWAY_URL: ${{ inputs.gateway_url || vars.IVORY_DEFAULT_GATEWAY_URL }}
 
     steps:
       - name: Checkout monorepo
