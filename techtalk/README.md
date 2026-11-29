@@ -18,12 +18,12 @@ node techtalk/log-slice.mjs \
   --wall-min <N> --tests <INCREMENTAL_N> --defects <N> --usd <0.00> --notes '...'
 ```
 
-## Snapshot Summary (Through Wave-1 Monorepo Consolidation)
+## Snapshot Summary (Through Wave-5 Hybrid Weld & `IvoryTower-0.2.1` Desktop Build)
 
 | Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Actual / Est. USD |
 |---|---:|---:|---:|---:|---:|
-| `carbon` | 36 | 749.0 | 212 | 99 | $173.40 |
+| `carbon` | 37 | 804.0 | 212 | 105 | $187.13 |
 | `qwen38-local` | 3 | 50.0 | 5 | 5 | $0.00 |
-| `cursor-auto` | 13 | 193.5 | 73 | 14 | $0.00 |
+| `cursor-auto` | 18 | 255.5 | 104 | 16 | $0.00 |
 | `fable-5.2-max` | 1 | 12.0 | 0 | 6 | $5.00 |
-| **Total** | **53** | **1004.5** | **290** | **124** | **$178.40 / $200.00** |
+| **Total** | **59** | **1121.5** | **321** | **132** | **$192.13 / $200.00** |
