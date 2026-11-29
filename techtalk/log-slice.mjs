@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Ivory Tower — Engineering & Tech-Talk Telemetry CLI (`metrics/ledger.jsonl`).
+ * Ivory Tower — Engineering & Tech-Talk Telemetry CLI (`techtalk/ledger.jsonl` + Cursor CSV).
  *
  * Modes:
- * 1. Append one slice row (NOTE: `--tests` is INCREMENTAL new tests added in this slice, not cumulative suite size!):
- *    node studio-kit/metrics/log-slice.mjs \
- *      --brick dsh-plates --slice m1 --engine cursor-auto \
- *      --wall-min 55 --usd 0.00 --tests 24 --defects 6 --notes "..."
+ * 1. Append one slice row (NOTE: `--tests` is INCREMENTAL new tests added in this slice!):
+ *    node techtalk/log-slice.mjs \
+ *      --brick dsh-morgue --slice wave7 --engine cursor-auto \
+ *      --wall-min 9 --usd 0.00 --tests 22 --defects 0 --notes "..."
  *
- * 2. Print curated Markdown summary tables (by Engine Lane + by Brick) for tech-talk slides:
- *    node studio-kit/metrics/log-slice.mjs --summary
+ * 2. Print curated Markdown summary tables (by Engine Lane + Cursor CSV Token Audit + by Brick):
+ *    node techtalk/log-slice.mjs --summary
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ledgerPath = join(__dirname, 'ledger.jsonl')
+const cursorCsvPath = join(__dirname, 'cursor-usage-events-2026-11-29.csv')
 
 function parseArgs(argv) {
   const out = {}
@@ -30,6 +31,34 @@ function parseArgs(argv) {
   return out
 }
 
+function parseCsvLine(line) {
+  const out = []
+  let cur = ''
+  let inQ = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"'
+        i += 1
+      } else if (ch === '"') {
+        inQ = false
+      } else {
+        cur += ch
+      }
+    } else if (ch === '"') {
+      inQ = true
+    } else if (ch === ',') {
+      out.push(cur)
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur)
+  return out
+}
+
 function readLedger() {
   if (!existsSync(ledgerPath)) return []
   return readFileSync(ledgerPath, 'utf8')
@@ -37,6 +66,66 @@ function readLedger() {
     .map((l) => l.trim())
     .filter(Boolean)
     .map((l) => JSON.parse(l))
+}
+
+function summarizeCursorCsv() {
+  if (!existsSync(cursorCsvPath)) return null
+  const lines = readFileSync(cursorCsvPath, 'utf8').trim().split(/\r?\n/)
+  if (lines.length < 2) return null
+  const headers = parseCsvLine(lines[0])
+  const idx = Object.fromEntries(headers.map((h, i) => [h, i]))
+  const byModel = new Map()
+  let totalEvents = 0
+  let totalTok = 0
+  let totalCacheRead = 0
+  let totalInput = 0
+  let totalOut = 0
+
+  for (const rawLine of lines.slice(1)) {
+    if (!rawLine.trim()) continue
+    const r = parseCsvLine(rawLine)
+    const model = r[idx.Model] || 'unknown'
+    const inCacheWrite = Number(r[idx['Input (w/ Cache Write)']] || 0)
+    const inNoCache = Number(r[idx['Input (w/o Cache Write)']] || 0)
+    const cacheRead = Number(r[idx['Cache Read']] || 0)
+    const outTok = Number(r[idx['Output Tokens']] || 0)
+    const tot = Number(r[idx['Total Tokens']] || 0)
+
+    const bucket =
+      model === 'auto'
+        ? 'Cursor Auto (Lane-2 Welders)'
+        : model.includes('fable')
+          ? 'Claude Fable 5.2 Max (2× Audits)'
+          : model.includes('carbon')
+            ? 'Gemini 4 Carbon (Early Cursor Days 1–3)'
+            : model
+
+    const m = byModel.get(bucket) ?? {
+      events: 0,
+      inputFresh: 0,
+      cacheRead: 0,
+      outputTok: 0,
+      totalTok: 0,
+    }
+    m.events += 1
+    m.inputFresh += inCacheWrite + inNoCache
+    m.cacheRead += cacheRead
+    m.outputTok += outTok
+    m.totalTok += tot
+    byModel.set(bucket, m)
+
+    totalEvents += 1
+    totalInput += inCacheWrite + inNoCache
+    totalCacheRead += cacheRead
+    totalOut += outTok
+    totalTok += tot
+  }
+
+  return { byModel, totalEvents, totalInput, totalCacheRead, totalOut, totalTok }
+}
+
+function fmtMillions(n) {
+  return `${(n / 1_000_000).toFixed(2)}M`
 }
 
 function printSummary() {
@@ -58,7 +147,14 @@ function printSummary() {
     eng.defects += Number(r.review_defects_found ?? 0)
     byEngine.set(r.engine, eng)
 
-    const br = byBrick.get(r.brick) ?? { slices: 0, wallMin: 0, usd: 0, tests: 0, defects: 0, engines: new Set() }
+    const br = byBrick.get(r.brick) ?? {
+      slices: 0,
+      wallMin: 0,
+      usd: 0,
+      tests: 0,
+      defects: 0,
+      engines: new Set(),
+    }
     br.slices += 1
     br.wallMin += Number(r.wall_min ?? 0)
     br.usd += Number(r.est_usd ?? 0)
@@ -69,32 +165,63 @@ function printSummary() {
   }
 
   const RESERVE_USD = 250.0
-  let totalUsd = 0
+  const openRouterUsd = byEngine.get('carbon')?.usd ?? 0
+  const fableSubPoolUsd = byEngine.get('fable-5.2-max')?.usd ?? 0
 
-  console.log('### Ivory Tower — Multi-Engine Division of Labor (Tech-Talk Summary)\n')
-  console.log('| Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Actual / Est. USD |')
+  console.log('### 1. Ivory Tower — Multi-Engine Division of Labor (Slice Ledger)\n')
+  console.log(
+    '| Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Out-of-Pocket / Sub Pool |',
+  )
   console.log('|---|---:|---:|---:|---:|---:|')
   for (const [engine, s] of byEngine.entries()) {
-    totalUsd += s.usd
+    const costLabel =
+      engine === 'carbon'
+        ? `$${s.usd.toFixed(2)} (OpenRouter)`
+        : engine === 'fable-5.2-max'
+          ? `$0.00 overage ($${s.usd.toFixed(2)} of $20 sub)`
+          : engine === 'cursor-auto'
+            ? '$0.00 (Cursor Pro Included)'
+            : '$0.00 (Local GPU / RZ)'
     console.log(
-      `| \`${engine}\` | ${s.slices} | ${s.wallMin.toFixed(1)} | ${s.tests} | ${s.defects} | $${s.usd.toFixed(2)} |`,
+      `| \`${engine}\` | ${s.slices} | ${s.wallMin.toFixed(1)} | ${s.tests} | ${s.defects} | ${costLabel} |`,
     )
   }
-  const fableUsd = byEngine.get('fable-5.2-max')?.usd ?? 0
-  const openRouterUsd = Math.max(0, totalUsd - fableUsd)
+
   console.log(
-    `\n**Reserve Tracker:** \`$${totalUsd.toFixed(2)} / $${RESERVE_USD.toFixed(2)}\` spent (\`${((totalUsd / RESERVE_USD) * 100).toFixed(1)}%\` — \`$${(RESERVE_USD - totalUsd).toFixed(2)}\` remaining).\n` +
-      `**Measured OpenRouter Efficiency (4-Day Verified Dashboard):** **\`496M\` tokens** · **\`1.54K\` requests** · **\`91.3%\` KV-cache hit rate** · **\`$0.31 / 1M\` blended** (\`$${openRouterUsd.toFixed(2)}\` OpenRouter actual + \`$${fableUsd.toFixed(2)}\` Fable audit; \`cursor-auto\` <20% pool; \`qwen38-local\` & \`35b-a3b\` $0.00).`,
+    `\n**OpenRouter Pay-As-You-Go Spend:** **\`$${openRouterUsd.toFixed(2)} / $${RESERVE_USD.toFixed(2)}\`** (\`${((openRouterUsd / RESERVE_USD) * 100).toFixed(1)}%\` — \`$${(RESERVE_USD - openRouterUsd).toFixed(2)}\` remaining) + **\`$20.00/mo\` Cursor Pro flat subscription (\`$0.00\` overage)** + **\`$0.00\` local GPU (` +
+      '`Qwen 3.8 27B`, `Inkling-2-Mini`)**.',
   )
 
-  console.log('\n### Per-Brick Breakdown\n')
-  console.log('| Brick | Engines | Slices | Wall Min | Tests | Defects Caught | Est. USD |')
+  const cursorStats = summarizeCursorCsv()
+  if (cursorStats) {
+    const overallPrompt = cursorStats.totalInput + cursorStats.totalCacheRead
+    const overallHit = overallPrompt > 0 ? (cursorStats.totalCacheRead / overallPrompt) * 100 : 0
+    console.log('\n### 2. Verified Cursor Pro Export (`cursor-usage-events-2026-11-29.csv`)\n')
+    console.log(
+      '| Cursor Model Bucket | Events | Fresh Input | Cache Read | Output Tokens | Total Tokens | KV Cache Hit | Billed Overage |',
+    )
+    console.log('|---|---:|---:|---:|---:|---:|---:|---:|')
+    for (const [bucket, m] of cursorStats.byModel.entries()) {
+      const promptTok = m.inputFresh + m.cacheRead
+      const hitPct = promptTok > 0 ? (m.cacheRead / promptTok) * 100 : 0
+      console.log(
+        `| ${bucket} | ${m.events} | ${fmtMillions(m.inputFresh)} | ${fmtMillions(m.cacheRead)} | ${(m.outputTok / 1_000).toFixed(1)}K | **${fmtMillions(m.totalTok)}** | **${hitPct.toFixed(1)}%** | **$0.00** (\`Included\`) |`,
+      )
+    }
+    console.log(
+      `| **Total (Nov 23–29)** | **${cursorStats.totalEvents}** | **${fmtMillions(cursorStats.totalInput)}** | **${fmtMillions(cursorStats.totalCacheRead)}** | **${(cursorStats.totalOut / 1_000_000).toFixed(2)}M** | **${fmtMillions(cursorStats.totalTok)}** | **${overallHit.toFixed(1)}%** | **$0.00** (in \`$20\` sub) |`,
+    )
+  }
+
+  console.log('\n### 3. Per-Brick Engineering Breakdown\n')
+  console.log('| Brick | Engines | Slices | Wall Min | Tests | Defects Caught | OpenRouter / Sub USD |')
   console.log('|---|---|---:|---:|---:|---:|---:|')
   for (const [brick, b] of byBrick.entries()) {
     console.log(
       `| \`${brick}\` | ${[...b.engines].join(' + ')} | ${b.slices} | ${b.wallMin.toFixed(1)} | ${b.tests} | ${b.defects} | $${b.usd.toFixed(2)} |`,
     )
   }
+  void fableSubPoolUsd
 }
 
 const args = parseArgs(process.argv)
@@ -107,7 +234,7 @@ if (args.summary === 'true' || args.report === 'true') {
 if (!args.brick || !args.slice || !args.engine) {
   console.error(
     'Usage:\n' +
-      '  log-slice.mjs --brick <name> --slice <id> --engine <carbon|cursor-auto|qwen38-local|openrouter> [--wall-min N] [--turns N] [--steps N] [--tok-s N] [--usd N] [--tests <incremental-N>] [--defects N] [--notes "..."]\n' +
+      '  log-slice.mjs --brick <name> --slice <id> --engine <carbon|cursor-auto|qwen38-local|fable-5.2-max> [--wall-min N] [--turns N] [--steps N] [--tok-s N] [--usd N] [--tests <incremental-N>] [--defects N] [--notes "..."]\n' +
       '  log-slice.mjs --summary',
   )
   process.exit(1)
