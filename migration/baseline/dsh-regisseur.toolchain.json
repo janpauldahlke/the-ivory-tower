@@ -1,0 +1,26 @@
+{
+  "version": "0.1.2",
+  "name": "dsh-regisseur",
+  "dependencies": {
+    "dsh-build-tools": {
+      "version": "0.2.0",
+      "resolved": "https://registry.npmjs.org/dsh-build-tools/-/dsh-build-tools-0.2.0.tgz",
+      "overridden": false,
+      "dependencies": {
+        "esbuild": {
+          "version": "0.25.12"
+        }
+      }
+    },
+    "esbuild": {
+      "version": "0.25.12",
+      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.25.12.tgz",
+      "overridden": false
+    },
+    "typescript": {
+      "version": "5.9.3",
+      "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "overridden": false
+    }
+  }
+}

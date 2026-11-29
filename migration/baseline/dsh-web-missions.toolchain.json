@@ -1,0 +1,64 @@
+{
+  "version": "1.0.0",
+  "name": "dsh-web-missions",
+  "problems": [
+    "extraneous: esbuild@0.25.12 /home/hagbard/dev/dsh-web-discovery/node_modules/esbuild",
+    "extraneous: typescript@5.9.3 /home/hagbard/dev/dsh-web-discovery/node_modules/typescript"
+  ],
+  "dependencies": {
+    "dsh-build-tools": {
+      "version": "0.2.0",
+      "resolved": "https://registry.npmjs.org/dsh-build-tools/-/dsh-build-tools-0.2.0.tgz",
+      "overridden": false,
+      "dependencies": {
+        "esbuild": {
+          "version": "0.25.12"
+        }
+      }
+    },
+    "dsh-web-discovery": {
+      "version": "1.1.0",
+      "resolved": "file:../../dsh-web-discovery",
+      "overridden": false,
+      "extraneous": true,
+      "dependencies": {
+        "dsh-build-tools": {
+          "version": "0.2.0",
+          "overridden": false,
+          "extraneous": true,
+          "dependencies": {
+            "esbuild": {
+              "version": "0.25.12"
+            }
+          }
+        },
+        "esbuild": {
+          "version": "0.25.12",
+          "overridden": false,
+          "extraneous": true,
+          "problems": [
+            "extraneous: esbuild@0.25.12 /home/hagbard/dev/dsh-web-discovery/node_modules/esbuild"
+          ]
+        },
+        "typescript": {
+          "version": "5.9.3",
+          "overridden": false,
+          "extraneous": true,
+          "problems": [
+            "extraneous: typescript@5.9.3 /home/hagbard/dev/dsh-web-discovery/node_modules/typescript"
+          ]
+        }
+      }
+    },
+    "esbuild": {
+      "version": "0.25.12",
+      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.25.12.tgz",
+      "overridden": false
+    },
+    "typescript": {
+      "version": "5.9.3",
+      "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "overridden": false
+    }
+  }
+}

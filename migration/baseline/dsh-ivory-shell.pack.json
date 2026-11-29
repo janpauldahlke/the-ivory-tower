@@ -1,0 +1,81 @@
+[
+  {
+    "id": "dsh-ivory-shell@0.1.2",
+    "name": "dsh-ivory-shell",
+    "version": "0.1.2",
+    "size": 125010,
+    "unpackedSize": 524010,
+    "shasum": "98ee2c224c746b014147e1ffa900e3fa85875f32",
+    "integrity": "sha512-67bsoWpn/1aq7LdzYpY00uMYnokCp9U6LMFaFL5rgdHk3GzLZo3dREnfJt5bDJu9VDsjmp9cCCwoRjBrnUi6JQ==",
+    "filename": "dsh-ivory-shell-0.1.2.tgz",
+    "files": [
+      {
+        "path": "LICENSE",
+        "size": 1092,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 4876,
+        "mode": 420
+      },
+      {
+        "path": "cordis.patch.yml",
+        "size": 4090,
+        "mode": 420
+      },
+      {
+        "path": "icon.svg",
+        "size": 607,
+        "mode": 384
+      },
+      {
+        "path": "lib/client.js",
+        "size": 83997,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.js.map",
+        "size": 151729,
+        "mode": 420
+      },
+      {
+        "path": "lib/core.mjs",
+        "size": 41732,
+        "mode": 420
+      },
+      {
+        "path": "lib/core.mjs.map",
+        "size": 76969,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js",
+        "size": 46931,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js.map",
+        "size": 109527,
+        "mode": 420
+      },
+      {
+        "path": "locale/de.json",
+        "size": 183,
+        "mode": 384
+      },
+      {
+        "path": "locale/en.json",
+        "size": 177,
+        "mode": 384
+      },
+      {
+        "path": "package.json",
+        "size": 2100,
+        "mode": 420
+      }
+    ],
+    "entryCount": 13,
+    "bundled": []
+  }
+]

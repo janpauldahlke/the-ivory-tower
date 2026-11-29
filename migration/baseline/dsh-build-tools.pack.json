@@ -1,0 +1,56 @@
+[
+  {
+    "id": "dsh-build-tools@0.2.0",
+    "name": "dsh-build-tools",
+    "version": "0.2.0",
+    "size": 17657,
+    "unpackedSize": 52610,
+    "shasum": "4b95a5220bc97dcaaef8390ad67f03558bb68fbd",
+    "integrity": "sha512-9zFISJw5Z3UEr634MV6DP88n/G/yO+RRf3B+PoqqC7XckwZ10iM1ONYR8MliKgTVtLibZcmSo42e0IpIdAS3aQ==",
+    "filename": "dsh-build-tools-0.2.0.tgz",
+    "files": [
+      {
+        "path": "AGENTS.md",
+        "size": 16752,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 11482,
+        "mode": 420
+      },
+      {
+        "path": "bin/verify-plugin.js",
+        "size": 2797,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 1659,
+        "mode": 420
+      },
+      {
+        "path": "src/index.js",
+        "size": 9220,
+        "mode": 420
+      },
+      {
+        "path": "test/harness.mjs",
+        "size": 4925,
+        "mode": 420
+      },
+      {
+        "path": "types/index.d.ts",
+        "size": 4062,
+        "mode": 420
+      },
+      {
+        "path": "types/test.d.ts",
+        "size": 1713,
+        "mode": 420
+      }
+    ],
+    "entryCount": 8,
+    "bundled": []
+  }
+]

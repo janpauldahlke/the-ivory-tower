@@ -1,0 +1,29 @@
+{
+  "name": "dsh-fundus",
+  "version": "0.1.5",
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dsh-build-tools": "^0.2.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "peerDependencies": {},
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.mjs",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": null
+}

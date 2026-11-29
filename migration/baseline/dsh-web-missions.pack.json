@@ -1,0 +1,91 @@
+[
+  {
+    "id": "dsh-web-missions@1.0.0",
+    "name": "dsh-web-missions",
+    "version": "1.0.0",
+    "size": 475531,
+    "unpackedSize": 951537,
+    "shasum": "59c06013e90c8581c630b741ca14eea08735b26e",
+    "integrity": "sha512-D4iJntdPU/gaPokoO8GWTHTu2GV5JRyteodH6upybVUefEuov61FMC0RZpp5eoumx+AGnPIxFIGg/Lq21I5hlw==",
+    "filename": "dsh-web-missions-1.0.0.tgz",
+    "files": [
+      {
+        "path": "LICENSE",
+        "size": 1092,
+        "mode": 384
+      },
+      {
+        "path": "README.md",
+        "size": 9709,
+        "mode": 420
+      },
+      {
+        "path": "assets/allowlist.txt.template",
+        "size": 548,
+        "mode": 420
+      },
+      {
+        "path": "assets/consent_profiles.toml",
+        "size": 1771,
+        "mode": 384
+      },
+      {
+        "path": "cordis.patch.yml",
+        "size": 283,
+        "mode": 384
+      },
+      {
+        "path": "lib/client.js",
+        "size": 48680,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.js.map",
+        "size": 93613,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js",
+        "size": 130382,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js.map",
+        "size": 324813,
+        "mode": 420
+      },
+      {
+        "path": "media/pane-board.png",
+        "size": 49265,
+        "mode": 420
+      },
+      {
+        "path": "media/pane-detail.png",
+        "size": 48366,
+        "mode": 420
+      },
+      {
+        "path": "media/pane-open.png",
+        "size": 172163,
+        "mode": 420
+      },
+      {
+        "path": "media/pane-pages.png",
+        "size": 64477,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 2316,
+        "mode": 420
+      },
+      {
+        "path": "skills/web-mission-workflow/SKILL.md",
+        "size": 4059,
+        "mode": 384
+      }
+    ],
+    "entryCount": 15,
+    "bundled": []
+  }
+]

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "dsh-galley-templates@0.1.0",
+    "name": "dsh-galley-templates",
+    "version": "0.1.0",
+    "size": 11062,
+    "unpackedSize": 55706,
+    "shasum": "ed630d83fdfe93d5f8c94b8e16a645bcfa46bba8",
+    "integrity": "sha512-+r94Vegph9GzETLXy1e5idjcJWcjzUPREI8GDFWpk49pUx4hXz0fUkIKyq56cqzSK364sJt9pPtsKP92ngdJFg==",
+    "filename": "dsh-galley-templates-0.1.0.tgz",
+    "files": [
+      {
+        "path": "LICENSE",
+        "size": 1076,
+        "mode": 384
+      },
+      {
+        "path": "README.md",
+        "size": 3492,
+        "mode": 384
+      },
+      {
+        "path": "cordis.patch.yml",
+        "size": 70,
+        "mode": 384
+      },
+      {
+        "path": "lib/client.js",
+        "size": 1271,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.js.map",
+        "size": 806,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js",
+        "size": 8140,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js.map",
+        "size": 18405,
+        "mode": 420
+      },
+      {
+        "path": "lib/packs.mjs",
+        "size": 6886,
+        "mode": 420
+      },
+      {
+        "path": "lib/packs.mjs.map",
+        "size": 13825,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 1735,
+        "mode": 384
+      }
+    ],
+    "entryCount": 10,
+    "bundled": []
+  }
+]
