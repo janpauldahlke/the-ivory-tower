@@ -129,9 +129,10 @@ function getLocaleSvc(ctx) {
     return void 0;
   }
 }
-function readLocale(ctx) {
-  const svc = getLocaleSvc(ctx);
-  const raw = svc?.current ?? svc?.locale ?? svc?.getLocale?.() ?? (typeof navigator !== "undefined" ? navigator.language : "en");
+function readLocale(ctx, injectedSvc) {
+  const svc = injectedSvc ?? getLocaleSvc(ctx);
+  const docLang = typeof document !== "undefined" && typeof document.documentElement?.lang === "string" && document.documentElement.lang.trim() ? document.documentElement.lang.trim() : void 0;
+  const raw = svc?.current ?? svc?.locale ?? svc?.getLocale?.() ?? docLang ?? (typeof navigator !== "undefined" ? navigator.language : "en");
   return normalizeLocale(raw);
 }
 function resolveSlotRuntime(props) {
@@ -160,7 +161,19 @@ function createModePillBar(ctx) {
     const [briefOpen, setBriefOpen] = (0, import_react.useState)(false);
     (0, import_react.useEffect)(() => {
       setLocale(readLocale(ctx));
-      return getLocaleSvc(ctx)?.subscribe?.(() => setLocale(readLocale(ctx)));
+      const directUnsub = getLocaleSvc(ctx)?.subscribe?.(() => setLocale(readLocale(ctx)));
+      let injectedUnsub;
+      if (!directUnsub && typeof ctx.inject === "function") {
+        ctx.inject(["locale"], (lCtx) => {
+          const lSvc = getLocaleSvc(lCtx);
+          setLocale(readLocale(lCtx, lSvc));
+          injectedUnsub = lSvc?.subscribe?.(() => setLocale(readLocale(lCtx, lSvc)));
+        });
+      }
+      return () => {
+        directUnsub?.();
+        injectedUnsub?.();
+      };
     }, [ctx]);
     (0, import_react.useEffect)(() => {
       if (!sessionId || typeof globalThis.fetch !== "function") return void 0;

@@ -480,12 +480,17 @@ export function readCurrentLocale(ctx: Context): IvoryLocale {
 export function useIvoryLocale(ctx: Context): IvoryLocale {
   const [locale, setLocale] = useState<IvoryLocale>(() => readCurrentLocale(ctx))
   useEffect(() => {
-    setLocale(readCurrentLocale(ctx))
+    const sync = () => {
+      const next = readCurrentLocale(ctx)
+      setLocale(next)
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.lang = next
+      }
+    }
+    sync()
     const locSvc = safeClientGet<Context['locale']>(ctx, 'locale')
     if (locSvc && typeof locSvc.subscribe === 'function') {
-      return locSvc.subscribe(() => {
-        setLocale(readCurrentLocale(ctx))
-      })
+      return locSvc.subscribe(sync)
     }
     return undefined
   }, [ctx])

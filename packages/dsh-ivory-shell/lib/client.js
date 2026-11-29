@@ -1257,12 +1257,17 @@ function readCurrentLocale(ctx) {
 function useIvoryLocale(ctx) {
   const [locale, setLocale] = (0, import_react.useState)(() => readCurrentLocale(ctx));
   (0, import_react.useEffect)(() => {
-    setLocale(readCurrentLocale(ctx));
+    const sync = () => {
+      const next = readCurrentLocale(ctx);
+      setLocale(next);
+      if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.lang = next;
+      }
+    };
+    sync();
     const locSvc = safeClientGet(ctx, "locale");
     if (locSvc && typeof locSvc.subscribe === "function") {
-      return locSvc.subscribe(() => {
-        setLocale(readCurrentLocale(ctx));
-      });
+      return locSvc.subscribe(sync);
     }
     return void 0;
   }, [ctx]);

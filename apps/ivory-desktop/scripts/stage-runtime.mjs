@@ -50,6 +50,11 @@ function resolveBakedPresetConfig() {
     return null
   }
   const providerId = fileCfg.providerId || 'pauline'
+  const localModelsDir = '/home/hagbard/dev/llama.cpp/models'
+  const includeLocalLlama =
+    process.env.IVORY_INCLUDE_LOCAL_LLAMA === '1' ||
+    Boolean(fileCfg.includeLocalLlama) ||
+    existsSync(localModelsDir)
   return {
     providerId,
     compactProviderId: fileCfg.compactProviderId || `${providerId}-compact`,
@@ -64,6 +69,7 @@ function resolveBakedPresetConfig() {
     assistantDisplayName: fileCfg.assistantDisplayName || 'Qwen 3.8 27B (Pauline Default)',
     compactionModelId: fileCfg.compactionModelId || 'qwen3.6:35b-a3b',
     compactionDisplayName: fileCfg.compactionDisplayName || 'Qwen 3.6 35B-A3B (Fast Draft & Compaction)',
+    includeLocalLlama,
   }
 }
 
@@ -169,12 +175,19 @@ function buildHomeCordisPatchYaml(preset) {
         api: openai-completions
         baseURL: ${JSON.stringify(preset.baseURL)}
         reasoning: ${preset.defaultReasoning}
+        thinkingBudgets:
+          minimal: 1024
+          low: 1536
+          medium: 4096
+          high: 8192
         defaultContextWindow: 131072
         defaultMaxTokens: 32768
         compat:
           supportsDeveloperRole: false
           maxTokensField: max_tokens
           thinkingFormat: qwen-chat-template
+          supportsThinkingTokenBudget: true
+          thinkingTokenBudgetField: thinking_token_budget
         models:
           - id: ${JSON.stringify(preset.assistantModelId)}
             name: ${JSON.stringify(preset.assistantDisplayName)}
@@ -190,6 +203,8 @@ function buildHomeCordisPatchYaml(preset) {
               high: high
             compat:
               thinkingFormat: qwen-chat-template
+              supportsThinkingTokenBudget: true
+              thinkingTokenBudgetField: thinking_token_budget
       ${preset.compactProviderId}:
         displayName: ${JSON.stringify(`${preset.displayName} · Compaction`)}
         apiKeyEnv: ${preset.apiKeyEnv}
@@ -212,7 +227,65 @@ function buildHomeCordisPatchYaml(preset) {
             compat:
               thinkingFormat: qwen-chat-template
               chatTemplateKwargs:
-                enable_thinking: false
+                enable_thinking: false${
+                  preset.includeLocalLlama
+                    ? `
+      llama-local:
+        displayName: "Local llama.cpp (:8080)"
+        apiKeyEnv: LLAMACPP_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8080/v1
+        reasoning: medium
+        defaultContextWindow: 128000
+        defaultMaxTokens: 32768
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        models:
+          - id: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-it/Qwen3.8-27B-UD-Q4_K_XL.gguf
+            name: "Qwen3.8 27B Unsloth Q4_K_XL (local-coder :8080)"
+            input:
+              - text
+              - image
+            contextWindow: 128000
+            maxTokens: 32768
+            reasoningEfforts:
+              'off': null
+              low: low
+              medium: medium
+              high: xhigh
+            compat:
+              thinkingFormat: qwen-chat-template
+          - id: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-uncensored-hauhau/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf
+            name: "Qwen3.8 27B Hauhau IQ4 (local :8080)"
+            input:
+              - text
+              - image
+            contextWindow: 128000
+            maxTokens: 32768
+            reasoningEfforts:
+              'off': null
+              low: low
+              medium: medium
+              high: xhigh
+            compat:
+              thinkingFormat: qwen-chat-template
+          - id: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-uncensored-hauhau/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf
+            name: "Qwen3.8 27B Hauhau Q6 (local :8080)"
+            input:
+              - text
+              - image
+            contextWindow: 32768
+            maxTokens: 12288
+            reasoningEfforts:
+              'off': null
+              low: low
+              medium: medium
+              high: xhigh
+            compat:
+              thinkingFormat: qwen-chat-template`
+                    : ''
+                }
       openrouter:
         displayName: OpenRouter (Optional)
         apiKeyEnv: OPENROUTER_API_KEY
@@ -239,7 +312,35 @@ function buildWebProfileCordisPatchYaml(preset) {
                   headroomTokens: 8192
                   maxTokens: 8192
                   thresholdRatio: 0.75
+                  retainTokens: 24576${
+                    preset.includeLocalLlama
+                      ? `
+                - provider: llama-local
+                  model: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-it/Qwen3.8-27B-UD-Q4_K_XL.gguf
+                  summarizationProvider: ${preset.compactProviderId}
+                  summarizationModel: ${JSON.stringify(preset.compactionModelId)}
+                  headroomTokens: 8192
+                  maxTokens: 8192
+                  thresholdRatio: 0.75
                   retainTokens: 24576
+                - provider: llama-local
+                  model: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-uncensored-hauhau/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf
+                  summarizationProvider: ${preset.compactProviderId}
+                  summarizationModel: ${JSON.stringify(preset.compactionModelId)}
+                  headroomTokens: 8192
+                  maxTokens: 8192
+                  thresholdRatio: 0.75
+                  retainTokens: 24576
+                - provider: llama-local
+                  model: /home/hagbard/dev/llama.cpp/models/qwen3.8-27b-uncensored-hauhau/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf
+                  summarizationProvider: ${preset.compactProviderId}
+                  summarizationModel: ${JSON.stringify(preset.compactionModelId)}
+                  headroomTokens: 4096
+                  maxTokens: 4096
+                  thresholdRatio: 0.72
+                  retainTokens: 6144`
+                      : ''
+                  }
                 - provider: openrouter
                   model: google/gemini-4-carbon
                   summarizationProvider: ""
@@ -295,7 +396,10 @@ function buildWebProfileCordisPatchYaml(preset) {
             write or edit files inside .dsh/ directly via filesystem tools. Never call
             working_directory to cd outside the active Course folder or write to ../<course>;
             when asked to create a new course folder, discover and call studio_create_course
-            via studio_find_tool / studio_call_tool. Always write ALL visible intermediate step
+            via studio_find_tool / studio_call_tool. Never hand-write raw .svg XML files or
+            compute manual SVG geometry/trigonometry — always use Studio plates tools
+            (plates_exercise, plates_flow, plates_timeline, plates_chart) via studio_find_tool
+            and studio_call_tool. Always write ALL visible intermediate step
             updates and final replies strictly in the user's prompt language (e.g., stay 100%
             in German with zero English status lines, zero CJK characters, and consistent
             du/Sie register, even after reading English tool outputs).

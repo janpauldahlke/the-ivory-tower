@@ -33,9 +33,18 @@ function getLocaleSvc(ctx: Context): ClientLocaleServiceLike | undefined {
   }
 }
 
-function readLocale(ctx: Context): RegisseurLocale {
-  const svc = getLocaleSvc(ctx)
-  const raw = svc?.current ?? svc?.locale ?? svc?.getLocale?.() ?? (typeof navigator !== 'undefined' ? navigator.language : 'en')
+function readLocale(ctx: Context, injectedSvc?: ClientLocaleServiceLike): RegisseurLocale {
+  const svc = injectedSvc ?? getLocaleSvc(ctx)
+  const docLang =
+    typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string' && document.documentElement.lang.trim()
+      ? document.documentElement.lang.trim()
+      : undefined
+  const raw =
+    svc?.current ??
+    svc?.locale ??
+    svc?.getLocale?.() ??
+    docLang ??
+    (typeof navigator !== 'undefined' ? navigator.language : 'en')
   return normalizeLocale(raw)
 }
 
@@ -68,7 +77,19 @@ export function createModePillBar(ctx: Context) {
 
     useEffect(() => {
       setLocale(readLocale(ctx))
-      return getLocaleSvc(ctx)?.subscribe?.(() => setLocale(readLocale(ctx)))
+      const directUnsub = getLocaleSvc(ctx)?.subscribe?.(() => setLocale(readLocale(ctx)))
+      let injectedUnsub: (() => void) | undefined
+      if (!directUnsub && typeof ctx.inject === 'function') {
+        ctx.inject(['locale'], (lCtx) => {
+          const lSvc = getLocaleSvc(lCtx)
+          setLocale(readLocale(lCtx, lSvc))
+          injectedUnsub = lSvc?.subscribe?.(() => setLocale(readLocale(lCtx, lSvc)))
+        })
+      }
+      return () => {
+        directUnsub?.()
+        injectedUnsub?.()
+      }
     }, [ctx])
 
     useEffect(() => {

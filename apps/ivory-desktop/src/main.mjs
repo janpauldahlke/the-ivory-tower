@@ -17,6 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
 const IS_SMOKE = process.env.IVORY_DESKTOP_SMOKE === '1'
 const DESKTOP_ID = 'io.github.janpauldahlke.ivorytower.desktop'
+const DESKTOP_ICON_ID = 'io.github.janpauldahlke.ivorytower'
 
 const PAPER_BG = '#FAF7F2'
 const INK_FG = '#1C1917'
@@ -24,7 +25,7 @@ const ZOOM_PRESETS = [1.0, 1.1, 1.25, 1.4]
 
 app.setName('Ivory Tower')
 if (typeof app.setDesktopName === 'function') {
-  app.setDesktopName(`${DESKTOP_ID}.desktop`)
+  app.setDesktopName(DESKTOP_ID)
 }
 
 /** @type {BrowserWindow | null} */
@@ -65,10 +66,51 @@ function resolveWindowIcon(resourcesRoot) {
   for (const p of candidates) {
     if (existsSync(p)) {
       const img = nativeImage.createFromPath(p)
-      if (!img.isEmpty()) return img
+      if (!img.isEmpty()) return { image: img, path: p }
     }
   }
   return null
+}
+
+/**
+ * On Linux/Wayland, standalone AppImages display raw `io.github...desktop` in the top bar
+ * with a generic gear icon unless `~/.local/share/applications/<desktopId>` exists.
+ */
+function ensureLinuxDesktopIntegration(iconPath) {
+  if (process.platform !== 'linux' || IS_SMOKE) return
+  try {
+    const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
+    const appsDir = join(dataHome, 'applications')
+    const iconsDir = join(dataHome, 'icons', 'hicolor', '512x512', 'apps')
+    mkdirSync(appsDir, { recursive: true })
+    mkdirSync(iconsDir, { recursive: true })
+
+    let resolvedIconRef = DESKTOP_ICON_ID
+    if (iconPath && existsSync(iconPath)) {
+      const installedIconPath = join(iconsDir, `${DESKTOP_ICON_ID}.png`)
+      cpSync(iconPath, installedIconPath)
+      resolvedIconRef = installedIconPath
+    }
+
+    const execTarget = process.env.APPIMAGE || process.execPath
+    const desktopEntry = [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Version=1.0',
+      'Name=Ivory Tower',
+      'GenericName=Document & Research Studio',
+      'Comment=Human + Agent Document, Research & Visual Co-Authoring Studio',
+      `Exec="${execTarget}" %U`,
+      `Icon=${resolvedIconRef}`,
+      'Terminal=false',
+      'Categories=Office;Education;',
+      'StartupWMClass=ivory-desktop',
+      '',
+    ].join('\n')
+    writeFileSync(join(appsDir, DESKTOP_ID), desktopEntry, 'utf8')
+  } catch {
+    /* non-fatal on read-only home dirs */
+  }
 }
 
 function resolveUserPaths() {
@@ -260,6 +302,11 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
     !hasConfiguredKey(dshHome, serperEnvName)
   ) {
     writeDotEnvKey(dshHome, serperEnvName, onboardingMeta.defaultSerperApiKey)
+  }
+
+  // Ensure local llama.cpp (:8080) stub credential is always present (never LLAMA_API_KEY!)
+  if (!hasConfiguredKey(dshHome, 'LLAMACPP_API_KEY')) {
+    writeDotEnvKey(dshHome, 'LLAMACPP_API_KEY', 'local-llama-stub')
   }
 }
 
@@ -880,7 +927,8 @@ async function bootStudioApp() {
     }
   })
 
-  const appIcon = resolveWindowIcon(resourcesRoot)
+  const resolvedIcon = resolveWindowIcon(resourcesRoot)
+  ensureLinuxDesktopIntegration(resolvedIcon?.path ?? null)
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -889,7 +937,7 @@ async function bootStudioApp() {
     title: 'Ivory Tower',
     backgroundColor: PAPER_BG,
     show: !IS_SMOKE,
-    ...(appIcon ? { icon: appIcon } : {}),
+    ...(resolvedIcon ? { icon: resolvedIcon.image } : {}),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -898,9 +946,9 @@ async function bootStudioApp() {
     },
   })
 
-  if (process.platform === 'linux' && appIcon && typeof mainWindow.setIcon === 'function') {
+  if (process.platform === 'linux' && resolvedIcon && typeof mainWindow.setIcon === 'function') {
     try {
-      mainWindow.setIcon(appIcon)
+      mainWindow.setIcon(resolvedIcon.image)
     } catch {}
   }
 

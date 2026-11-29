@@ -3263,6 +3263,13 @@ function createPlatesService(opts) {
         "concept",
         "flusdiagramm",
         "wirkungsgef\xFCge",
+        "schaubild",
+        "uebersicht",
+        "uebersichtsgrafik",
+        "tafel",
+        "grafik",
+        "kreis",
+        "farbkreis",
         "svg"
       ],
       parametersSchema: schema(
@@ -3349,8 +3356,17 @@ function createPlatesService(opts) {
         "worksheet",
         "cloze",
         "zuordnung",
+        "zuordnen",
         "wortbank",
         "venn-diagramm",
+        "uebersicht",
+        "uebersichtsgrafik",
+        "schaubild",
+        "tafel",
+        "grafik",
+        "kontrast",
+        "farbkontrast",
+        "farbkreis",
         "svg"
       ],
       parametersSchema: schema(
