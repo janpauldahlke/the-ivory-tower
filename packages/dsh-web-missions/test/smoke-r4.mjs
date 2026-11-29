@@ -217,6 +217,36 @@ writeFileSync(missionMdPath(root, e.mission_id), '# Mission\\n\\nno cites\\n')
 const claims = checkMissionClaims(root, e.mission_id)
 check('verify 0 cites fails', claims.ok === false, claims.summary)
 
+// --- P2-13: default SSRF private/loopback guard (allowlist off) --------------
+const priv = startMission(root, { note: 'private-host', budget: 3 })
+const privFake = {
+  async fetch() {
+    throw new Error('browser39 must not spawn for private hosts')
+  },
+}
+try {
+  await runFetch(root, privFake, { url: 'http://127.0.0.1:8080/' })
+  check('private_host: 127.0.0.1 denied', false)
+} catch (e) {
+  check(
+    'private_host: 127.0.0.1 → private_host_denied',
+    e instanceof StoreError && e.code === 'private_host_denied',
+    String(e),
+  )
+}
+try {
+  await runFetch(root, privFake, { url: 'http://192.168.1.1/' })
+  check('private_host: 192.168.1.1 denied', false)
+} catch (e) {
+  check(
+    'private_host: 192.168.1.1 → private_host_denied',
+    e instanceof StoreError && e.code === 'private_host_denied',
+    String(e),
+  )
+}
+const privSt = missionStatus(root, priv.mission_id)
+check('private_host: zero budget charged', privSt.budget.spent === 0, JSON.stringify(privSt.budget))
+
 console.log(fail === 0 ? 'smoke-r4: ALL GREEN' : 'smoke-r4: ' + fail + ' FAILURES')
 process.exit(fail === 0 ? 0 : 1)
 `

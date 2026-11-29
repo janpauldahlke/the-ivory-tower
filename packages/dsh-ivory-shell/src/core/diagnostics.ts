@@ -39,6 +39,10 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /(?:OPENAI|ANTHROPIC|DEEPSEEK|HF|HUGGINGFACE|AWS|GOOGLE|PAULINE|SERPER)[_A-Z0-9]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi,
 ]
 
+/** JSON-quoted secret values: `"serperApiKey": "secret123"` → `"serperApiKey": "[REDACTED]"`. */
+const JSON_SECRET_VALUE_RE =
+  /"(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|password|serperApiKey)"\s*:\s*"[^"]+"/gi
+
 /** Basename-sanitize `[File "…": … saved at "/abs/path"]` markers for issue bundles. */
 function sanitizeFileHandleMarkers(text: string): string {
   return text.replace(
@@ -50,6 +54,7 @@ function sanitizeFileHandleMarkers(text: string): string {
 
 /**
  * Scrubs API keys, Bearer tokens, `.env` / `.credentials.yaml` references from free text.
+ * JSON-quoted secret values keep the key and replace only the value with `"[REDACTED]"`.
  */
 export function redactSecrets(input: string): string {
   if (typeof input !== 'string' || input.length === 0) return input
@@ -57,6 +62,11 @@ export function redactSecrets(input: string): string {
   for (const pattern of SECRET_PATTERNS) {
     out = out.replace(pattern, '[REDACTED]')
   }
+  out = out.replace(JSON_SECRET_VALUE_RE, (match) => {
+    const colon = match.indexOf(':')
+    if (colon < 0) return '"[REDACTED]"'
+    return `${match.slice(0, colon + 1)} "[REDACTED]"`
+  })
   return out
 }
 
@@ -329,6 +339,8 @@ export interface WriteIssueReportResult {
   readonly trajectoryPath: string
   readonly windowPngPath: string | null
   readonly revealed: boolean
+  readonly screenshotSaved: boolean
+  readonly screenshotWarning?: string
 }
 
 function writeJsonAtomic(filePath: string, payload: unknown): void {
@@ -364,15 +376,6 @@ export async function writeIssueReport(
       ? input.stepsToReproduce.trim()
       : ''
 
-  let pngBytes: Buffer | null = null
-  if (input.pngBase64 !== undefined) {
-    const checked = isValidPngBase64(input.pngBase64)
-    if (!checked.ok) {
-      throw new DiagnosticError(checked.code, checked.message)
-    }
-    pngBytes = checked.bytes
-  }
-
   const root = path.resolve(coursesRoot)
   const diagnosticsRoot = path.join(root, DIAGNOSTICS_DIRNAME)
   const folderName = `issue-${filesystemSafeIso(now)}-${safeSlugFromTitle(title)}`
@@ -385,6 +388,22 @@ export async function writeIssueReport(
       'DIAGNOSTIC_IO_ERROR',
       err instanceof Error ? err.message : 'Failed to create diagnostics bundle directory',
     )
+  }
+
+  // Validate screenshot AFTER creating the bundle so a bad PNG never discards the report.
+  let pngBytes: Buffer | null = null
+  let screenshotSaved = true
+  let screenshotWarning: string | undefined
+  let screenshotNote = ''
+  if (input.pngBase64 !== undefined) {
+    const checked = isValidPngBase64(input.pngBase64)
+    if (checked.ok) {
+      pngBytes = checked.bytes
+    } else {
+      screenshotSaved = false
+      screenshotWarning = checked.message
+      screenshotNote = `\n**Screenshot note:** Skipped (${checked.code}: ${checked.message})\n`
+    }
   }
 
   const organStatus = input.organStatus ?? {}
@@ -413,7 +432,7 @@ export async function writeIssueReport(
     redactSecrets(JSON.stringify(organStatus, null, 2)),
     '```',
     '',
-  ].join('\n')
+  ].join('\n') + screenshotNote
 
   const ticketPath = path.join(bundleDir, 'ticket.md')
   fs.writeFileSync(ticketPath, ticketBody, 'utf8')
@@ -449,5 +468,7 @@ export async function writeIssueReport(
     trajectoryPath,
     windowPngPath,
     revealed,
+    screenshotSaved,
+    ...(screenshotWarning ? { screenshotWarning } : {}),
   }
 }

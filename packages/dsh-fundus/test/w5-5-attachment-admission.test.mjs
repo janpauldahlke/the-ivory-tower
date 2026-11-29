@@ -208,6 +208,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         filename: 'brief.docx',
         hostPath: docxPath,
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(docx1.ok, true)
       assert.equal(docx1.sourceKind, 'docx')
@@ -229,6 +230,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         filename: 'brief.docx',
         hostPath: docxPath,
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(docx2.ok, true)
       assert.equal(docx2.sourceId, docx1.sourceId)
@@ -242,6 +244,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         filename: 'notes.pdf',
         hostPath: pdfPath,
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(pdf1.ok, true)
       assert.equal(pdf1.sourceKind, 'pdf')
@@ -260,6 +263,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         hostPath: imgPath,
         mediaType: 'image/png',
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(img1.ok, true)
       assert.equal(img1.sourceKind, 'media')
@@ -277,6 +281,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         hostPath: imgPath,
         mediaType: 'image/png',
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(img2.ok, true)
       assert.equal(img2.deduplicated, true)
@@ -299,6 +304,7 @@ describe('W5-5 — Fundus admitAttachment (chat attachment admission)', () => {
         filename: 'scan.pdf',
         hostPath: scanPath,
         cwd: dir,
+        allowWorkspacePath: true,
       })
       assert.equal(res.ok, false)
       assert.equal(res.code, 'FUNDUS_PDF_NO_TEXT_LAYER')

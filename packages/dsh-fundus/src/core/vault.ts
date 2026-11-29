@@ -1,4 +1,12 @@
-import { mkdirSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type {
@@ -22,6 +30,7 @@ import { chunkTextIntoPassages, preprocessWikiText } from './chunker.ts'
 import type { ResolvedFundusConfig } from './config.ts'
 import { sniffMedia } from './media.ts'
 import {
+  isAttachmentStorePath,
   listMissionIds,
   listUnimportedMissions,
   loadMissionPages,
@@ -30,6 +39,9 @@ import {
   shouldIngestPage,
   type UnimportedMissionSummary,
 } from './missions.ts'
+
+const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
+const ATTACHMENT_HASH_ID_RE = /^(?:sha256:)?([0-9a-f]{64})$/i
 import {
   extractOfficeOrPdfText,
   FundusPdfNoTextLayerError,
@@ -1092,7 +1104,49 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           filename,
         }
       }
-      const st = statSync(abs)
+      // Symlinks are resolved via realpathSync; the real target must sit under
+      // a known attachments/v1 root unless allowWorkspacePath is set.
+      let realPath = abs
+      try {
+        const lst = lstatSync(abs)
+        if (lst.isSymbolicLink()) {
+          try {
+            realPath = realpathSync(abs)
+          } catch {
+            return {
+              ok: false,
+              code: 'FUNDUS_ATTACHMENT_PATH_DENIED',
+              message: `Attachment symlink could not be resolved: ${input.hostPath}`,
+              attachmentId,
+              filename,
+            }
+          }
+        } else {
+          try {
+            realPath = realpathSync(abs)
+          } catch {
+            realPath = abs
+          }
+        }
+      } catch {
+        return {
+          ok: false,
+          code: 'FILE_NOT_FOUND',
+          message: `Attachment file not found: ${input.hostPath}`,
+          attachmentId,
+          filename,
+        }
+      }
+      if (input.allowWorkspacePath !== true && !isAttachmentStorePath(realPath)) {
+        return {
+          ok: false,
+          code: 'FUNDUS_ATTACHMENT_PATH_DENIED',
+          message: `Attachment path outside store: ${input.hostPath}`,
+          attachmentId,
+          filename,
+        }
+      }
+      const st = statSync(realPath)
       if (!st.isFile()) {
         return {
           ok: false,
@@ -1102,8 +1156,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           filename,
         }
       }
+      if (st.size > MAX_ATTACHMENT_BYTES) {
+        return {
+          ok: false,
+          code: 'FUNDUS_ATTACHMENT_TOO_LARGE',
+          message: `Attachment exceeds ${MAX_ATTACHMENT_BYTES} bytes: ${filename}`,
+          attachmentId,
+          filename,
+        }
+      }
 
-      const bytes = readFileSync(abs)
+      const bytes = readFileSync(realPath)
       if (!bytes.length) {
         return {
           ok: false,
@@ -1111,6 +1174,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           message: `Attachment is empty: ${filename}`,
           attachmentId,
           filename,
+        }
+      }
+
+      const hashMatch = ATTACHMENT_HASH_ID_RE.exec(attachmentId)
+      if (hashMatch) {
+        const digest = sha256Hex(bytes)
+        if (digest.toLowerCase() !== hashMatch[1]!.toLowerCase()) {
+          return {
+            ok: false,
+            code: 'FUNDUS_ATTACHMENT_HASH_MISMATCH',
+            message: `Attachment sha256 does not match attachmentId`,
+            attachmentId,
+            filename,
+          }
         }
       }
 
@@ -1128,7 +1205,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         meta: {
           title: basename(cleanFilename, extname(cleanFilename)) || cleanFilename,
           originUrl,
-          originPath: abs,
+          originPath: realPath,
           tags: ['chat-attachment'],
         },
       })

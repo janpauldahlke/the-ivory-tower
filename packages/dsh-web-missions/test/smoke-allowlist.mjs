@@ -203,7 +203,7 @@ check('V6: denial left the call available', r6.budget.max === 1 && r6.budget.spe
 
 // V7: config allowlist:'off' disables the gate (fresh mission — m2 is exhausted)
 const m4 = startMission(root, { note: 'allow-4', budget: 3 })
-writeFileSync(configPath(root), JSON.stringify({ allowlist: 'off' }))
+writeFileSync(configPath(root), JSON.stringify({ allowlist: 'off', allowPrivateHosts: true }))
 const r7 = await runFetch(root, fake, { url: 'http://anything.example/1' })
 check('V7: gate off → fetch proceeds', r7.cached === false && r7.budget.max === 3, JSON.stringify(r7.budget))
 writeFileSync(configPath(root), JSON.stringify({ allowlist: 'on' }))
@@ -298,8 +298,9 @@ const v4 = await byName.mission_fetch.execute({ url: base + '/target', force: tr
 check('tool V4: force re-gated → empty', v4.ok === false && v4.error.startsWith('allowlist_empty:'), JSON.stringify(v4.error))
 check('tool V4: no spawn on empty force', (hits['/target'] || 0) === 1, JSON.stringify(hits))
 
-// V5: config allowlist:'off' disables the gate (blocked 404 receipt, charged)
-writeFileSync(cfgPath, JSON.stringify({ allowlist: 'off' }))
+// V5: config allowlist:'off' disables the gate (blocked 404 receipt, charged).
+// allowPrivateHosts required because the local synthetic server is on 127.0.0.1.
+writeFileSync(cfgPath, JSON.stringify({ allowlist: 'off', allowPrivateHosts: true }))
 const v5 = await byName.mission_fetch.execute({ url: base + '/missing', mission_id: mid, cwd: workdir }, exec())
 check('tool V5: gate off → 404 blocked receipt (not denied)', v5.ok !== false && v5.page_quality === 'blocked', JSON.stringify({ q: v5.page_quality, e: v5.error }))
 st = await byName.mission_status.execute({ mission_id: mid, cwd: workdir }, exec())

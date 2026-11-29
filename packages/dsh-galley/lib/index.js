@@ -2879,10 +2879,12 @@ var GalleyStore = class {
     }
     const packet = this.load(id);
     if (!packet) throw new StoreError("not_found", `packet ${id} not found`);
-    if (norm.value === true) {
+    let value = norm.value;
+    if (actor === "agent" && value === "eu-ai-reviewed") value = "eu-ai-draft";
+    if (value === true) {
       packet.colophon = true;
-    } else if (typeof norm.value === "string" && norm.value.length > 0) {
-      packet.colophon = norm.value;
+    } else if (typeof value === "string" && value.length > 0) {
+      packet.colophon = value;
     } else {
       delete packet.colophon;
     }
@@ -2905,7 +2907,7 @@ var GalleyStore = class {
     if ("colophon" in patch) {
       const n = normalizeColophonInput(patch.colophon);
       if (!n.ok) throw new StoreError("invalid_op", "colophon must be boolean, string, or null");
-      colNorm = n.value;
+      colNorm = actor === "agent" && n.value === "eu-ai-reviewed" ? "eu-ai-draft" : n.value;
     }
     if (patch.locale !== void 0 && patch.locale !== "en" && patch.locale !== "de") {
       throw new StoreError("invalid_op", `invalid locale '${String(patch.locale)}' (expected 'en' or 'de')`);
@@ -4600,6 +4602,13 @@ function createGalleyHttpDispatcher(hostDeps) {
       }
       if (op === "packet-rename") {
         const updated = store.renamePacket(pid, typeof body.title === "string" ? body.title : "", source);
+        emitAction({
+          actor: source,
+          kind: "packet-updated",
+          packetId: pid,
+          rev: updated.rev,
+          title: updated.title
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, title: updated.title });
         return;
       }
@@ -4623,6 +4632,13 @@ function createGalleyHttpDispatcher(hostDeps) {
       if (op === "packet-set-review-mode") {
         const mode = body.reviewMode;
         const updated = store.setReviewMode(pid, mode, source);
+        emitAction({
+          actor: source,
+          kind: "review-mode-updated",
+          packetId: pid,
+          rev: updated.rev,
+          reviewMode: updated.reviewMode ?? "auto"
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, reviewMode: updated.reviewMode ?? "auto" });
         return;
       }
@@ -4650,6 +4666,15 @@ function createGalleyHttpDispatcher(hostDeps) {
             rev: result.rev,
             colophon: result.colophon,
             title: result.title
+          });
+        } else {
+          emitAction({
+            actor: source,
+            kind: "packet-updated",
+            packetId: pid,
+            rev: result.rev,
+            title: result.title,
+            ...result.locale !== void 0 ? { locale: result.locale } : {}
           });
         }
         sendJson(res, 200, result);
@@ -4694,27 +4719,80 @@ function createGalleyHttpDispatcher(hostDeps) {
           paper: body.paper === "letter" ? "letter" : "a4",
           actor: source
         });
+        emitAction({
+          actor: source,
+          kind: "sheet-updated",
+          packetId: pid,
+          rev: out.packet.rev,
+          op: "sheet-add",
+          sheetId: out.sheetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.packet.rev, sheetId: out.sheetId, sheetOrder: out.packet.sheetOrder });
         return;
       }
       if (op === "sheet-rename") {
-        const out = store.renameSheet(pid, String(body.sheetId ?? ""), typeof body.title === "string" ? body.title : "", source);
+        const sheetId = String(body.sheetId ?? "");
+        const out = store.renameSheet(pid, sheetId, typeof body.title === "string" ? body.title : "", source);
+        emitAction({
+          actor: source,
+          kind: "sheet-updated",
+          packetId: pid,
+          rev: out.rev,
+          op: "sheet-rename",
+          sheetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev });
         return;
       }
       if (op === "sheet-remove") {
-        const out = store.removeSheet(pid, String(body.sheetId ?? ""), source);
+        const sheetId = String(body.sheetId ?? "");
+        const out = store.removeSheet(pid, sheetId, source);
+        emitAction({
+          actor: source,
+          kind: "sheet-updated",
+          packetId: pid,
+          rev: out.rev,
+          op: "sheet-remove",
+          sheetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev, sheetOrder: out.sheetOrder });
         return;
       }
       if (op === "sheet-reorder") {
+        const sheetId = String(body.sheetId ?? "");
         const dir = body.direction === "left" ? "left" : "right";
-        const out = store.reorderSheet(pid, String(body.sheetId ?? ""), dir);
+        const out = store.reorderSheet(pid, sheetId, dir);
+        emitAction({
+          actor: source,
+          kind: "sheet-updated",
+          packetId: pid,
+          rev: out.rev,
+          op: "sheet-reorder",
+          sheetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev, sheetOrder: out.sheetOrder });
         return;
       }
       if (op === "undo" || op === "redo") {
         const out = op === "undo" ? store.undo(pid) : store.redo(pid);
+        const after = store.load(pid);
+        const humanBlockIds = [];
+        const agentBlockIds = [];
+        for (const sid of after.sheetOrder) {
+          for (const b of after.sheets[sid]?.blocks ?? []) {
+            if (b.origin === "human") humanBlockIds.push(b.id);
+            else if (b.origin === "agent") agentBlockIds.push(b.id);
+          }
+        }
+        emitAction({
+          actor: source,
+          kind: "history-stepped",
+          packetId: pid,
+          rev: out.rev,
+          op,
+          humanBlockIds: humanBlockIds.join(","),
+          agentBlockIds: agentBlockIds.join(",")
+        });
         sendJson(res, 200, {
           ok: true,
           packetId: pid,
@@ -4740,10 +4818,10 @@ function createGalleyHttpDispatcher(hostDeps) {
           return;
         }
         const reloaded = store.load(pid);
-        if (op === "annotate-add" || op === "annotate-resolve" || op === "annotate-unresolve") {
+        if (op === "annotate-add" || op === "annotate-edit" || op === "annotate-remove" || op === "annotate-resolve" || op === "annotate-unresolve") {
           emitAction({
             actor: source,
-            kind: op === "annotate-add" ? "annotation-added" : op === "annotate-resolve" ? "annotation-approved" : "annotation-reopened",
+            kind: op === "annotate-add" ? "annotation-added" : op === "annotate-edit" ? "annotation-edited" : op === "annotate-remove" ? "annotation-removed" : op === "annotate-resolve" ? "annotation-approved" : "annotation-reopened",
             packetId: pid,
             rev: reloaded.rev,
             blockId: String(body.blockId ?? ""),
@@ -4770,6 +4848,14 @@ function createGalleyHttpDispatcher(hostDeps) {
         if (body.paper === "a4" || body.paper === "letter") patch.paper = body.paper;
         if (body.orientation === "portrait" || body.orientation === "landscape") patch.orientation = body.orientation;
         const updated = store.updateSheet(pid, sheetId, patch, source);
+        emitAction({
+          actor: source,
+          kind: "sheet-updated",
+          packetId: pid,
+          rev: updated.rev,
+          op: op === "update-geometry" ? "update-geometry" : "sheet-update",
+          sheetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, sheetId });
         return;
       }
@@ -4854,10 +4940,35 @@ function createGalleyHttpDispatcher(hostDeps) {
             actor: source
           });
           const reloaded2 = store.load(pid);
+          if (staged.insertedBlockId) {
+            emitAction({
+              actor: source,
+              kind: "block-committed",
+              packetId: pid,
+              rev: reloaded2.rev,
+              blockId: staged.insertedBlockId,
+              op: "insert"
+            });
+          } else {
+            emitAction({
+              actor: source,
+              kind: "asset-staged",
+              packetId: pid,
+              rev: reloaded2.rev,
+              assetId
+            });
+          }
           sendJson(res, 200, { ...staged, rev: reloaded2.rev, asset: meta });
           return;
         }
         const reloaded = store.load(pid);
+        emitAction({
+          actor: source,
+          kind: "asset-staged",
+          packetId: pid,
+          rev: reloaded.rev,
+          assetId
+        });
         sendJson(res, 200, { ok: true, packetId: pid, rev: reloaded.rev, asset: meta });
         return;
       }
@@ -5604,6 +5715,23 @@ function extractHeaderTitleFallback(raw) {
   }
   return "";
 }
+function isEmptyBlockBody(body) {
+  if (body === void 0 || body === null || body === "") return true;
+  if (typeof body === "string") return !body.trim();
+  if (Array.isArray(body)) return body.length === 0;
+  return false;
+}
+function coerceHeadingTitleToBody(raw) {
+  if (!isEmptyBlockBody(raw.body)) return raw;
+  if (typeof raw.title !== "string" || !raw.title.trim()) return raw;
+  const { title: _drop, ...rest } = raw;
+  return { ...rest, body: raw.title.trim() };
+}
+function coerceAgentColophonValue(value, origin) {
+  if (origin !== "agent") return value;
+  if (value === "eu-ai-reviewed") return "eu-ai-draft";
+  return value;
+}
 var HEADER_SHORTHAND_PATCH_KEYS = /* @__PURE__ */ new Set([
   "titel",
   "title",
@@ -5845,7 +5973,8 @@ function buildBlock(packet, raw, origin, opts) {
       message: opts?.omitPacketIdInAssetError ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.` : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
     };
   }
-  const bodyInlines = toInline(effectiveRawBody);
+  const headingRaw = type === "heading" ? coerceHeadingTitleToBody({ ...raw, body: effectiveRawBody }) : null;
+  const bodyInlines = toInline(headingRaw ? headingRaw.body : effectiveRawBody);
   if (bodyInlines.length > 0) {
     const e = validateInline(bodyInlines);
     if (e) return { block: null, error: e };
@@ -6097,10 +6226,15 @@ async function galleyOpen(deps, args) {
       if (!colNorm.ok) {
         return fail(Err.INVALID_PARAMS, "colophon must be a boolean, string, or null");
       }
+      const switchOrigin = args.origin ?? "agent";
+      const coerced = coerceAgentColophonValue(
+        colNorm.value === void 0 ? false : colNorm.value,
+        switchOrigin
+      );
       existing = store.updatePacket(
         existing.id,
-        { colophon: colNorm.value === void 0 ? false : colNorm.value },
-        args.origin ?? "agent"
+        { colophon: coerced === void 0 ? false : coerced },
+        switchOrigin
       );
     }
     store.setActivePacket(existing.id);
@@ -6144,12 +6278,16 @@ async function galleyOpen(deps, args) {
     const packetTitle = args.title ?? (isDeWorksheet ? "Arbeitsblatt" : customBlueprint ? customBlueprint.title : "Document");
     let normalizedColophon;
     if (args.colophon !== void 0) {
-      normalizedColophon = colophonCheck.value === false || colophonCheck.value === void 0 ? void 0 : colophonCheck.value;
+      const rawCol = colophonCheck.value === false || colophonCheck.value === void 0 ? void 0 : colophonCheck.value;
+      const coerced = coerceAgentColophonValue(rawCol, args.origin);
+      normalizedColophon = coerced === false || coerced === void 0 || coerced === null ? void 0 : coerced;
     } else if (customBlueprint?.colophon !== void 0) {
       const bpNorm = normalizeColophonInput(customBlueprint.colophon);
-      normalizedColophon = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : void 0;
+      const bpVal = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : void 0;
+      const coerced = coerceAgentColophonValue(bpVal, args.origin);
+      normalizedColophon = coerced === false || coerced === void 0 || coerced === null ? void 0 : coerced;
     } else if (args.origin === "agent") {
-      normalizedColophon = "eu-ai-reviewed";
+      normalizedColophon = "eu-ai-draft";
     }
     const packet = {
       id,
@@ -6428,6 +6566,9 @@ function extractAndValidatePatchInput(sub, targetType) {
         `patch requires a patch object with at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`
       )
     };
+  }
+  if (targetType === "heading") {
+    rawObj = coerceHeadingTitleToBody(rawObj);
   }
   const keys = Object.keys(rawObj);
   if (keys.length === 0) {
@@ -6824,12 +6965,24 @@ function planAndSimulateBlockOp(working, sub, ctx) {
           else delete b.lineNumbers;
           contentTouched = true;
         } else if (k === "title") {
-          if (v === void 0 || v === null || typeof v === "string" && !v.trim()) {
+          if (found.block.type === "heading") {
+            const titleText = v === void 0 || v === null ? "" : typeof v === "string" ? v.trim() : String(v).trim();
+            if (titleText && isEmptyBlockBody(b.body) && !("body" in patchInput)) {
+              const inlines = toInline(titleText);
+              if (inlines.length > 0) {
+                const e = validateInline(inlines);
+                if (e) throw new StoreError(e, "inline limit");
+              }
+              b.body = inlines;
+              contentTouched = true;
+            }
+          } else if (v === void 0 || v === null || typeof v === "string" && !v.trim()) {
             delete b.title;
+            contentTouched = true;
           } else {
             b.title = typeof v === "string" ? v.trim() : String(v);
+            contentTouched = true;
           }
-          contentTouched = true;
         } else if (["level", "numbered"].includes(k)) {
           b[k] = v;
           contentTouched = true;
@@ -6937,12 +7090,14 @@ async function galleyEditBlock(deps, args) {
       return fail(Err.INVALID_PARAMS, "colophon must be boolean, string, or null");
     }
     try {
+      const rawCol = args.colophon !== void 0 ? colCheck.value === void 0 ? false : colCheck.value : void 0;
+      const coercedCol = rawCol !== void 0 ? coerceAgentColophonValue(rawCol, args.origin) : void 0;
       const updated = store.updatePacket(
         pid,
         {
           ...args.title !== void 0 ? { title: args.title } : {},
           ...args.locale !== void 0 ? { locale: args.locale } : {},
-          ...args.colophon !== void 0 ? { colophon: colCheck.value === void 0 ? false : colCheck.value } : {}
+          ...args.colophon !== void 0 ? { colophon: coercedCol === void 0 || coercedCol === null ? false : coercedCol } : {}
         },
         args.origin
       );
@@ -8294,7 +8449,7 @@ function registerGalleyTools(ctx) {
         },
         colophon: {
           oneOf: [{ type: "boolean" }, { type: "string" }, { type: "null" }],
-          description: 'Optional bottom-margin footer disclosure (`"eu-ai-reviewed"` default, `"eu-ai-draft"`, `true` for generic colophon, `false`/`null` to disable, or custom string).'
+          description: 'Optional bottom-margin footer disclosure. Agent opens default to `"eu-ai-draft"` (AI draft pending educator review); `"eu-ai-reviewed"` is reserved for human Setzerei UI sign-off and is coerced to `"eu-ai-draft"` on agent origin. Also accepts `true` (generic colophon), `false`/`null` (disable), or a custom string.'
         },
         orientation: { type: "string", enum: ["portrait", "landscape"] },
         targetPages: { type: "integer" },
@@ -8386,7 +8541,7 @@ function registerGalleyTools(ctx) {
   });
   register({
     name: "galley_edit_block",
-    description: `The single writer for blocks, sheets, AND packet metadata (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Packet op: \`packet-update\` (\`colophon\`, \`title\`, \`locale\`). Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed). (6) Block types (\`8\`): \`header | heading | prose | source_text | task | table | callout | answer\` (\`prose\` is unnumbered text/lead-in; \`callout\` renders an \`info | hint | warning\` box with optional \`title\` + \`body\` \u2014 aliases \`merksatz\u2192info\`, \`tip\u2192hint\`, \`danger\u2192warning\` canonicalize on save; \`pageBreakBefore: true\` on any block starts a new page cleanly before that block without manual height-guessing; \`op: "batch"\` accepts only block ops \`insert | patch | move | remove\`; staged images/plates attach via \`slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }\`, and \`patch: { slot: null }\` resets to \`{ mode: "full" }\`). Inline \`$...$\` uses Typst math (\`eta\`, \`dot\`, \`frac(a, b)\`, \`P_("ein")\`; common LaTeX incl. \`\\stackrel\`/\`\\overset\`/\`\\longrightarrow\` is auto-normalized), and \`source_text.body\` must contain only the verbatim quote when \`provenance\` is set unless \`provenance.mode\` is \`"adapted"\` (paraphrase / "Adapted from:" / "Vereinfacht nach:").`,
+    description: `The single writer for blocks, sheets, AND packet metadata (never edit \`.dsh/galley/*\` files directly). Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). Sheet ops: \`sheet-add\` | \`sheet-update\` | \`sheet-remove\`. Packet op: \`packet-update\` (\`colophon\`, \`title\`, \`locale\`). Agent edits default colophon to \`"eu-ai-draft"\`; \`"eu-ai-reviewed"\` is reserved for human Setzerei UI sign-off (agent-requested reviewed is coerced to draft). Conventions: (1) On multi-sheet packets, \`insert\` REQUIRES \`sheetId\` (or \`beforeId\`/\`afterId\`); omitting \`beforeId\`/\`afterId\` appends to the end of \`sheetId\`. (2) \`task\` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless \`body\` already starts with a numbered prefix. (3) \`dependsOn: ["b2"]\` accepts block ID strings on both \`insert\` and \`patch\` (auto-snapshots \`sinceHash\`). (4) \`table\` accepts 2D strings with mini-markup (\`headers: ["Col A","Col B"]\`, \`rows: [["1", "**Bold**"]]\`) + optional \`colWidths\` (\`["20%","80%"]\`). (5) \`header.fields\`: accepts \`{ title, subtitle, subject, meta, date, name }\` (or \`{ titel, untertitel, fach, klasse, datum, name }\`); \`fields.title\` is required on \`header\` insert (\`name: ""\` renders a blank fill-in line; omit \`name\` when not needed); \`heading\` also accepts \`{ type: "heading", title: "\u2026" }\` as a shorthand for \`body\` when body is empty. (6) Block types (\`8\`): \`header | heading | prose | source_text | task | table | callout | answer\` (\`prose\` is unnumbered text/lead-in; \`callout\` renders an \`info | hint | warning\` box with optional \`title\` + \`body\` \u2014 aliases \`merksatz\u2192info\`, \`tip\u2192hint\`, \`danger\u2192warning\` canonicalize on save; \`pageBreakBefore: true\` on any block starts a new page cleanly before that block without manual height-guessing; \`op: "batch"\` accepts only block ops \`insert | patch | move | remove\`; staged images/plates attach via \`slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }\`, and \`patch: { slot: null }\` resets to \`{ mode: "full" }\`). Inline \`$...$\` uses Typst math (\`eta\`, \`dot\`, \`frac(a, b)\`, \`P_("ein")\`; common LaTeX incl. \`\\stackrel\`/\`\\overset\`/\`\\longrightarrow\` is auto-normalized), and \`source_text.body\` must contain only the verbatim quote when \`provenance\` is set unless \`provenance.mode\` is \`"adapted"\` (paraphrase / "Adapted from:" / "Vereinfacht nach:").`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -8443,7 +8598,7 @@ function registerGalleyTools(ctx) {
         },
         colophon: {
           oneOf: [{ type: "boolean" }, { type: "string" }, { type: "null" }],
-          description: 'packet-update: footer disclosure ("eu-ai-reviewed" | "eu-ai-draft" | true | false | null | custom string).'
+          description: 'packet-update: footer disclosure ("eu-ai-draft" | "eu-ai-reviewed" | true | false | null | custom string). Agent origin defaults/coerces to "eu-ai-draft"; "eu-ai-reviewed" is human Setzerei sign-off only.'
         },
         targetPages: {
           type: "integer",
@@ -8514,7 +8669,7 @@ function registerGalleyTools(ctx) {
   });
   register({
     name: "galley_export",
-    description: "Export sheets to pdf (via Typst arm), docx (deterministic OOXML Word document), or typ / md / tex (pure text), writing deliverables into <cwd>/galley-exports/ ready for `present`. The live Galley pane already previews every committed revision automatically; call `galley_export` ONLY when the user asks for final deliverable files (.pdf/.docx), not after every edit. Omit packetId to use the active packet.",
+    description: "Export sheets to pdf (via Typst arm), docx (deterministic OOXML Word document), or typ / md / tex (pure text), writing deliverables into <cwd>/galley-exports/ ready for `present`. The live Galley pane already previews every committed revision automatically; call `galley_export` ONLY when the user asks for final deliverable files (.pdf/.docx), not after every edit. Never export `.typ` just to inspect blocks \u2014 use `galley_status` / `galley_read_block` instead. Omit packetId to use the active packet.",
     parameters: {
       type: "object",
       additionalProperties: false,

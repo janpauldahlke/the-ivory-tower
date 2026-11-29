@@ -756,7 +756,8 @@ var DEFAULT_CONFIG = {
   markUntrustedText: true,
   stripInstructionLike: false,
   hostCooldownK: 2,
-  hostCooldownLiftAfterM: 2
+  hostCooldownLiftAfterM: 2,
+  allowPrivateHosts: false
 };
 var FIELDS = [
   { key: "chunkChars", kind: "number" },
@@ -781,7 +782,8 @@ var FIELDS = [
   { key: "markUntrustedText", kind: "boolean" },
   { key: "stripInstructionLike", kind: "boolean" },
   { key: "hostCooldownK", kind: "number" },
-  { key: "hostCooldownLiftAfterM", kind: "number" }
+  { key: "hostCooldownLiftAfterM", kind: "number" },
+  { key: "allowPrivateHosts", kind: "boolean" }
 ];
 function configPath(root) {
   return join3(root, CONFIG_FILENAME);
@@ -2013,6 +2015,127 @@ function checkAllowlist(url, patterns) {
   }
 }
 
+// src/host/private-host.ts
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+function ipv4ToInt(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const p of parts) {
+    const o = Number(p);
+    if (!Number.isInteger(o) || o < 0 || o > 255) return null;
+    n = (n << 8) + o;
+  }
+  return n >>> 0;
+}
+function inCidrV4(ip, base, prefix) {
+  const a = ipv4ToInt(ip);
+  const b = ipv4ToInt(base);
+  if (a === null || b === null) return false;
+  if (prefix <= 0) return true;
+  if (prefix >= 32) return a === b;
+  const mask = 4294967295 << 32 - prefix >>> 0;
+  return (a & mask) === (b & mask);
+}
+function expandIpv6(ip) {
+  const lower = ip.toLowerCase().split("%")[0];
+  if (lower.includes(".")) {
+    const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) {
+      const v4 = ipv4ToInt(mapped[1]);
+      if (v4 === null) return null;
+      return [0, 0, 0, 0, 0, 65535, v4 >>> 16 & 65535, v4 & 65535];
+    }
+    return null;
+  }
+  const [head, tail2] = lower.split("::");
+  const headParts = head && head.length ? head.split(":") : [];
+  const tailParts = tail2 !== void 0 ? tail2.length ? tail2.split(":") : [] : [];
+  if (tail2 === void 0) {
+    if (headParts.length !== 8) return null;
+    const out2 = [];
+    for (const h of headParts) {
+      const n = Number.parseInt(h || "0", 16);
+      if (!Number.isFinite(n) || n < 0 || n > 65535) return null;
+      out2.push(n);
+    }
+    return out2;
+  }
+  const missing = 8 - headParts.length - tailParts.length;
+  if (missing < 0) return null;
+  const out = [];
+  for (const h of headParts) {
+    const n = Number.parseInt(h || "0", 16);
+    if (!Number.isFinite(n) || n < 0 || n > 65535) return null;
+    out.push(n);
+  }
+  for (let i = 0; i < missing; i += 1) out.push(0);
+  for (const h of tailParts) {
+    const n = Number.parseInt(h || "0", 16);
+    if (!Number.isFinite(n) || n < 0 || n > 65535) return null;
+    out.push(n);
+  }
+  return out.length === 8 ? out : null;
+}
+function isPrivateOrLoopbackIp(ip) {
+  const ver = isIP(ip);
+  if (ver === 4) {
+    return inCidrV4(ip, "127.0.0.0", 8) || inCidrV4(ip, "10.0.0.0", 8) || inCidrV4(ip, "172.16.0.0", 12) || inCidrV4(ip, "192.168.0.0", 16) || inCidrV4(ip, "169.254.0.0", 16) || inCidrV4(ip, "0.0.0.0", 8);
+  }
+  if (ver === 6) {
+    const parts = expandIpv6(ip);
+    if (!parts) return true;
+    if (parts[0] === 0 && parts[1] === 0 && parts[2] === 0 && parts[3] === 0 && parts[4] === 0 && parts[5] === 0 && parts[6] === 0 && parts[7] === 1) {
+      return true;
+    }
+    if ((parts[0] & 65472) === 65152) return true;
+    if ((parts[0] & 65024) === 64512) return true;
+    if (parts[0] === 0 && parts[1] === 0 && parts[2] === 0 && parts[3] === 0 && parts[4] === 0 && parts[5] === 65535) {
+      const v4 = `${parts[6] >> 8 & 255}.${parts[6] & 255}.${parts[7] >> 8 & 255}.${parts[7] & 255}`;
+      return isPrivateOrLoopbackIp(v4);
+    }
+    return false;
+  }
+  return false;
+}
+function isPrivateOrLoopbackHostname(hostname) {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (isIP(host)) return isPrivateOrLoopbackIp(host);
+  return false;
+}
+async function assertPublicFetchHost(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new StoreError("private_host_denied", `unparsable URL blocked: ${url}`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (isPrivateOrLoopbackHostname(host)) {
+    throw new StoreError(
+      "private_host_denied",
+      `${host} is a private/loopback host \u2014 set allowlist:"on" with an explicit rule, or allowPrivateHosts:true`
+    );
+  }
+  if (isIP(host)) return;
+  try {
+    const results = await lookup(host, { all: true, verbatim: true });
+    for (const r of results) {
+      if (isPrivateOrLoopbackIp(r.address)) {
+        throw new StoreError(
+          "private_host_denied",
+          `${host} resolves to private address ${r.address} \u2014 set allowlist:"on" with an explicit rule, or allowPrivateHosts:true`
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof StoreError) throw err;
+  }
+}
+
 // src/host/consent.ts
 import { readFileSync as readFileSync8 } from "node:fs";
 import { dirname as dirname4, join as join9 } from "node:path";
@@ -2479,6 +2602,8 @@ async function runFetch(root, fetcher, args, opts = {}) {
   const allowlist = config.allowlist === "on" ? loadAllowlist(root) : null;
   if (allowlist) {
     checkAllowlist(url, allowlist);
+  } else if (config.allowPrivateHosts !== true) {
+    await assertPublicFetchHost(url);
   }
   const fenceKnobs = {
     maxDepth: manifest.fence?.maxDepth ?? config.maxDepth,

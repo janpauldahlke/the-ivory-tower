@@ -5,6 +5,8 @@
  * 3. `tools/result` + `agent/turn-stopping` — `touchedInTurn` preflight exit gate (`maxRepairsPerTurn = 1`).
  */
 import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Context, GuardExecLike, ToolsServiceLike } from '@deepseek-ai/cordis'
 import {
   REGISSEUR_PLAN_MODE_DENIED,
@@ -35,9 +37,13 @@ import {
   type ResolvedRegisseurConfig,
 } from '../core/index.ts'
 
-/** Projected dsh-llm file handle: `[File "name" (N bytes, sha256:hex): verbatim read-only copy saved at "path".]` */
+/** Projected dsh-llm file handle: `[File "name" (N bytes, sha256:hex): verbatim read-only copy saved at "path".]` — sha must be exact 64-hex. */
 export const FILE_HANDLE_RE =
-  /\[File "([^"]+)" \((\d+) bytes, sha256:([0-9a-fA-F]+)\): verbatim read-only copy saved at "([^"]+)"\.\]/g
+  /\[File "([^"]+)" \((\d+) bytes, sha256:([0-9a-fA-F]{64})\): verbatim read-only copy saved at "([^"]+)"\.\]/g
+
+const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/
+const ATTACHMENT_FILES_RE = /(?:^|[/\\])attachments[/\\]v1[/\\]files[/\\]([0-9a-f]{2})[/\\]([0-9a-f]{64})(?:[/\\]|$)/i
+const ATTACHMENT_OBJECTS_RE = /(?:^|[/\\])attachments[/\\]v1[/\\]objects[/\\]([0-9a-f]{2})[/\\]([0-9a-f]{64})(?:[/\\]|$)/i
 
 export interface DiscoveredChatAttachment {
   readonly attachmentId: string
@@ -84,6 +90,53 @@ function extractUserMessageParts(node: unknown, session?: AgentSessionLike): unk
   return asContentParts(obj.content ?? obj.message?.content ?? obj.data?.content)
 }
 
+/**
+ * Validates a prose-marker host path from user text. NEVER expands `$DSH_HOME` /
+ * `${...}` / `~`. Requires an absolute path inside the official attachment store
+ * whose `<64hex>` component equals `sha`.
+ */
+function validateProseMarkerHostPath(hostPath: string, sha: string): string | undefined {
+  const raw = hostPath.trim()
+  if (!raw) return undefined
+  // Reject env / home expansion bait and traversal / NUL
+  if (
+    raw.includes('$') ||
+    raw.includes('~') ||
+    raw.includes('\0') ||
+    raw.includes('..')
+  ) {
+    return undefined
+  }
+  if (!path.isAbsolute(raw)) return undefined
+  if (!SHA256_HEX_RE.test(sha)) return undefined
+  const shaLower = sha.toLowerCase()
+
+  if (!fs.existsSync(raw)) return undefined
+  let real: string
+  try {
+    real = fs.realpathSync(raw)
+  } catch {
+    return undefined
+  }
+
+  const slashReal = real.replace(/\\/g, '/')
+  const filesMatch = ATTACHMENT_FILES_RE.exec(slashReal)
+  if (filesMatch) {
+    const prefix = filesMatch[1]!.toLowerCase()
+    const hex = filesMatch[2]!.toLowerCase()
+    if (hex === shaLower && prefix === shaLower.slice(0, 2)) return real
+    return undefined
+  }
+  const objectsMatch = ATTACHMENT_OBJECTS_RE.exec(slashReal)
+  if (objectsMatch) {
+    const prefix = objectsMatch[1]!.toLowerCase()
+    const hex = objectsMatch[2]!.toLowerCase()
+    if (hex === shaLower && prefix === shaLower.slice(0, 2)) return real
+    return undefined
+  }
+  return undefined
+}
+
 function discoverAttachmentsFromText(text: string): DiscoveredChatAttachment[] {
   const out: DiscoveredChatAttachment[] = []
   if (!text) return out
@@ -92,9 +145,12 @@ function discoverAttachmentsFromText(text: string): DiscoveredChatAttachment[] {
   while ((match = FILE_HANDLE_RE.exec(text)) !== null) {
     const filename = match[1]!.trim()
     const bytes = Number(match[2])
-    const sha = match[3]!.toLowerCase()
-    const hostPath = match[4]!.trim()
-    if (!filename || !hostPath || !sha) continue
+    const shaRaw = match[3]!
+    const hostPathRaw = match[4]!.trim()
+    if (!filename || !hostPathRaw || !SHA256_HEX_RE.test(shaRaw)) continue
+    const sha = shaRaw.toLowerCase()
+    const hostPath = validateProseMarkerHostPath(hostPathRaw, sha)
+    if (!hostPath) continue
     out.push({
       attachmentId: sha,
       kind: 'file',

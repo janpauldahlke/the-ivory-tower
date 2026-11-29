@@ -608,6 +608,38 @@ function extractHeaderTitleFallback(raw: Record<string, unknown>): string {
   return ''
 }
 
+/** True when `body` is missing / blank (string, empty array, or whitespace-only). */
+function isEmptyBlockBody(body: unknown): boolean {
+  if (body === undefined || body === null || body === '') return true
+  if (typeof body === 'string') return !body.trim()
+  if (Array.isArray(body)) return body.length === 0
+  return false
+}
+
+/**
+ * `#W6-11b`: `{ type: 'heading', title: '…' }` → treat `title` as `body` when body is empty
+ * (mirrors header title/body fallback so headings never render blank).
+ */
+export function coerceHeadingTitleToBody(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!isEmptyBlockBody(raw.body)) return raw
+  if (typeof raw.title !== 'string' || !raw.title.trim()) return raw
+  const { title: _drop, ...rest } = raw
+  return { ...rest, body: raw.title.trim() }
+}
+
+/**
+ * P1-1: agents may never self-certify `'eu-ai-reviewed'` — only human Setzerei sign-off can.
+ * Coerce agent-requested reviewed colophon down to `'eu-ai-draft'`.
+ */
+export function coerceAgentColophonValue(
+  value: boolean | string | null | undefined,
+  origin: 'human' | 'agent' | undefined,
+): boolean | string | null | undefined {
+  if (origin !== 'agent') return value
+  if (value === 'eu-ai-reviewed') return 'eu-ai-draft'
+  return value
+}
+
 const HEADER_SHORTHAND_PATCH_KEYS = new Set([
   'titel',
   'title',
@@ -890,7 +922,9 @@ export function buildBlock(
     }
   }
 
-  const bodyInlines = toInline(effectiveRawBody)
+  // #W6-11b: heading.title → body when body is empty
+  const headingRaw = type === 'heading' ? coerceHeadingTitleToBody({ ...raw, body: effectiveRawBody }) : null
+  const bodyInlines = toInline(headingRaw ? headingRaw.body : effectiveRawBody)
   if (bodyInlines.length > 0) {
     const e = validateInline(bodyInlines)
     if (e) return { block: null as unknown as Block, error: e }
@@ -1246,10 +1280,15 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       if (!colNorm.ok) {
         return fail(Err.INVALID_PARAMS, 'colophon must be a boolean, string, or null')
       }
+      const switchOrigin = args.origin ?? 'agent'
+      const coerced = coerceAgentColophonValue(
+        colNorm.value === undefined ? false : colNorm.value,
+        switchOrigin,
+      )
       existing = store.updatePacket(
         existing.id,
-        { colophon: colNorm.value === undefined ? false : colNorm.value },
-        args.origin ?? 'agent',
+        { colophon: coerced === undefined ? false : coerced },
+        switchOrigin,
       )
     }
     store.setActivePacket(existing.id)
@@ -1297,14 +1336,18 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       (isDeWorksheet ? 'Arbeitsblatt' : customBlueprint ? customBlueprint.title : 'Document')
     let normalizedColophon: boolean | string | undefined
     if (args.colophon !== undefined) {
-      normalizedColophon =
+      const rawCol =
         colophonCheck.value === false || colophonCheck.value === undefined ? undefined : colophonCheck.value
+      const coerced = coerceAgentColophonValue(rawCol, args.origin)
+      normalizedColophon = coerced === false || coerced === undefined || coerced === null ? undefined : coerced
     } else if (customBlueprint?.colophon !== undefined) {
       const bpNorm = normalizeColophonInput(customBlueprint.colophon)
-      normalizedColophon = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : undefined
+      const bpVal = bpNorm.ok && bpNorm.value !== false ? bpNorm.value : undefined
+      const coerced = coerceAgentColophonValue(bpVal, args.origin)
+      normalizedColophon = coerced === false || coerced === undefined || coerced === null ? undefined : coerced
     } else if (args.origin === 'agent') {
-      // EU AI Act transparency default on agent-initiated packets unless `colophon: false` is passed.
-      normalizedColophon = 'eu-ai-reviewed'
+      // EU AI Act transparency default on agent-initiated packets: draft until human Setzerei sign-off.
+      normalizedColophon = 'eu-ai-draft'
     }
 
     const packet: GalleyPacket = {
@@ -1752,6 +1795,11 @@ function extractAndValidatePatchInput(
     }
   }
 
+  // #W6-11b: heading.title → body when body is empty on patch
+  if (targetType === 'heading') {
+    rawObj = coerceHeadingTitleToBody(rawObj)
+  }
+
   const keys = Object.keys(rawObj)
   if (keys.length === 0) {
     return {
@@ -2184,12 +2232,30 @@ function planAndSimulateBlockOp(
           else delete b.lineNumbers
           contentTouched = true
         } else if (k === 'title') {
-          if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) {
+          // Heading titles are body text (#W6-11b); other types keep optional `title` field.
+          if (found.block.type === 'heading') {
+            const titleText =
+              v === undefined || v === null
+                ? ''
+                : typeof v === 'string'
+                  ? v.trim()
+                  : String(v).trim()
+            if (titleText && isEmptyBlockBody(b.body) && !('body' in patchInput)) {
+              const inlines = toInline(titleText)
+              if (inlines.length > 0) {
+                const e = validateInline(inlines)
+                if (e) throw new StoreError(e, 'inline limit')
+              }
+              b.body = inlines
+              contentTouched = true
+            }
+          } else if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) {
             delete b.title
+            contentTouched = true
           } else {
             b.title = typeof v === 'string' ? v.trim() : String(v)
+            contentTouched = true
           }
-          contentTouched = true
         } else if (['level', 'numbered'].includes(k)) {
           b[k] = v
           contentTouched = true
@@ -2331,13 +2397,21 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
       return fail(Err.INVALID_PARAMS, 'colophon must be boolean, string, or null')
     }
     try {
+      const rawCol =
+        args.colophon !== undefined
+          ? colCheck.value === undefined
+            ? false
+            : colCheck.value
+          : undefined
+      const coercedCol =
+        rawCol !== undefined ? coerceAgentColophonValue(rawCol, args.origin) : undefined
       const updated = store.updatePacket(
         pid,
         {
           ...(args.title !== undefined ? { title: args.title } : {}),
           ...(args.locale !== undefined ? { locale: args.locale } : {}),
           ...(args.colophon !== undefined
-            ? { colophon: colCheck.value === undefined ? false : colCheck.value }
+            ? { colophon: coercedCol === undefined || coercedCol === null ? false : coercedCol }
             : {}),
         },
         args.origin,

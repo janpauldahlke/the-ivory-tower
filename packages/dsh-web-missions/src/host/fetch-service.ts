@@ -68,6 +68,7 @@
 import { DO_NOT_CLAIM, type FetchedPage, type PageFetcher } from '../shared/types.ts'
 import { readArtifact, storeArtifact, type StoredArtifact } from './artifacts.ts'
 import { checkAllowlist, isAllowed, loadAllowlist } from './allowlist.ts'
+import { assertPublicFetchHost } from './private-host.ts'
 import {
   consentNextStepHint,
   isConsentWall,
@@ -301,6 +302,10 @@ export async function runFetch(
   const allowlist = config.allowlist === 'on' ? loadAllowlist(root) : null
   if (allowlist) {
     checkAllowlist(url, allowlist)
+  } else if (config.allowPrivateHosts !== true) {
+    // Default SSRF guard when allowlist is off: refuse loopback / RFC1918 /
+    // link-local / ULA (literal or DNS). Explicit allowlist matches bypass this.
+    await assertPublicFetchHost(url)
   }
   //
   // 4b. Depth fence (M5 5.3, D-M5.7/D-M5.8, crawl boundary): max link-hops

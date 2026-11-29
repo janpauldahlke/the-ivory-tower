@@ -268,6 +268,12 @@ export interface FundusAttachmentAdmissionInput {
   readonly hostPath: string
   readonly mediaType?: string
   readonly bytes?: number
+  /**
+   * When true, allow hostPath outside the attachment store (workspace drops /
+   * unit-test fixtures). Default false — only `$DSH_HOME/attachments/v1/…`
+   * (and known Studio store roots) are admitted.
+   */
+  readonly allowWorkspacePath?: boolean
 }
 
 export interface FundusAttachmentAdmissionReceipt {

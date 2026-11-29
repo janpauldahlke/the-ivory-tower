@@ -383,7 +383,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         colophon: {
           oneOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'null' }],
           description:
-            'Optional bottom-margin footer disclosure (`"eu-ai-reviewed"` default, `"eu-ai-draft"`, `true` for generic colophon, `false`/`null` to disable, or custom string).',
+            'Optional bottom-margin footer disclosure. Agent opens default to `"eu-ai-draft"` (AI draft pending educator review); `"eu-ai-reviewed"` is reserved for human Setzerei UI sign-off and is coerced to `"eu-ai-draft"` on agent origin. Also accepts `true` (generic colophon), `false`/`null` (disable), or a custom string.',
         },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
         targetPages: { type: 'integer' },
@@ -487,11 +487,12 @@ export function registerGalleyTools(ctx: Context): () => void {
       'The single writer for blocks, sheets, AND packet metadata (never edit `.dsh/galley/*` files directly). ' +
       `Block ops: \`insert\` | \`patch\` | \`move\` | \`remove\` | \`batch\` (prefer \`op: "batch"\` with \`ops\` up to ${MAX_BATCH_OPS} items to apply multi-block edits in one atomic revision). ` +
       'Sheet ops: `sheet-add` | `sheet-update` | `sheet-remove`. Packet op: `packet-update` (`colophon`, `title`, `locale`). ' +
+      'Agent edits default colophon to `"eu-ai-draft"`; `"eu-ai-reviewed"` is reserved for human Setzerei UI sign-off (agent-requested reviewed is coerced to draft). ' +
       'Conventions: (1) On multi-sheet packets, `insert` REQUIRES `sheetId` (or `beforeId`/`afterId`); omitting `beforeId`/`afterId` appends to the end of `sheetId`. ' +
       '(2) `task` auto-prepends "Task N" (or "Aufgabe N" when packet locale is "de") unless `body` already starts with a numbered prefix. ' +
       '(3) `dependsOn: ["b2"]` accepts block ID strings on both `insert` and `patch` (auto-snapshots `sinceHash`). ' +
       '(4) `table` accepts 2D strings with mini-markup (`headers: ["Col A","Col B"]`, `rows: [["1", "**Bold**"]]`) + optional `colWidths` (`["20%","80%"]`). ' +
-      '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed). ' +
+      '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed); `heading` also accepts `{ type: "heading", title: "…" }` as a shorthand for `body` when body is empty. ' +
       '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an `info | hint | warning` box with optional `title` + `body` — aliases `merksatz→info`, `tip→hint`, `danger→warning` canonicalize on save; `pageBreakBefore: true` on any block starts a new page cleanly before that block without manual height-guessing; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }`, and `patch: { slot: null }` resets to `{ mode: "full" }`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX incl. `\\stackrel`/`\\overset`/`\\longrightarrow` is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set unless `provenance.mode` is `"adapted"` (paraphrase / "Adapted from:" / "Vereinfacht nach:").',
     parameters: {
       type: 'object',
@@ -552,7 +553,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         colophon: {
           oneOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'null' }],
           description:
-            'packet-update: footer disclosure ("eu-ai-reviewed" | "eu-ai-draft" | true | false | null | custom string).',
+            'packet-update: footer disclosure ("eu-ai-draft" | "eu-ai-reviewed" | true | false | null | custom string). Agent origin defaults/coerces to "eu-ai-draft"; "eu-ai-reviewed" is human Setzerei sign-off only.',
         },
         targetPages: {
           type: 'integer',
@@ -631,6 +632,7 @@ export function registerGalleyTools(ctx: Context): () => void {
       'Export sheets to pdf (via Typst arm), docx (deterministic OOXML Word document), or typ / md / tex (pure text), ' +
       'writing deliverables into <cwd>/galley-exports/ ready for `present`. ' +
       'The live Galley pane already previews every committed revision automatically; call `galley_export` ONLY when the user asks for final deliverable files (.pdf/.docx), not after every edit. ' +
+      'Never export `.typ` just to inspect blocks — use `galley_status` / `galley_read_block` instead. ' +
       'Omit packetId to use the active packet.',
     parameters: {
       type: 'object',

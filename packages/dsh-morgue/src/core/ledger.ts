@@ -13,7 +13,9 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   statSync,
+  writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -37,6 +39,18 @@ import {
 const VALID_ACTION_TYPES = new Set<string>(MORGUE_ACTION_TYPES)
 const VALID_ACTORS = new Set<string>(['human', 'agent', 'system'])
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/
+
+/** Module-level counter of torn final JSONL lines recovered since process start (P2-4). */
+let recoveredTornCount = 0
+
+export function getRecoveredTornCount(): number {
+  return recoveredTornCount
+}
+
+/** Test-only reset for hermetic suites. */
+export function __resetRecoveredTornCountForTests(): void {
+  recoveredTornCount = 0
+}
 
 const FORBIDDEN_SYSTEM_PREFIXES = [
   '/etc',
@@ -324,9 +338,137 @@ export type ReadLedgerDiskResult =
       readonly reason: string
     }
 
+function parseLedgerLines(
+  rawLines: string[],
+  ledgerPath: string,
+):
+  | { ok: true; envelopes: MorgueEnvelope[] }
+  | {
+      ok: false
+      entryCount: number
+      brokenAtSeq: number
+      reason: string
+      /** When the failure is only the final line, prefix envelopes that parsed cleanly. */
+      prefixEnvelopes?: MorgueEnvelope[]
+      tornLine?: string
+    } {
+  const envelopes: MorgueEnvelope[] = []
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    const line = rawLines[idx]!.replace(/\r$/, '')
+    if (!line.trim()) {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Unexpected blank line in ledger.jsonl at line ${idx + 1}.`,
+        ...(idx === rawLines.length - 1 && envelopes.length > 0
+          ? { prefixEnvelopes: envelopes, tornLine: line }
+          : {}),
+      }
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Corrupted JSON in ledger.jsonl at line ${idx + 1}.`,
+        ...(idx === rawLines.length - 1 && envelopes.length >= 0
+          ? { prefixEnvelopes: envelopes, tornLine: line }
+          : {}),
+      }
+    }
+    const shape = validateEnvelopeShape(parsed)
+    if (!shape.ok) {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Malformed ledger envelope at line ${idx + 1}: ${shape.reason}`,
+        ...(idx === rawLines.length - 1
+          ? { prefixEnvelopes: envelopes, tornLine: line }
+          : {}),
+      }
+    }
+    envelopes.push(shape.envelope)
+  }
+  void ledgerPath
+  return { ok: true, envelopes }
+}
+
+interface TailCacheEntry {
+  size: number
+  ino: number
+  seq: number
+  headSha256: string
+}
+
+const tailCacheByLedger = new Map<string, TailCacheEntry>()
+
+/**
+ * P2-4: If the **last** line of `ledger.jsonl` is torn (JSON/shape fail) while
+ * lines `1..N-1` form a valid verified chain, save the torn bytes to
+ * `ledger.torn.bak` (`0o600`), rewrite a clean prefix, and continue.
+ * Middle-line edits/deletions still fail `verifyLedgerChain` with `ok: false`.
+ */
+export function recoverTornTail(rawCwd: string): ReadLedgerDiskResult | null {
+  const safe = resolveSafeMorgueCwd(rawCwd)
+  if (!safe.ok || !existsSync(safe.ledgerPath)) return null
+
+  const rawText = readFileSync(safe.ledgerPath, 'utf8')
+  if (!rawText.trim()) return null
+
+  const rawLines = rawText.split('\n')
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') {
+    rawLines.pop()
+  }
+  if (rawLines.length === 0) return null
+
+  const parsed = parseLedgerLines(rawLines, safe.ledgerPath)
+  if (parsed.ok) return null
+  if (!parsed.prefixEnvelopes || parsed.brokenAtSeq !== rawLines.length) return null
+
+  const chain = verifyLedgerChain(parsed.prefixEnvelopes)
+  if (!chain.ok) return null
+
+  const tornBytes = parsed.tornLine ?? rawLines[rawLines.length - 1]!
+  const bakPath = join(safe.morgueDir, 'ledger.torn.bak')
+  try {
+    writeFileSync(bakPath, tornBytes.endsWith('\n') ? tornBytes : `${tornBytes}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    })
+  } catch {
+    /* best-effort backup */
+  }
+
+  const cleanBody =
+    parsed.prefixEnvelopes.length === 0
+      ? ''
+      : `${parsed.prefixEnvelopes.map((e) => canonicalJson(e)).join('\n')}\n`
+  const tmpPath = `${safe.ledgerPath}.recovering`
+  writeFileSync(tmpPath, cleanBody, { encoding: 'utf8', mode: 0o600 })
+  renameSync(tmpPath, safe.ledgerPath)
+  recoveredTornCount += 1
+  tailCacheByLedger.delete(safe.ledgerPath)
+
+  return {
+    ok: true,
+    ledgerPath: safe.ledgerPath,
+    envelopes: parsed.prefixEnvelopes,
+  }
+}
+
 export function readLedgerFromDisk(
   rawCwd: string,
-  opts?: { readonly mustExistDir?: boolean; readonly allowedRoots?: readonly string[] },
+  opts?: {
+    readonly mustExistDir?: boolean
+    readonly allowedRoots?: readonly string[]
+    /** Attempt torn-tail auto-recovery (default true). */
+    readonly recoverTorn?: boolean
+  },
 ): ReadLedgerDiskResult {
   const safe = resolveSafeMorgueCwd(rawCwd, opts)
   if (!safe.ok) {
@@ -362,47 +504,28 @@ export function readLedgerFromDisk(
     rawLines.pop()
   }
 
-  const envelopes: MorgueEnvelope[] = []
-  for (let idx = 0; idx < rawLines.length; idx += 1) {
-    const line = rawLines[idx]!.replace(/\r$/, '')
-    if (!line.trim()) {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Unexpected blank line in ledger.jsonl at line ${idx + 1}.`,
-      }
+  const parsed = parseLedgerLines(rawLines, safe.ledgerPath)
+  if (parsed.ok) {
+    return {
+      ok: true,
+      ledgerPath: safe.ledgerPath,
+      envelopes: parsed.envelopes,
     }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(line)
-    } catch {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Corrupted JSON in ledger.jsonl at line ${idx + 1}.`,
-      }
-    }
-    const shape = validateEnvelopeShape(parsed)
-    if (!shape.ok) {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Malformed ledger envelope at line ${idx + 1}: ${shape.reason}`,
-      }
-    }
-    envelopes.push(shape.envelope)
+  }
+
+  // P2-4: auto-recover torn final line only when explicitly enabled (append path).
+  // Default read/verify leaves torn state visible; call recoverTornTail() to heal.
+  if (opts?.recoverTorn === true) {
+    const recovered = recoverTornTail(safe.cwd)
+    if (recovered?.ok) return recovered
   }
 
   return {
-    ok: true,
+    ok: false,
     ledgerPath: safe.ledgerPath,
-    envelopes,
+    entryCount: parsed.entryCount,
+    brokenAtSeq: parsed.brokenAtSeq,
+    reason: parsed.reason,
   }
 }
 
@@ -410,7 +533,9 @@ export function verifyCourseLedger(
   rawCwd: string,
   opts?: { readonly mustExistDir?: boolean; readonly allowedRoots?: readonly string[] },
 ): LedgerChainVerification {
-  const loaded = readLedgerFromDisk(rawCwd, opts)
+  // Never auto-heal during verify — auditors must see torn/tampered state as-is.
+  // Torn-tail recovery is performed by appendAction / explicit recoverTornTail().
+  const loaded = readLedgerFromDisk(rawCwd, { ...opts, recoverTorn: false })
   if (!loaded.ok) {
     return {
       ok: false,
@@ -421,15 +546,6 @@ export function verifyCourseLedger(
   }
   return verifyLedgerChain(loaded.envelopes)
 }
-
-interface TailCacheEntry {
-  size: number
-  ino: number
-  seq: number
-  headSha256: string
-}
-
-const tailCacheByLedger = new Map<string, TailCacheEntry>()
 
 export function appendAction(rawCwd: string, draft: MorgueActionDraft): MorgueEnvelope {
   const safe = resolveSafeMorgueCwd(rawCwd)
@@ -465,7 +581,12 @@ export function appendAction(rawCwd: string, draft: MorgueActionDraft): MorgueEn
       nextSeq = cached.seq + 1
       prevSha256 = cached.headSha256
     } else if (st.size > 0) {
-      const loaded = readLedgerFromDisk(safe.cwd)
+      let loaded = readLedgerFromDisk(safe.cwd, { recoverTorn: true })
+      if (!loaded.ok) {
+        // One more explicit recover attempt (covers race with concurrent readers)
+        const recovered = recoverTornTail(safe.cwd)
+        if (recovered?.ok) loaded = recovered
+      }
       if (!loaded.ok) {
         throw new Error(`[MORGUE_CHAIN_CORRUPT] Cannot append to corrupted ledger: ${loaded.reason}`)
       }

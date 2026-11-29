@@ -1,8 +1,9 @@
 /**
  * `ctx.morgue` Cordis Service & `morgue_audit` Studio Tail Tool (`category: 'review'`).
+ * P1-2: `morgue_audit` is strictly read-only (`verify_chain` | `replay_packet`).
+ * Certificate file export is human-triggered via `/api/morgue/certificate` only.
  */
-import { existsSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import {
   PLUGIN,
   type LedgerChainVerification,
@@ -23,7 +24,6 @@ import {
   replayLedger,
   resolveSafeMorgueCwd,
   sanitizeCourseSlug,
-  sha256Hex,
   verifyCourseLedger,
 } from '../core/index.ts'
 
@@ -44,24 +44,6 @@ export interface MorgueServiceDeps {
   readonly onError?: (msg: string) => void
 }
 
-function slugifyCertificateName(raw: string): string {
-  const de = raw
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/Ä/g, 'Ae')
-    .replace(/Ö/g, 'Oe')
-    .replace(/Ü/g, 'Ue')
-    .replace(/ß/g, 'ss')
-  const slug = de
-    .normalize('NFKD')
-    .replace(/[^\w\s-]/g, '')
-    .trim()
-    .replace(/[\s_]+/g, '-')
-    .toLowerCase()
-  return slug ? slug.slice(0, 64) : 'document'
-}
-
 export const MORGUE_AUDIT_SCHEMA: StudioTailToolSchema = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -69,9 +51,9 @@ export const MORGUE_AUDIT_SCHEMA: StudioTailToolSchema = Object.freeze({
   properties: Object.freeze({
     op: Object.freeze({
       type: 'string',
-      enum: Object.freeze(['verify_chain', 'replay_packet', 'export_certificate']),
+      enum: Object.freeze(['verify_chain', 'replay_packet']),
       description:
-        'Audit operation: "verify_chain" (verify SHA-256 hash chain integrity), "replay_packet" (deterministic Redux authorship/review/provenance projection), or "export_certificate" (generate EU AI Act Art. 50 & provenance certificate and save Markdown copy under galley-exports/).',
+        'Read-only audit operation: "verify_chain" (verify local SHA-256 hash chain consistency) or "replay_packet" (deterministic Redux authorship/review/provenance projection). Certificate Markdown is exported only via the human-triggered GET /api/morgue/certificate endpoint — never via this tool.',
     }),
     packetId: Object.freeze({
       type: 'string',
@@ -91,13 +73,7 @@ export const MORGUE_AUDIT_SCHEMA: StudioTailToolSchema = Object.freeze({
     locale: Object.freeze({
       type: 'string',
       enum: Object.freeze(['de', 'en']),
-      description:
-        'Certificate language ("de" for Prüf- und Herkunftsnachweis, "en" for English; auto-detected from packet locale when omitted).',
-    }),
-    writeFile: Object.freeze({
-      type: 'boolean',
-      description:
-        'When op="export_certificate", writes <cwd>/galley-exports/<slug>-audit-certificate.md (default true) so it can be shared via present.',
+      description: 'Optional locale hint for replay summaries (certificate export is HTTP-only).',
     }),
   }),
 })
@@ -152,12 +128,11 @@ export function createMorgueService(deps: MorgueServiceDeps = {}): MorgueService
     owner: PLUGIN,
     category: 'review',
     description:
-      'Verify the tamper-evident SHA-256 compliance ledger, replay packet authorship and human review gates at any revision, or issue an EU AI Act (Art. 50) & source-provenance audit certificate (Prüf- und Herkunftsnachweis / Redaktionsarchiv).',
+      'Read-only local editorial journal audit: verify the SHA-256 ledger checksum chain or replay packet authorship / human review gates at any revision. Does not write files — use GET /api/morgue/certificate for the human-triggered provenance log export.',
     searchTerms: Object.freeze([
       'morgue',
       'audit',
       'compliance',
-      'certificate',
       'provenance',
       'eu-ai-act',
       'ledger',
@@ -166,8 +141,8 @@ export function createMorgueService(deps: MorgueServiceDeps = {}): MorgueService
       'authorship',
       'colophon',
       'redaktionsarchiv',
-      'prüfnachweis',
-      'herkunftsnachweis',
+      'bearbeitungsprotokoll',
+      'herkunftsprotokoll',
       'revisionsprotokoll',
       'urheberschaft',
       'ki-kennzeichnung',
@@ -232,70 +207,11 @@ export function createMorgueService(deps: MorgueServiceDeps = {}): MorgueService
         }
       }
 
-      if (op === 'export_certificate') {
-        let resolvedLocale: 'de' | 'en' = 'de'
-        if (args.locale === 'en' || args.locale === 'de') {
-          resolvedLocale = args.locale
-        } else if (targetPid && galley?.getStore) {
-          try {
-            const pkt = galley.getStore(safe.cwd)?.load?.(targetPid)
-            if (pkt?.locale === 'en' || pkt?.locale === 'de') {
-              resolvedLocale = pkt.locale
-            }
-          } catch {
-            /* keep default de */
-          }
-        }
-
-        const certificate = issueCertificate(safe.cwd, {
-          packetId: targetPid,
-          upToSeq,
-          upToRev,
-          locale: resolvedLocale,
-        })
-
-        const shouldWrite = args.writeFile !== false && existsSync(safe.cwd)
-        let savedPath: string | null = null
-        let savedSha256: string | null = null
-
-        if (shouldWrite) {
-          try {
-            const exportsDir = join(safe.cwd, 'galley-exports')
-            if (existsSync(exportsDir) && lstatSync(exportsDir).isSymbolicLink()) {
-              throw new Error('Refusing symlinked galley-exports directory')
-            }
-            mkdirSync(exportsDir, { recursive: true })
-            const baseSlug = slugifyCertificateName(
-              certificate.projection.packetId
-                ? certificate.projection.title
-                : certificate.course,
-            )
-            const suffix = resolvedLocale === 'de' ? 'pruefnachweis' : 'audit-certificate'
-            const filename = `${baseSlug}-${suffix}.md`
-            const targetFile = join(exportsDir, filename)
-            if (existsSync(targetFile) && lstatSync(targetFile).isSymbolicLink()) {
-              throw new Error('Refusing symlinked certificate file')
-            }
-            writeFileSync(targetFile, certificate.markdown, { encoding: 'utf8', mode: 0o644 })
-            savedPath = `galley-exports/${filename}`
-            savedSha256 = sha256Hex(Buffer.from(certificate.markdown, 'utf8'))
-          } catch (err) {
-            deps.onError?.(err instanceof Error ? err.message : String(err))
-          }
-        }
-
-        return {
-          ok: certificate.chain.ok,
-          op: 'export_certificate',
-          ...(savedPath ? { filePath: savedPath, fileSha256: savedSha256 } : {}),
-          certificate,
-        }
-      }
-
       return {
         ok: false,
         code: 'MORGUE_INVALID_OP',
-        message: 'op must be one of: verify_chain, replay_packet, export_certificate.',
+        message:
+          'op must be one of: verify_chain, replay_packet. Certificate export is HTTP-only (GET /api/morgue/certificate).',
       }
     },
   })

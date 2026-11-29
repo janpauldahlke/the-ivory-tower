@@ -12,11 +12,14 @@ var API_ROUTES = Object.freeze({
 });
 var MORGUE_ACTION_TYPES = Object.freeze([
   "PACKET_OPENED",
+  "PACKET_UPDATED",
   "BLOCK_COMMITTED",
   "PROPOSAL_STAGED",
   "PROPOSAL_ACCEPTED",
   "PROPOSAL_REJECTED",
   "ANNOTATION_ADDED",
+  "ANNOTATION_EDITED",
+  "ANNOTATION_REMOVED",
   "ANNOTATION_APPROVED",
   "ANNOTATION_REOPENED",
   "QUOTE_VERIFIED",
@@ -24,6 +27,9 @@ var MORGUE_ACTION_TYPES = Object.freeze([
   "MISSION_VERIFIED",
   "GUARD_BLOCKED",
   "COLOPHON_UPDATED",
+  "SHEET_UPDATED",
+  "HISTORY_STEPPED",
+  "ASSET_STAGED",
   "DOCUMENT_EXPORTED",
   "ATTACHMENT_ADMITTED"
 ]);
@@ -37,6 +43,14 @@ var SECRET_PATTERNS = [
   /\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*["']?[^\s"',;]{6,}/gi
 ];
 var MAX_SCALAR_STR_LEN = 240;
+var MAX_CSV_ID_LIST_LEN = 4096;
+var CSV_ID_LIST_KEYS = /* @__PURE__ */ new Set([
+  "humanBlockIds",
+  "agentBlockIds",
+  "committedBlockIds",
+  "removedBlockIds",
+  "acceptedProposalIds"
+]);
 var MAX_PAYLOAD_KEYS = 32;
 function escapeJsonlSeparators(jsonStr) {
   return jsonStr.replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -142,7 +156,10 @@ function sanitizeScalarPayload(raw) {
     } else if (typeof v === "number") {
       out[safeKey] = Number.isFinite(v) ? Object.is(v, -0) ? 0 : v : null;
     } else if (typeof v === "string") {
-      out[safeKey] = safeKey === "filename" ? sanitizeFilenameOnly(v) : sanitizeStringToken(v, MAX_SCALAR_STR_LEN);
+      out[safeKey] = safeKey === "filename" ? sanitizeFilenameOnly(v) : sanitizeStringToken(
+        v,
+        CSV_ID_LIST_KEYS.has(safeKey) ? MAX_CSV_ID_LIST_LEN : MAX_SCALAR_STR_LEN
+      );
     }
   }
   return Object.freeze(out);
@@ -163,13 +180,19 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
-  statSync
+  renameSync,
+  statSync,
+  writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve as resolve2, sep } from "node:path";
 var VALID_ACTION_TYPES = new Set(MORGUE_ACTION_TYPES);
 var VALID_ACTORS = /* @__PURE__ */ new Set(["human", "agent", "system"]);
 var SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+var recoveredTornCount = 0;
+function getRecoveredTornCount() {
+  return recoveredTornCount;
+}
 var FORBIDDEN_SYSTEM_PREFIXES = [
   "/etc",
   "/proc",
@@ -400,6 +423,85 @@ function verifyLedgerChain(envelopes) {
     headSha256: expectedPrev
   };
 }
+function parseLedgerLines(rawLines, ledgerPath) {
+  const envelopes = [];
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    const line = rawLines[idx].replace(/\r$/, "");
+    if (!line.trim()) {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Unexpected blank line in ledger.jsonl at line ${idx + 1}.`,
+        ...idx === rawLines.length - 1 && envelopes.length > 0 ? { prefixEnvelopes: envelopes, tornLine: line } : {}
+      };
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Corrupted JSON in ledger.jsonl at line ${idx + 1}.`,
+        ...idx === rawLines.length - 1 && envelopes.length >= 0 ? { prefixEnvelopes: envelopes, tornLine: line } : {}
+      };
+    }
+    const shape = validateEnvelopeShape(parsed);
+    if (!shape.ok) {
+      return {
+        ok: false,
+        entryCount: rawLines.length,
+        brokenAtSeq: idx + 1,
+        reason: `Malformed ledger envelope at line ${idx + 1}: ${shape.reason}`,
+        ...idx === rawLines.length - 1 ? { prefixEnvelopes: envelopes, tornLine: line } : {}
+      };
+    }
+    envelopes.push(shape.envelope);
+  }
+  void ledgerPath;
+  return { ok: true, envelopes };
+}
+var tailCacheByLedger = /* @__PURE__ */ new Map();
+function recoverTornTail(rawCwd) {
+  const safe = resolveSafeMorgueCwd(rawCwd);
+  if (!safe.ok || !existsSync(safe.ledgerPath)) return null;
+  const rawText = readFileSync(safe.ledgerPath, "utf8");
+  if (!rawText.trim()) return null;
+  const rawLines = rawText.split("\n");
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") {
+    rawLines.pop();
+  }
+  if (rawLines.length === 0) return null;
+  const parsed = parseLedgerLines(rawLines, safe.ledgerPath);
+  if (parsed.ok) return null;
+  if (!parsed.prefixEnvelopes || parsed.brokenAtSeq !== rawLines.length) return null;
+  const chain = verifyLedgerChain(parsed.prefixEnvelopes);
+  if (!chain.ok) return null;
+  const tornBytes = parsed.tornLine ?? rawLines[rawLines.length - 1];
+  const bakPath = join(safe.morgueDir, "ledger.torn.bak");
+  try {
+    writeFileSync(bakPath, tornBytes.endsWith("\n") ? tornBytes : `${tornBytes}
+`, {
+      encoding: "utf8",
+      mode: 384
+    });
+  } catch {
+  }
+  const cleanBody = parsed.prefixEnvelopes.length === 0 ? "" : `${parsed.prefixEnvelopes.map((e) => canonicalJson(e)).join("\n")}
+`;
+  const tmpPath = `${safe.ledgerPath}.recovering`;
+  writeFileSync(tmpPath, cleanBody, { encoding: "utf8", mode: 384 });
+  renameSync(tmpPath, safe.ledgerPath);
+  recoveredTornCount += 1;
+  tailCacheByLedger.delete(safe.ledgerPath);
+  return {
+    ok: true,
+    ledgerPath: safe.ledgerPath,
+    envelopes: parsed.prefixEnvelopes
+  };
+}
 function readLedgerFromDisk(rawCwd, opts) {
   const safe = resolveSafeMorgueCwd(rawCwd, opts);
   if (!safe.ok) {
@@ -430,50 +532,28 @@ function readLedgerFromDisk(rawCwd, opts) {
   if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") {
     rawLines.pop();
   }
-  const envelopes = [];
-  for (let idx = 0; idx < rawLines.length; idx += 1) {
-    const line = rawLines[idx].replace(/\r$/, "");
-    if (!line.trim()) {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Unexpected blank line in ledger.jsonl at line ${idx + 1}.`
-      };
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Corrupted JSON in ledger.jsonl at line ${idx + 1}.`
-      };
-    }
-    const shape = validateEnvelopeShape(parsed);
-    if (!shape.ok) {
-      return {
-        ok: false,
-        ledgerPath: safe.ledgerPath,
-        entryCount: rawLines.length,
-        brokenAtSeq: idx + 1,
-        reason: `Malformed ledger envelope at line ${idx + 1}: ${shape.reason}`
-      };
-    }
-    envelopes.push(shape.envelope);
+  const parsed = parseLedgerLines(rawLines, safe.ledgerPath);
+  if (parsed.ok) {
+    return {
+      ok: true,
+      ledgerPath: safe.ledgerPath,
+      envelopes: parsed.envelopes
+    };
+  }
+  if (opts?.recoverTorn === true) {
+    const recovered = recoverTornTail(safe.cwd);
+    if (recovered?.ok) return recovered;
   }
   return {
-    ok: true,
+    ok: false,
     ledgerPath: safe.ledgerPath,
-    envelopes
+    entryCount: parsed.entryCount,
+    brokenAtSeq: parsed.brokenAtSeq,
+    reason: parsed.reason
   };
 }
 function verifyCourseLedger(rawCwd, opts) {
-  const loaded = readLedgerFromDisk(rawCwd, opts);
+  const loaded = readLedgerFromDisk(rawCwd, { ...opts, recoverTorn: false });
   if (!loaded.ok) {
     return {
       ok: false,
@@ -484,7 +564,6 @@ function verifyCourseLedger(rawCwd, opts) {
   }
   return verifyLedgerChain(loaded.envelopes);
 }
-var tailCacheByLedger = /* @__PURE__ */ new Map();
 function appendAction(rawCwd, draft) {
   const safe = resolveSafeMorgueCwd(rawCwd);
   if (!safe.ok) {
@@ -510,7 +589,11 @@ function appendAction(rawCwd, draft) {
       nextSeq = cached.seq + 1;
       prevSha256 = cached.headSha256;
     } else if (st.size > 0) {
-      const loaded = readLedgerFromDisk(safe.cwd);
+      let loaded = readLedgerFromDisk(safe.cwd, { recoverTorn: true });
+      if (!loaded.ok) {
+        const recovered = recoverTornTail(safe.cwd);
+        if (recovered?.ok) loaded = recovered;
+      }
       if (!loaded.ok) {
         throw new Error(`[MORGUE_CHAIN_CORRUPT] Cannot append to corrupted ledger: ${loaded.reason}`);
       }
@@ -579,9 +662,11 @@ function createEmptyPacketSlice(packetId) {
     colophonPolicy: "off",
     actionCount: 0,
     blockOwners: {},
+    humanAcceptedProposalBlocks: [],
     proposals: {},
     annotations: {},
     verifiedQuotes: 0,
+    adaptedQuotes: 0,
     driftFlags: 0,
     blockQuoteStatus: {},
     exports: []
@@ -645,8 +730,9 @@ function reducePacketAction(slice, action) {
     actionCount: slice.actionCount + 1
   };
   switch (action.type) {
-    case "PACKET_OPENED": {
-      const owners = { ...base.blockOwners };
+    case "PACKET_OPENED":
+    case "HISTORY_STEPPED": {
+      const owners = action.type === "HISTORY_STEPPED" ? {} : { ...base.blockOwners };
       for (const bid of parseCsvIds(action.payload.humanBlockIds)) {
         owners[bid] = "human";
       }
@@ -658,15 +744,35 @@ function reducePacketAction(slice, action) {
         blockOwners: sortedRecord(owners)
       };
     }
+    case "PACKET_UPDATED":
+    case "SHEET_UPDATED":
+    case "ASSET_STAGED":
+    case "ANNOTATION_EDITED": {
+      return base;
+    }
+    case "ANNOTATION_REMOVED": {
+      const annId = action.ref.annotationId ?? (typeof action.payload.annotationId === "string" && action.payload.annotationId ? action.payload.annotationId : null);
+      if (!annId) return base;
+      const annotations = { ...base.annotations };
+      delete annotations[annId];
+      return {
+        ...base,
+        annotations: sortedRecord(annotations)
+      };
+    }
     case "BLOCK_COMMITTED": {
       const owners = { ...base.blockOwners };
-      const quoteStatus = { ...base.blockQuoteStatus };
+      const quoteStatus = {
+        ...base.blockQuoteStatus
+      };
       const ownerRole = action.actor === "human" ? "human" : "agent";
       const op = typeof action.payload.op === "string" ? action.payload.op : "patch";
+      let acceptedProps = [...base.humanAcceptedProposalBlocks];
       const removedIds = parseCsvIds(action.payload.removedBlockIds);
       for (const rid of removedIds) {
         delete owners[rid];
         delete quoteStatus[rid];
+        acceptedProps = acceptedProps.filter((id) => id !== rid);
       }
       const committedIds = parseCsvIds(action.payload.committedBlockIds);
       for (const cid of committedIds) {
@@ -675,13 +781,15 @@ function reducePacketAction(slice, action) {
       if (op === "remove" && action.ref.blockId) {
         delete owners[action.ref.blockId];
         delete quoteStatus[action.ref.blockId];
+        acceptedProps = acceptedProps.filter((id) => id !== action.ref.blockId);
       } else if (action.ref.blockId && committedIds.length === 0) {
         owners[action.ref.blockId] = ownerRole;
       }
       return {
         ...base,
         blockOwners: sortedRecord(owners),
-        blockQuoteStatus: sortedRecord(quoteStatus)
+        blockQuoteStatus: sortedRecord(quoteStatus),
+        humanAcceptedProposalBlocks: acceptedProps.sort()
       };
     }
     case "PROPOSAL_STAGED": {
@@ -704,7 +812,10 @@ function reducePacketAction(slice, action) {
     case "PROPOSAL_ACCEPTED": {
       const proposals = { ...base.proposals };
       const owners = { ...base.blockOwners };
-      const quoteStatus = { ...base.blockQuoteStatus };
+      const quoteStatus = {
+        ...base.blockQuoteStatus
+      };
+      let acceptedProps = [...base.humanAcceptedProposalBlocks];
       const acceptedCsv = parseCsvIds(action.payload.acceptedProposalIds);
       const targetIds = acceptedCsv.length > 0 ? acceptedCsv : [
         action.ref.proposalId ?? (typeof action.payload.proposalId === "string" && action.payload.proposalId ? action.payload.proposalId : `seq-${action.seq}`)
@@ -721,15 +832,18 @@ function reducePacketAction(slice, action) {
         if (op === "remove" && blockId) {
           delete owners[blockId];
           delete quoteStatus[blockId];
+          acceptedProps = acceptedProps.filter((id) => id !== blockId);
         } else if (blockId) {
-          owners[blockId] = "human";
+          if (!acceptedProps.includes(blockId)) acceptedProps.push(blockId);
+          if (!owners[blockId]) owners[blockId] = "agent";
         }
       }
       return {
         ...base,
         proposals: sortedRecord(proposals),
         blockOwners: sortedRecord(owners),
-        blockQuoteStatus: sortedRecord(quoteStatus)
+        blockQuoteStatus: sortedRecord(quoteStatus),
+        humanAcceptedProposalBlocks: acceptedProps.sort()
       };
     }
     case "PROPOSAL_REJECTED": {
@@ -790,18 +904,26 @@ function reducePacketAction(slice, action) {
       };
     }
     case "QUOTE_VERIFIED": {
-      const quoteStatus = { ...base.blockQuoteStatus };
+      const quoteStatus = {
+        ...base.blockQuoteStatus
+      };
+      const code = typeof action.payload.code === "string" ? action.payload.code : "";
+      const mode = typeof action.payload.mode === "string" ? action.payload.mode : "";
+      const isAdapted = code === "VERIFIED_ADAPTED" || mode === "adapted" || mode === "paraphrase";
       if (action.ref.blockId) {
-        quoteStatus[action.ref.blockId] = "verified";
+        quoteStatus[action.ref.blockId] = isAdapted ? "adapted" : "verified";
       }
       return {
         ...base,
-        verifiedQuotes: base.verifiedQuotes + 1,
+        verifiedQuotes: isAdapted ? base.verifiedQuotes : base.verifiedQuotes + 1,
+        adaptedQuotes: isAdapted ? base.adaptedQuotes + 1 : base.adaptedQuotes,
         blockQuoteStatus: sortedRecord(quoteStatus)
       };
     }
     case "QUOTE_DRIFT_FLAGGED": {
-      const quoteStatus = { ...base.blockQuoteStatus };
+      const quoteStatus = {
+        ...base.blockQuoteStatus
+      };
       if (action.ref.blockId) {
         quoteStatus[action.ref.blockId] = "drift";
       }
@@ -822,7 +944,7 @@ function reducePacketAction(slice, action) {
       const colophonAtExport = "colophonAtExport" in action.payload ? normalizeColophonPolicy(action.payload.colophonAtExport) : base.colophonPolicy;
       const preflightErrors = typeof action.payload.preflightErrors === "number" ? action.payload.preflightErrors : 0;
       const forcedBypass = action.payload.forced === true;
-      const computedClean = !forcedBypass && preflightErrors === 0 && countPendingProposals(base.proposals) === 0 && countOpenAnnotations(base.annotations) === 0 && countActiveDriftBlocks(base.blockQuoteStatus) === 0;
+      const computedClean = colophonAtExport === "eu-ai-reviewed" && !forcedBypass && preflightErrors === 0 && countPendingProposals(base.proposals) === 0 && countOpenAnnotations(base.annotations) === 0 && countActiveDriftBlocks(base.blockQuoteStatus) === 0;
       const exportEntry = {
         seq: action.seq,
         ts: action.ts,
@@ -927,6 +1049,7 @@ function projectPacketCompliance(state, packetId) {
   }
   humanBlocks.sort();
   agentBlocks.sort();
+  const humanAcceptedProposalBlocks = slice ? [...slice.humanAcceptedProposalBlocks].sort() : [];
   const totalBlocks = humanBlocks.length + agentBlocks.length;
   const humanAuthoredRatio = totalBlocks > 0 ? Math.round(humanBlocks.length / totalBlocks * 1e4) / 1e4 : 0;
   let staged = 0;
@@ -960,6 +1083,8 @@ function projectPacketCompliance(state, packetId) {
     actionCount: slice ? slice.actionCount : state.totalActions,
     authorship: {
       humanBlocks,
+      humanEditedBlocks: humanBlocks,
+      humanAcceptedProposalBlocks,
       agentBlocks,
       humanAuthoredRatio
     },
@@ -976,6 +1101,7 @@ function projectPacketCompliance(state, packetId) {
     },
     sourceProvenance: {
       verifiedQuotes: (slice ? slice.verifiedQuotes : 0) + state.verifiedQuotesUnscoped,
+      adaptedQuotes: slice ? slice.adaptedQuotes : 0,
       driftFlags: (slice ? slice.driftFlags : 0) + state.driftFlagsUnscoped,
       verifiedMissions: [...state.verifiedMissions],
       admittedAttachments: [...state.admittedAttachments]
@@ -1031,30 +1157,41 @@ function colophonLabel(policy, locale) {
       return "Disabled (`off`)";
   }
 }
+function formatBlockList(ids) {
+  return ids.length > 0 ? ids.map((b) => `\`${b}\``).join(", ") : "\u2014";
+}
 function formatCertificateMarkdown(input, locale = "de") {
   const { generatedAt, course, chain, projection } = input;
   const pct = Math.round(projection.authorship.humanAuthoredRatio * 100);
   const isDe = locale === "de";
+  const humanEdited = projection.authorship.humanEditedBlocks ?? projection.authorship.humanBlocks;
+  const acceptedProps = projection.authorship.humanAcceptedProposalBlocks ?? [];
+  const adaptedQuotes = projection.sourceProvenance.adaptedQuotes ?? 0;
   const lines = [];
   if (isDe) {
-    lines.push(`# Pr\xFCf- und Herkunftsnachweis (Redaktionsarchiv / EU AI Act)`);
+    lines.push(`# Bearbeitungs- und Herkunftsprotokoll (Lokales Redaktionsjournal)`);
     lines.push("");
     lines.push(`- **Kurs / Arbeitsbereich:** \`${course}\``);
-    lines.push(`- **Dokument-Mappe:** ${projection.title} (\`${projection.packetId ?? "\u2014"}\`, Revision \`r${projection.latestRev}\`)`);
+    lines.push(
+      `- **Dokument-Mappe:** ${projection.title} (\`${projection.packetId ?? "\u2014"}\`, Revision \`r${projection.latestRev}\`)`
+    );
     lines.push(`- **Ausgestellt am (UTC):** \`${generatedAt}\``);
     lines.push(
-      `- **SHA-256-Kettenintegrit\xE4t:** ${chain.ok ? `VERIFIZIERT (${chain.entryCount} Eintr\xE4ge, Kopf-Hash \`${chain.headSha256}\`)` : `FEHLERHAFT ab Eintrag #${chain.brokenAtSeq} (${chain.reason})`}`
+      `- **Pr\xFCfsummenkette (lokal):** ${chain.ok ? `KONSISTENT (${chain.entryCount} Eintr\xE4ge, Kopf-Pr\xFCfsumme \`${chain.headSha256}\`)` : `FEHLERHAFT ab Eintrag #${chain.brokenAtSeq} (${chain.reason})`} \u2014 pr\xFCft lokale Log-Konsistenz, keine externe Beglaubigung.`
     );
     lines.push(`- **Transparenz-Kolophon (EU AI Act Art. 50):** ${colophonLabel(projection.colophonPolicy, "de")}`);
     lines.push("");
     lines.push("## 1. Urheberschaft & Menschliche Freigabe");
     lines.push(
-      `- **Menschlich verfasste / freigegebene Bl\xF6cke (${projection.authorship.humanBlocks.length}):** ${projection.authorship.humanBlocks.length > 0 ? projection.authorship.humanBlocks.map((b) => `\`${b}\``).join(", ") : "\u2014"}`
+      `- **Zuletzt menschlich bearbeitete Bl\xF6cke (${humanEdited.length}):** ${formatBlockList(humanEdited)}`
     );
     lines.push(
-      `- **KI-generierte Bl\xF6cke (${projection.authorship.agentBlocks.length}):** ${projection.authorship.agentBlocks.length > 0 ? projection.authorship.agentBlocks.map((b) => `\`${b}\``).join(", ") : "\u2014"}`
+      `- **Vom Menschen freigegebene KI-Vorschl\xE4ge (${acceptedProps.length}):** ${formatBlockList(acceptedProps)}`
     );
-    lines.push(`- **Menschlicher Urheberanteil:** \`${pct}%\``);
+    lines.push(
+      `- **KI-generierte Bl\xF6cke (${projection.authorship.agentBlocks.length}):** ${formatBlockList(projection.authorship.agentBlocks)}`
+    );
+    lines.push(`- **Anteil zuletzt menschlich bearbeiteter Bl\xF6cke:** \`${pct}%\``);
     lines.push(
       `- **Vorschlagsschranke (Proposal Gate):** \`${projection.proposalGate.staged}\` gestellt \xB7 \`${projection.proposalGate.acceptedByHuman}\` menschlich angenommen \xB7 \`${projection.proposalGate.rejectedByHuman}\` abgelehnt \xB7 \`${projection.proposalGate.pending}\` offen`
     );
@@ -1064,7 +1201,7 @@ function formatCertificateMarkdown(input, locale = "de") {
     lines.push("");
     lines.push("## 2. Quellen-, Medien- & Schutzpr\xFCfung");
     lines.push(
-      `- **Kryptographische Zitatpr\xFCfungen (Fundus SHA-256):** \`${projection.sourceProvenance.verifiedQuotes}\` best\xE4tigt \xB7 \`${projection.sourceProvenance.driftFlags}\` Abweichungshinweise`
+      `- **Kryptographische Zitatpr\xFCfungen (Fundus SHA-256):** \`${projection.sourceProvenance.verifiedQuotes}\` exakt/excerpt best\xE4tigt \xB7 \`${adaptedQuotes}\` angepasst/paraphrasiert \xB7 \`${projection.sourceProvenance.driftFlags}\` Abweichungshinweise`
     );
     lines.push(
       `- **Gepr\xFCfte Web-Recherchen:** ${projection.sourceProvenance.verifiedMissions.length > 0 ? projection.sourceProvenance.verifiedMissions.map((m) => `\`${m}\``).join(", ") : "\u2014"}`
@@ -1084,29 +1221,34 @@ function formatCertificateMarkdown(input, locale = "de") {
       lines.push("|---:|---|---|---:|---|---|");
       for (const ex of projection.exports) {
         lines.push(
-          `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${ex.cleanReviewGate ? "\u2713 Sauber" : "\u26A0 Mit Hinweis"} | \`${ex.fileSha256 || "\u2014"}\` |`
+          `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${ex.cleanReviewGate ? "\u2713 Gepr\xFCft" : "\u26A0 Entwurf / ungepr\xFCft"} | \`${ex.fileSha256 || "\u2014"}\` |`
         );
       }
     }
   } else {
-    lines.push(`# Editorial Provenance & EU AI Act Compliance Certificate`);
+    lines.push(`# Editorial Activity & Provenance Log (Local Course Journal)`);
     lines.push("");
     lines.push(`- **Course Workspace:** \`${course}\``);
-    lines.push(`- **Document Packet:** ${projection.title} (\`${projection.packetId ?? "\u2014"}\`, rev \`r${projection.latestRev}\`)`);
+    lines.push(
+      `- **Document Packet:** ${projection.title} (\`${projection.packetId ?? "\u2014"}\`, rev \`r${projection.latestRev}\`)`
+    );
     lines.push(`- **Issued At (UTC):** \`${generatedAt}\``);
     lines.push(
-      `- **SHA-256 Chain Integrity:** ${chain.ok ? `VERIFIED (${chain.entryCount} entries, head \`${chain.headSha256}\`)` : `BROKEN at seq #${chain.brokenAtSeq} (${chain.reason})`}`
+      `- **Local Checksum Chain:** ${chain.ok ? `CONSISTENT (${chain.entryCount} entries, head checksum \`${chain.headSha256}\`)` : `BROKEN at seq #${chain.brokenAtSeq} (${chain.reason})`} \u2014 verifies local log consistency, not external notarization.`
     );
     lines.push(`- **EU AI Act Art. 50 Colophon Policy:** ${colophonLabel(projection.colophonPolicy, "en")}`);
     lines.push("");
     lines.push("## 1. Authorship & Human Oversight");
     lines.push(
-      `- **Human-Authored / Accepted Blocks (${projection.authorship.humanBlocks.length}):** ${projection.authorship.humanBlocks.length > 0 ? projection.authorship.humanBlocks.map((b) => `\`${b}\``).join(", ") : "\u2014"}`
+      `- **Blocks last edited by human (${humanEdited.length}):** ${formatBlockList(humanEdited)}`
     );
     lines.push(
-      `- **Agent-Authored Blocks (${projection.authorship.agentBlocks.length}):** ${projection.authorship.agentBlocks.length > 0 ? projection.authorship.agentBlocks.map((b) => `\`${b}\``).join(", ") : "\u2014"}`
+      `- **Human-accepted AI proposals (${acceptedProps.length}):** ${formatBlockList(acceptedProps)}`
     );
-    lines.push(`- **Human Authorship Ratio:** \`${pct}%\``);
+    lines.push(
+      `- **Agent-Authored Blocks (${projection.authorship.agentBlocks.length}):** ${formatBlockList(projection.authorship.agentBlocks)}`
+    );
+    lines.push(`- **Last-Edited-by-Human Ratio:** \`${pct}%\``);
     lines.push(
       `- **Proposal Gate:** \`${projection.proposalGate.staged}\` staged \xB7 \`${projection.proposalGate.acceptedByHuman}\` accepted by human \xB7 \`${projection.proposalGate.rejectedByHuman}\` rejected \xB7 \`${projection.proposalGate.pending}\` pending`
     );
@@ -1116,7 +1258,7 @@ function formatCertificateMarkdown(input, locale = "de") {
     lines.push("");
     lines.push("## 2. Source Provenance & Safety Shield");
     lines.push(
-      `- **Fundus SHA-256 Quote Checks:** \`${projection.sourceProvenance.verifiedQuotes}\` verified \xB7 \`${projection.sourceProvenance.driftFlags}\` drift flags`
+      `- **Fundus SHA-256 Quote Checks:** \`${projection.sourceProvenance.verifiedQuotes}\` exact/excerpt verified \xB7 \`${adaptedQuotes}\` adapted/paraphrased \xB7 \`${projection.sourceProvenance.driftFlags}\` drift flags`
     );
     lines.push(
       `- **Verified Web Missions:** ${projection.sourceProvenance.verifiedMissions.length > 0 ? projection.sourceProvenance.verifiedMissions.map((m) => `\`${m}\``).join(", ") : "\u2014"}`
@@ -1136,7 +1278,7 @@ function formatCertificateMarkdown(input, locale = "de") {
       lines.push("|---:|---|---|---:|---|---|");
       for (const ex of projection.exports) {
         lines.push(
-          `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${ex.cleanReviewGate ? "\u2713 Clean" : "\u26A0 Flagged"} | \`${ex.fileSha256 || "\u2014"}\` |`
+          `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${ex.cleanReviewGate ? "\u2713 Reviewed" : "\u26A0 Draft / unreviewed"} | \`${ex.fileSha256 || "\u2014"}\` |`
         );
       }
     }
@@ -1174,7 +1316,12 @@ function buildAuditCertificate(input) {
 
 // src/core/index.ts
 function probeHealth() {
-  return { ok: true, plugin: PLUGIN, version: VERSION };
+  return {
+    ok: true,
+    plugin: PLUGIN,
+    version: VERSION,
+    recoveredTornCount: getRecoveredTornCount()
+  };
 }
 
 // src/host/httpDispatch.ts
@@ -1328,7 +1475,7 @@ function extractExecContext(exec, args) {
   const argCwd = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : void 0;
   const hdrCwd = exec?.agent?.session?.header?.cwd;
   const sessCwd = typeof hdrCwd === "string" && hdrCwd.trim() ? hdrCwd.trim() : void 0;
-  const cwd = argCwd ?? sessCwd ?? null;
+  const cwd = sessCwd ?? argCwd ?? null;
   const rawSid = exec?.agent?.sessionId ?? exec?.agent?.session?.id ?? exec?.agent?.session?.header?.id;
   const sessionId = typeof rawSid === "string" && rawSid.trim() ? rawSid.trim() : void 0;
   const rawTurn = typeof exec?.turn === "number" ? exec.turn : typeof exec?.agent?.turn === "number" ? exec.agent.turn : void 0;
@@ -1655,7 +1802,29 @@ function installMorgueObservers(ctx, deps) {
                   ...typeof val.title === "string" ? { title: val.title } : {}
                 }
               });
+            } else {
+              deps.service.record(cwd, {
+                type: "PACKET_UPDATED",
+                actor: "agent",
+                ref: { sessionId, turn, packetId: pid, rev, sheetId },
+                payload: {
+                  ...typeof val.title === "string" ? { title: val.title } : {},
+                  ...typeof val.locale === "string" ? { locale: val.locale } : {}
+                }
+              });
             }
+            return;
+          }
+          if (op === "sheet-add" || op === "sheet-update" || op === "sheet-remove") {
+            deps.service.record(cwd, {
+              type: "SHEET_UPDATED",
+              actor: "agent",
+              ref: { sessionId, turn, packetId: pid, rev, sheetId },
+              payload: {
+                op,
+                ...typeof val.title === "string" ? { title: val.title } : {}
+              }
+            });
             return;
           }
           if (op === "batch") {
@@ -1983,9 +2152,11 @@ function installMorgueObservers(ctx, deps) {
             break;
           }
           case "annotation-added":
+          case "annotation-edited":
+          case "annotation-removed":
           case "annotation-approved":
           case "annotation-reopened": {
-            const type = kind === "annotation-added" ? "ANNOTATION_ADDED" : kind === "annotation-approved" ? "ANNOTATION_APPROVED" : "ANNOTATION_REOPENED";
+            const type = kind === "annotation-added" ? "ANNOTATION_ADDED" : kind === "annotation-edited" ? "ANNOTATION_EDITED" : kind === "annotation-removed" ? "ANNOTATION_REMOVED" : kind === "annotation-approved" ? "ANNOTATION_APPROVED" : "ANNOTATION_REOPENED";
             deps.service.record(cwd, {
               type,
               actor,
@@ -2008,6 +2179,60 @@ function installMorgueObservers(ctx, deps) {
               payload: {
                 colophon: ev.colophon === void 0 ? "off" : ev.colophon,
                 ...typeof ev.title === "string" ? { title: ev.title } : {}
+              }
+            });
+            break;
+          }
+          case "packet-updated":
+          case "review-mode-updated": {
+            deps.service.record(cwd, {
+              type: "PACKET_UPDATED",
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                ...typeof ev.title === "string" ? { title: ev.title } : {},
+                ...typeof ev.reviewMode === "string" ? { reviewMode: ev.reviewMode } : {},
+                ...typeof ev.locale === "string" ? { locale: ev.locale } : {}
+              }
+            });
+            break;
+          }
+          case "sheet-updated": {
+            deps.service.record(cwd, {
+              type: "SHEET_UPDATED",
+              actor,
+              ref: {
+                sessionId,
+                packetId,
+                rev,
+                sheetId: typeof ev.sheetId === "string" ? ev.sheetId : sheetId
+              },
+              payload: {
+                op: typeof ev.op === "string" ? ev.op : "sheet-update"
+              }
+            });
+            break;
+          }
+          case "history-stepped": {
+            deps.service.record(cwd, {
+              type: "HISTORY_STEPPED",
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                op: typeof ev.op === "string" ? ev.op : "undo",
+                humanBlockIds: typeof ev.humanBlockIds === "string" ? ev.humanBlockIds : "",
+                agentBlockIds: typeof ev.agentBlockIds === "string" ? ev.agentBlockIds : ""
+              }
+            });
+            break;
+          }
+          case "asset-staged": {
+            deps.service.record(cwd, {
+              type: "ASSET_STAGED",
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                ...typeof ev.assetId === "string" ? { assetId: ev.assetId } : {}
               }
             });
             break;
@@ -2081,13 +2306,7 @@ function installMorgueObservers(ctx, deps) {
 }
 
 // src/host/service.ts
-import { existsSync as existsSync2, lstatSync as lstatSync2, mkdirSync as mkdirSync2, writeFileSync } from "node:fs";
-import { join as join2, resolve as resolve3 } from "node:path";
-function slugifyCertificateName(raw) {
-  const de = raw.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss");
-  const slug = de.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").toLowerCase();
-  return slug ? slug.slice(0, 64) : "document";
-}
+import { resolve as resolve3 } from "node:path";
 var MORGUE_AUDIT_SCHEMA = Object.freeze({
   type: "object",
   additionalProperties: false,
@@ -2095,8 +2314,8 @@ var MORGUE_AUDIT_SCHEMA = Object.freeze({
   properties: Object.freeze({
     op: Object.freeze({
       type: "string",
-      enum: Object.freeze(["verify_chain", "replay_packet", "export_certificate"]),
-      description: 'Audit operation: "verify_chain" (verify SHA-256 hash chain integrity), "replay_packet" (deterministic Redux authorship/review/provenance projection), or "export_certificate" (generate EU AI Act Art. 50 & provenance certificate and save Markdown copy under galley-exports/).'
+      enum: Object.freeze(["verify_chain", "replay_packet"]),
+      description: 'Read-only audit operation: "verify_chain" (verify local SHA-256 hash chain consistency) or "replay_packet" (deterministic Redux authorship/review/provenance projection). Certificate Markdown is exported only via the human-triggered GET /api/morgue/certificate endpoint \u2014 never via this tool.'
     }),
     packetId: Object.freeze({
       type: "string",
@@ -2115,11 +2334,7 @@ var MORGUE_AUDIT_SCHEMA = Object.freeze({
     locale: Object.freeze({
       type: "string",
       enum: Object.freeze(["de", "en"]),
-      description: 'Certificate language ("de" for Pr\xFCf- und Herkunftsnachweis, "en" for English; auto-detected from packet locale when omitted).'
-    }),
-    writeFile: Object.freeze({
-      type: "boolean",
-      description: 'When op="export_certificate", writes <cwd>/galley-exports/<slug>-audit-certificate.md (default true) so it can be shared via present.'
+      description: "Optional locale hint for replay summaries (certificate export is HTTP-only)."
     })
   })
 });
@@ -2163,12 +2378,11 @@ function createMorgueService(deps = {}) {
     name: "morgue_audit",
     owner: PLUGIN,
     category: "review",
-    description: "Verify the tamper-evident SHA-256 compliance ledger, replay packet authorship and human review gates at any revision, or issue an EU AI Act (Art. 50) & source-provenance audit certificate (Pr\xFCf- und Herkunftsnachweis / Redaktionsarchiv).",
+    description: "Read-only local editorial journal audit: verify the SHA-256 ledger checksum chain or replay packet authorship / human review gates at any revision. Does not write files \u2014 use GET /api/morgue/certificate for the human-triggered provenance log export.",
     searchTerms: Object.freeze([
       "morgue",
       "audit",
       "compliance",
-      "certificate",
       "provenance",
       "eu-ai-act",
       "ledger",
@@ -2177,8 +2391,8 @@ function createMorgueService(deps = {}) {
       "authorship",
       "colophon",
       "redaktionsarchiv",
-      "pr\xFCfnachweis",
-      "herkunftsnachweis",
+      "bearbeitungsprotokoll",
+      "herkunftsprotokoll",
       "revisionsprotokoll",
       "urheberschaft",
       "ki-kennzeichnung"
@@ -2226,62 +2440,10 @@ function createMorgueService(deps = {}) {
           projection
         };
       }
-      if (op === "export_certificate") {
-        let resolvedLocale = "de";
-        if (args.locale === "en" || args.locale === "de") {
-          resolvedLocale = args.locale;
-        } else if (targetPid && galley?.getStore) {
-          try {
-            const pkt = galley.getStore(safe.cwd)?.load?.(targetPid);
-            if (pkt?.locale === "en" || pkt?.locale === "de") {
-              resolvedLocale = pkt.locale;
-            }
-          } catch {
-          }
-        }
-        const certificate = issueCertificate(safe.cwd, {
-          packetId: targetPid,
-          upToSeq,
-          upToRev,
-          locale: resolvedLocale
-        });
-        const shouldWrite = args.writeFile !== false && existsSync2(safe.cwd);
-        let savedPath = null;
-        let savedSha256 = null;
-        if (shouldWrite) {
-          try {
-            const exportsDir = join2(safe.cwd, "galley-exports");
-            if (existsSync2(exportsDir) && lstatSync2(exportsDir).isSymbolicLink()) {
-              throw new Error("Refusing symlinked galley-exports directory");
-            }
-            mkdirSync2(exportsDir, { recursive: true });
-            const baseSlug = slugifyCertificateName(
-              certificate.projection.packetId ? certificate.projection.title : certificate.course
-            );
-            const suffix = resolvedLocale === "de" ? "pruefnachweis" : "audit-certificate";
-            const filename = `${baseSlug}-${suffix}.md`;
-            const targetFile = join2(exportsDir, filename);
-            if (existsSync2(targetFile) && lstatSync2(targetFile).isSymbolicLink()) {
-              throw new Error("Refusing symlinked certificate file");
-            }
-            writeFileSync(targetFile, certificate.markdown, { encoding: "utf8", mode: 420 });
-            savedPath = `galley-exports/${filename}`;
-            savedSha256 = sha256Hex(Buffer.from(certificate.markdown, "utf8"));
-          } catch (err) {
-            deps.onError?.(err instanceof Error ? err.message : String(err));
-          }
-        }
-        return {
-          ok: certificate.chain.ok,
-          op: "export_certificate",
-          ...savedPath ? { filePath: savedPath, fileSha256: savedSha256 } : {},
-          certificate
-        };
-      }
       return {
         ok: false,
         code: "MORGUE_INVALID_OP",
-        message: "op must be one of: verify_chain, replay_packet, export_certificate."
+        message: "op must be one of: verify_chain, replay_packet. Certificate export is HTTP-only (GET /api/morgue/certificate)."
       };
     }
   });

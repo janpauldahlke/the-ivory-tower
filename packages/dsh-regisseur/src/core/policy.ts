@@ -23,7 +23,7 @@ export const REGISSEUR_PLAN_MODE_DENIED = 'REGISSEUR_PLAN_MODE_DENIED' as const
 export const REGISSEUR_REVIEW_MODE_DENIED = 'REGISSEUR_REVIEW_MODE_DENIED' as const
 
 export const FSHIELD_DENIAL_MESSAGE =
-  `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`
+  `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur,morgue} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`
 
 export const PLAN_DENIAL_MESSAGE =
   `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`
@@ -77,9 +77,18 @@ const PLAN_DENIED_DIRECT_TOOLS = new Set([
   'galley_edit_block',
   'galley_annotate',
   'galley_export',
+  'write',
+  'edit',
+  'apply_patch',
 ])
 
-const REVIEW_DENIED_DIRECT_TOOLS = new Set(['galley_open', 'galley_edit_block'])
+const REVIEW_DENIED_DIRECT_TOOLS = new Set([
+  'galley_open',
+  'galley_edit_block',
+  'write',
+  'edit',
+  'apply_patch',
+])
 
 const REVIEW_DENIED_TAIL_CATEGORIES = new Set<StudioToolCategory>([
   'plates',
@@ -88,24 +97,42 @@ const REVIEW_DENIED_TAIL_CATEGORIES = new Set<StudioToolCategory>([
   'planning',
 ])
 
+function normalizePosixBase(base: string): string {
+  const slash = base.trim().replace(/\\/g, '/')
+  if (!slash) return '/workspace'
+  return slash.startsWith('/') ? path.posix.normalize(slash) : path.posix.normalize(`/${slash}`)
+}
+
+/**
+ * Case-folded NFC shield for APFS / case-insensitive volumes:
+ * `.DSH/morgue/...` and `.dsh/Morgue/...` must hit the same protected segments.
+ */
 function isProtectedResolvedPath(candidatePath: string, sessionCwd?: string): boolean {
   const slashNormalized = candidatePath.trim().replace(/\\/g, '/')
   if (!slashNormalized) return false
 
-  const baseCwd = (sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : '/workspace').replace(
-    /\\/g,
-    '/',
+  const baseCwd = normalizePosixBase(
+    sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : '/workspace',
   )
   const resolved = slashNormalized.startsWith('/')
     ? path.posix.normalize(slashNormalized)
-    : path.posix.resolve(baseCwd.startsWith('/') ? baseCwd : `/${baseCwd}`, slashNormalized)
+    : path.posix.resolve(baseCwd, slashNormalized)
+
+  const folded = resolved.normalize('NFC').toLowerCase()
 
   for (const seg of PROTECTED_DSH_SEGMENTS) {
-    if (resolved === seg || resolved.endsWith(seg) || resolved.includes(`${seg}/`)) {
+    if (folded === seg || folded.endsWith(seg) || folded.includes(`${seg}/`)) {
       return true
     }
   }
   return false
+}
+
+function resolveWorkdirBase(workdirArg: string, sessionCwd?: string): string {
+  const slash = workdirArg.trim().replace(/\\/g, '/')
+  if (!slash) return normalizePosixBase(sessionCwd ?? '/workspace')
+  if (slash.startsWith('/')) return path.posix.normalize(slash)
+  return path.posix.resolve(normalizePosixBase(sessionCwd ?? '/workspace'), slash)
 }
 
 function extractPatchPaths(patchText: string): string[] {
@@ -131,8 +158,9 @@ function extractPatchPaths(patchText: string): string[] {
 }
 
 /**
- * Unconditionally blocks `write`, `edit`, and `apply_patch` targeting `.dsh/{galley,plates,regisseur}`
- * across all modes (resolving `..` traversal against `sessionCwd`).
+ * Unconditionally blocks `write`, `edit`, and `apply_patch` targeting
+ * `.dsh/{galley,plates,regisseur,morgue}` across all modes (resolving `..`
+ * traversal against `sessionCwd` and optional `working_directory`/`workdir`/`cwd`).
  */
 export function checkFilesystemGuard(
   toolName: string,
@@ -145,9 +173,22 @@ export function checkFilesystemGuard(
   }
 
   const args = rawArgs as Record<string, unknown>
+  const workdirRaw =
+    (typeof args.working_directory === 'string' && args.working_directory.trim()) ||
+    (typeof args.workdir === 'string' && args.workdir.trim()) ||
+    (typeof args.cwd === 'string' && args.cwd.trim()) ||
+    ''
+  const workdirBase = workdirRaw ? resolveWorkdirBase(workdirRaw, sessionCwd) : undefined
+
+  const isProtectedAgainstBases = (candidate: string): boolean => {
+    if (isProtectedResolvedPath(candidate, sessionCwd)) return true
+    if (workdirBase && isProtectedResolvedPath(candidate, workdirBase)) return true
+    return false
+  }
+
   const directCandidates = [args.file_path, args.path, args.filePath]
   for (const c of directCandidates) {
-    if (typeof c === 'string' && isProtectedResolvedPath(c, sessionCwd)) {
+    if (typeof c === 'string' && isProtectedAgainstBases(c)) {
       return FSHIELD_DENIAL_MESSAGE
     }
   }
@@ -161,7 +202,7 @@ export function checkFilesystemGuard(
           : undefined
     if (patchBody) {
       for (const p of extractPatchPaths(patchBody)) {
-        if (isProtectedResolvedPath(p, sessionCwd)) {
+        if (isProtectedAgainstBases(p)) {
           return FSHIELD_DENIAL_MESSAGE
         }
       }

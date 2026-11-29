@@ -58,11 +58,40 @@ jobs:
       - name: Stage Studio runtime & build installer
         run: ${{ matrix.cmd }}
 
+      - name: Verify staged seed hygiene (zero local build-host paths or secrets)
+        shell: bash
+        run: |
+          if grep -rnE "/home/|/Users/|serperApiKey" apps/ivory-desktop/.staged/studio-seed/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/profiles/web/cordis.patch.yml apps/ivory-desktop/.staged/studio-seed/onboarding.json 2>/dev/null; then
+            echo "ERROR: Host-specific path or secret leaked into staged studio-seed!" >&2
+            exit 1
+          fi
+
       - name: Run headless AppImage smoke check on Linux
         if: runner.os == 'Linux'
         run: |
+          SMOKE_DIR="$(mktemp -d)"
           xvfb-run -a env IVORY_DESKTOP_SMOKE=1 \
+            DSH_IVORY_HOME="$SMOKE_DIR/Ivory Tower/dsh-home" \
+            IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             ./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop --no-sandbox
+          rm -rf "$SMOKE_DIR"
+
+      - name: Verify Apple Silicon ad-hoc codesign & run live 6-organ macOS smoke check
+        if: runner.os == 'macOS'
+        run: |
+          APP_BUNDLE="apps/ivory-desktop/dist/mac-arm64/Ivory Tower.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            APP_BUNDLE="$(find apps/ivory-desktop/dist -maxdepth 2 -name 'Ivory Tower.app' | head -n 1)"
+          fi
+          test -d "$APP_BUNDLE"
+          codesign --verify --deep --strict "$APP_BUNDLE" || codesign --force --deep --sign - "$APP_BUNDLE"
+          codesign -dv --verbose=2 "$APP_BUNDLE"
+          SMOKE_DIR="$(mktemp -d)"
+          IVORY_DESKTOP_SMOKE=1 \
+            DSH_IVORY_HOME="$SMOKE_DIR/Ivory Tower/dsh-home" \
+            IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
+            "$APP_BUNDLE/Contents/MacOS/Ivory Tower"
+          rm -rf "$SMOKE_DIR"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7

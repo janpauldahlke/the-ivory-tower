@@ -1,9 +1,9 @@
 /**
- * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.3`).
+ * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.4`).
  */
 
 export declare const NAME = 'the-ivory-tower'
-export declare const VERSION = '0.2.3'
+export declare const VERSION = '0.2.4'
 
 export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge' | 'compliance'
 
@@ -549,11 +549,14 @@ export interface RegisseurServiceLike {
 
 export type MorgueActionType =
   | 'PACKET_OPENED'
+  | 'PACKET_UPDATED'
   | 'BLOCK_COMMITTED'
   | 'PROPOSAL_STAGED'
   | 'PROPOSAL_ACCEPTED'
   | 'PROPOSAL_REJECTED'
   | 'ANNOTATION_ADDED'
+  | 'ANNOTATION_EDITED'
+  | 'ANNOTATION_REMOVED'
   | 'ANNOTATION_APPROVED'
   | 'ANNOTATION_REOPENED'
   | 'QUOTE_VERIFIED'
@@ -561,6 +564,9 @@ export type MorgueActionType =
   | 'MISSION_VERIFIED'
   | 'GUARD_BLOCKED'
   | 'COLOPHON_UPDATED'
+  | 'SHEET_UPDATED'
+  | 'HISTORY_STEPPED'
+  | 'ASSET_STAGED'
   | 'DOCUMENT_EXPORTED'
   | 'ATTACHMENT_ADMITTED'
 

@@ -6,6 +6,9 @@ import { inflateRawSync, inflateSync } from 'node:zlib'
 
 const MAX_ZIP_ENTRIES = 500
 const MAX_UNCOMPRESSED_TOTAL = 64 * 1024 * 1024
+const MAX_PDF_STREAM_INFLATED = 32 * 1024 * 1024
+const MAX_PDF_TOTAL_INFLATED = 64 * 1024 * 1024
+const MAX_ODT_SPACE_REPEAT = 256
 
 export class FundusZipGuardError extends Error {
   readonly code: string
@@ -145,14 +148,63 @@ export function parseZipEntries(bytes: Uint8Array): ZipEntry[] {
   return entries
 }
 
-export function inflateZipEntry(entry: ZipEntry): Uint8Array {
+function isSafeXmlCodePoint(cp: number): boolean {
+  return (
+    Number.isInteger(cp) &&
+    cp >= 0 &&
+    cp <= 0x10ffff &&
+    (cp < 0xd800 || cp > 0xdfff)
+  )
+}
+
+export function inflateZipEntry(
+  entry: ZipEntry,
+  maxBytes: number = MAX_UNCOMPRESSED_TOTAL,
+): Uint8Array {
+  if (maxBytes <= 0) {
+    throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'Inflated ZIP payload exceeds size cap')
+  }
   if (entry.method === 0) {
+    if (entry.compressed.length > maxBytes) {
+      throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'Stored ZIP entry exceeds size cap')
+    }
+    if (
+      entry.uncompressedSize > 0 &&
+      entry.compressed.length > entry.uncompressedSize * 2 + 1024
+    ) {
+      throw new FundusZipGuardError(
+        'ZIP_BOMB_SIZE',
+        `Stored entry ${entry.name} exceeds declared uncompressed size`,
+      )
+    }
     return entry.compressed
   }
   if (entry.method === 8) {
-    const out = inflateRawSync(Buffer.from(entry.compressed))
-    if (out.length > entry.uncompressedSize && entry.uncompressedSize > 0) {
-      // Prefer declared size when present; still enforce total via parseZipEntries.
+    // Cap by declared size (when forged small) so zlib refuses before allocating
+    // tens of MB from a tiny compressed bomb.
+    const declaredCap =
+      entry.uncompressedSize > 0
+        ? entry.uncompressedSize * 2 + 1024
+        : MAX_UNCOMPRESSED_TOTAL
+    const cap = Math.min(maxBytes, declaredCap, MAX_UNCOMPRESSED_TOTAL)
+    let out: Buffer
+    try {
+      out = inflateRawSync(Buffer.from(entry.compressed), { maxOutputLength: cap })
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ERR_BUFFER_TOO_LARGE') {
+        throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'Inflated entry exceeds size cap')
+      }
+      throw err
+    }
+    if (
+      entry.uncompressedSize > 0 &&
+      out.length > entry.uncompressedSize * 2 + 1024
+    ) {
+      throw new FundusZipGuardError(
+        'ZIP_BOMB_SIZE',
+        `Inflated entry ${entry.name} exceeds declared uncompressed size`,
+      )
     }
     if (out.length > MAX_UNCOMPRESSED_TOTAL) {
       throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'Inflated entry exceeds size cap')
@@ -165,12 +217,26 @@ export function inflateZipEntry(entry: ZipEntry): Uint8Array {
   )
 }
 
-function entryText(entries: ZipEntry[], path: string): string {
+interface ZipInflateBudget {
+  used: number
+}
+
+function entryText(
+  entries: ZipEntry[],
+  path: string,
+  budget: ZipInflateBudget = { used: 0 },
+): string {
   const hit = entries.find((e) => e.name === path || e.name.endsWith(`/${path}`))
   if (!hit) {
     throw new FundusZipGuardError('MISSING_ENTRY', `Missing ZIP entry: ${path}`)
   }
-  return new TextDecoder('utf-8').decode(inflateZipEntry(hit))
+  const remaining = Math.max(
+    0,
+    Math.min(MAX_UNCOMPRESSED_TOTAL, MAX_UNCOMPRESSED_TOTAL - budget.used),
+  )
+  const inflated = inflateZipEntry(hit, remaining)
+  budget.used += inflated.length
+  return new TextDecoder('utf-8').decode(inflated)
 }
 
 /** Full XML entity decoding (named + decimal/hex numeric). */
@@ -178,11 +244,11 @@ export function decodeXmlEntities(raw: string): string {
   return raw
     .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
       const cp = Number.parseInt(hex, 16)
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : ''
+      return isSafeXmlCodePoint(cp) ? String.fromCodePoint(cp) : ''
     })
     .replace(/&#([0-9]+);/g, (_m, dec: string) => {
       const cp = Number.parseInt(dec, 10)
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : ''
+      return isSafeXmlCodePoint(cp) ? String.fromCodePoint(cp) : ''
     })
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -232,22 +298,136 @@ function docxParagraphToMarkdown(pXml: string): string {
   return text
 }
 
+/**
+ * Extract a balanced XML element starting at `start` (must point at `<tag`).
+ * Uses a depth counter so nested same-name tags do not truncate early.
+ * OOXML/ODF tags are lowercase ASCII — `indexOf` keeps this O(N) overall.
+ */
+function extractBalancedElement(
+  src: string,
+  start: number,
+  tag: string,
+): { xml: string; end: number } | null {
+  if (start < 0 || start >= src.length) return null
+  const openTok = `<${tag}`
+  const openLen = openTok.length
+  if (!src.startsWith(openTok, start)) {
+    // Rare mixed-case fallback
+    if (src.slice(start, start + openLen).toLowerCase() !== openTok.toLowerCase()) return null
+  }
+  const afterName = src[start + openLen]
+  if (afterName !== undefined && afterName !== '>' && afterName !== '/' && !/\s/.test(afterName)) {
+    return null
+  }
+  const gt = src.indexOf('>', start)
+  if (gt < 0) return null
+  if (src[gt - 1] === '/') {
+    return { xml: src.slice(start, gt + 1), end: gt + 1 }
+  }
+  const closeTok = `</${tag}>`
+  let depth = 1
+  let i = gt + 1
+  while (i < src.length && depth > 0) {
+    let nextOpen = src.indexOf(openTok, i)
+    while (nextOpen >= 0) {
+      const ch = src[nextOpen + openLen]
+      if (ch === '>' || ch === '/' || (ch !== undefined && /\s/.test(ch))) break
+      nextOpen = src.indexOf(openTok, nextOpen + openLen)
+    }
+    const nextClose = src.indexOf(closeTok, i)
+    if (nextClose < 0) return null
+    if (nextOpen >= 0 && nextOpen < nextClose) {
+      depth += 1
+      i = nextOpen + openLen
+      continue
+    }
+    depth -= 1
+    if (depth === 0) {
+      const end = nextClose + closeTok.length
+      return { xml: src.slice(start, end), end }
+    }
+    i = nextClose + closeTok.length
+  }
+  return null
+}
+
 function docxTableToMarkdown(tblXml: string): string {
   const rows: string[][] = []
-  const rowRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/gi
-  let rowMatch: RegExpExecArray | null
-  while ((rowMatch = rowRe.exec(tblXml)) !== null) {
-    const cells: string[] = []
-    const cellRe = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/gi
-    let cellMatch: RegExpExecArray | null
-    while ((cellMatch = cellRe.exec(rowMatch[1]!)) !== null) {
-      const cellText = extractDocxInlineText(cellMatch[1]!)
-        .replace(/\s+/g, ' ')
-        .trim()
-        .replace(/\|/g, '\\|')
-      cells.push(cellText)
+  // Walk the table's inner XML (strip outer <w:tbl>…</w:tbl>) with a
+  // nested-table depth counter so outer rows survive nested <w:tbl> cells.
+  const openEnd = tblXml.indexOf('>')
+  const closeAt = tblXml.toLowerCase().lastIndexOf('</w:tbl>')
+  const inner =
+    openEnd >= 0 && closeAt > openEnd ? tblXml.slice(openEnd + 1, closeAt) : tblXml
+  let cursor = 0
+  let nestDepth = 0
+  const lower = inner.toLowerCase()
+  while (cursor < inner.length) {
+    const nextRow = lower.indexOf('<w:tr', cursor)
+    const nextTblOpen = lower.indexOf('<w:tbl', cursor)
+    const nextTblClose = lower.indexOf('</w:tbl>', cursor)
+    let next = -1
+    let kind: 'row' | 'open' | 'close' | null = null
+    const consider = (at: number, k: typeof kind) => {
+      if (at < 0) return
+      if (next < 0 || at < next) {
+        next = at
+        kind = k
+      }
     }
-    if (cells.length) rows.push(cells)
+    consider(nextRow, 'row')
+    consider(nextTblOpen, 'open')
+    consider(nextTblClose, 'close')
+    if (next < 0 || kind === null) break
+
+    if (kind === 'close') {
+      nestDepth = Math.max(0, nestDepth - 1)
+      cursor = next + 8
+      continue
+    }
+    if (kind === 'open') {
+      const ch = inner[next + 6]
+      if (ch !== '>' && ch !== '/' && ch !== undefined && !/\s/.test(ch)) {
+        cursor = next + 6
+        continue
+      }
+      nestDepth += 1
+      cursor = next + 6
+      continue
+    }
+
+    const ch = inner[next + 5]
+    if (ch !== '>' && ch !== '/' && ch !== undefined && !/\s/.test(ch)) {
+      cursor = next + 5
+      continue
+    }
+    const rowEl = extractBalancedElement(inner, next, 'w:tr')
+    if (!rowEl) break
+    if (nestDepth === 0) {
+      const cells: string[] = []
+      let cellCursor = 0
+      const rowInner = rowEl.xml
+      const rowLower = rowInner.toLowerCase()
+      while (cellCursor < rowInner.length) {
+        const cellAt = rowLower.indexOf('<w:tc', cellCursor)
+        if (cellAt < 0) break
+        const cch = rowInner[cellAt + 5]
+        if (cch !== '>' && cch !== '/' && cch !== undefined && !/\s/.test(cch)) {
+          cellCursor = cellAt + 5
+          continue
+        }
+        const cellEl = extractBalancedElement(rowInner, cellAt, 'w:tc')
+        if (!cellEl) break
+        const cellText = extractDocxInlineText(cellEl.xml)
+          .replace(/\s+/g, ' ')
+          .trim()
+          .replace(/\|/g, '\\|')
+        cells.push(cellText)
+        cellCursor = cellEl.end
+      }
+      if (cells.length) rows.push(cells)
+    }
+    cursor = rowEl.end
   }
   if (!rows.length) return ''
   const width = Math.max(...rows.map((r) => r.length))
@@ -267,40 +447,115 @@ function docxTableToMarkdown(tblXml: string): string {
   return lines.join('\n')
 }
 
+/** True when `src[at]` starts a real `<tag` (not a longer name like `w:pPr`). */
+function isTagAt(src: string, at: number, tag: string): boolean {
+  const openTok = `<${tag}`
+  if (!src.startsWith(openTok, at)) return false
+  const ch = src[at + openTok.length]
+  return ch === '>' || ch === '/' || (ch !== undefined && /\s/.test(ch))
+}
+
 /** Extract Markdown text from a .docx ZIP (word/document.xml). */
 export function extractDocxMarkdown(bytes: Uint8Array): string {
   const entries = parseZipEntries(bytes)
-  const xml = entryText(entries, 'word/document.xml')
-  const bodyMatch = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/i.exec(xml)
-  const body = bodyMatch ? bodyMatch[1]! : xml
+  const budget: ZipInflateBudget = { used: 0 }
+  const xml = entryText(entries, 'word/document.xml', budget)
+  const bodyOpen = /<w:body\b[^>]*>/i.exec(xml)
+  let body = xml
+  if (bodyOpen && bodyOpen.index !== undefined) {
+    const bodyStart = bodyOpen.index + bodyOpen[0].length
+    const closeAt = xml.lastIndexOf('</w:body>')
+    body = closeAt > bodyStart ? xml.slice(bodyStart, closeAt) : xml.slice(bodyStart)
+  }
   const blocks: string[] = []
-  // Walk top-level body children: paragraphs and tables (tables may nest paragraphs).
-  const topRe = /<(w:tbl|w:p)\b[^>]*>([\s\S]*?)<\/\1>/gi
-  let m: RegExpExecArray | null
-  while ((m = topRe.exec(body)) !== null) {
-    const tag = m[1]!.toLowerCase()
-    const inner = m[0]
-    if (tag === 'w:tbl') {
-      const md = docxTableToMarkdown(inner)
-      if (md) blocks.push(md)
-    } else {
-      // Skip paragraphs nested inside tables (already rendered).
-      const before = body.slice(0, m.index)
-      const openTbl = (before.match(/<w:tbl\b/gi) || []).length
-      const closeTbl = (before.match(/<\/w:tbl>/gi) || []).length
-      if (openTbl > closeTbl) continue
-      const md = docxParagraphToMarkdown(inner)
+  // Linear walk: cache next table open/close so we never rescan the whole
+  // remainder for absent tags (that was O(N^2) on table-free bodies).
+  let i = 0
+  let tblDepth = 0
+  let nextTblOpen = body.indexOf('<w:tbl')
+  let nextTblClose = body.indexOf('</w:tbl>')
+  while (i < body.length) {
+    let nextP = body.indexOf('<w:p', i)
+    while (nextP >= 0 && !isTagAt(body, nextP, 'w:p')) {
+      nextP = body.indexOf('<w:p', nextP + 4)
+    }
+    while (nextTblOpen >= 0 && nextTblOpen < i) {
+      nextTblOpen = body.indexOf('<w:tbl', nextTblOpen + 6)
+    }
+    while (nextTblClose >= 0 && nextTblClose < i) {
+      nextTblClose = body.indexOf('</w:tbl>', nextTblClose + 8)
+    }
+    // Skip non-tag lookalikes for table open
+    while (nextTblOpen >= 0 && !isTagAt(body, nextTblOpen, 'w:tbl')) {
+      nextTblOpen = body.indexOf('<w:tbl', nextTblOpen + 6)
+    }
+
+    let next = -1
+    let kind: 'p' | 'tblOpen' | 'tblClose' | null = null
+    const consider = (at: number, k: typeof kind) => {
+      if (at < 0) return
+      if (next < 0 || at < next) {
+        next = at
+        kind = k
+      }
+    }
+    consider(nextP, 'p')
+    consider(nextTblOpen, 'tblOpen')
+    consider(nextTblClose, 'tblClose')
+    if (next < 0 || kind === null) break
+
+    if (kind === 'tblClose') {
+      tblDepth = Math.max(0, tblDepth - 1)
+      i = next + 8
+      nextTblClose = body.indexOf('</w:tbl>', i)
+      continue
+    }
+
+    if (kind === 'tblOpen') {
+      if (tblDepth === 0) {
+        const el = extractBalancedElement(body, next, 'w:tbl')
+        if (!el) break
+        const md = docxTableToMarkdown(el.xml)
+        if (md) blocks.push(md)
+        i = el.end
+        nextTblOpen = body.indexOf('<w:tbl', i)
+        nextTblClose = body.indexOf('</w:tbl>', i)
+        continue
+      }
+      tblDepth += 1
+      i = next + 6
+      nextTblOpen = body.indexOf('<w:tbl', i)
+      continue
+    }
+
+    // paragraph — OOXML paragraphs do not nest
+    const gt = body.indexOf('>', next)
+    if (gt < 0) break
+    if (body[gt - 1] === '/') {
+      i = gt + 1
+      continue
+    }
+    const closeAt = body.indexOf('</w:p>', gt + 1)
+    if (closeAt < 0) break
+    const end = closeAt + 6
+    if (tblDepth === 0) {
+      const md = docxParagraphToMarkdown(body.slice(next, end))
       if (md) blocks.push(md)
     }
+    i = end
   }
   return blocks.join('\n\n').trim()
 }
 
 function extractOdtInline(xmlFragment: string): string {
   let s = xmlFragment
-  s = s.replace(/<text:s\b[^>]*\bc="(\d+)"[^/]*\/>/gi, (_m, n: string) =>
-    ' '.repeat(Number(n) || 1),
-  )
+  s = s.replace(/<text:s\b[^>]*\bc="(\d+)"[^/]*\/>/gi, (_m, n: string) => {
+    const raw = Number(n)
+    const count = Number.isFinite(raw)
+      ? Math.min(MAX_ODT_SPACE_REPEAT, Math.max(1, Math.trunc(raw)))
+      : 1
+    return ' '.repeat(count)
+  })
   s = s.replace(/<text:s\b[^/]*\/>/gi, ' ')
   s = s.replace(/<text:tab\s*\/>/gi, '\t')
   s = s.replace(/<text:line-break\s*\/>/gi, '\n')
@@ -347,48 +602,124 @@ function odtTableToMarkdown(tableXml: string): string {
 /** Extract Markdown text from an .odt ZIP (content.xml). */
 export function extractOdtMarkdown(bytes: Uint8Array): string {
   const entries = parseZipEntries(bytes)
-  const xml = entryText(entries, 'content.xml')
+  const budget: ZipInflateBudget = { used: 0 }
+  const xml = entryText(entries, 'content.xml', budget)
   const blocks: string[] = []
-  const topRe =
-    /<(text:h|text:p|table:table)\b([^>]*)>([\s\S]*?)<\/\1>|<text:h\b([^>]*)\/>|<text:p\b([^>]*)\/>/gi
-  let m: RegExpExecArray | null
-  while ((m = topRe.exec(xml)) !== null) {
-    const tag = (m[1] || '').toLowerCase()
-    if (!tag) continue
-    // Skip nested content inside tables.
-    const before = xml.slice(0, m.index)
-    const openTbl = (before.match(/<table:table\b/gi) || []).length
-    const closeTbl = (before.match(/<\/table:table>/gi) || []).length
-    if (openTbl > closeTbl && tag !== 'table:table') continue
+  // Linear walk with cached table positions (avoid O(N^2) absent-tag rescans).
+  let i = 0
+  let tblDepth = 0
+  let nextTblOpen = xml.indexOf('<table:table')
+  let nextTblClose = xml.indexOf('</table:table>')
+  while (i < xml.length) {
+    let nextH = xml.indexOf('<text:h', i)
+    while (nextH >= 0 && !isTagAt(xml, nextH, 'text:h')) {
+      nextH = xml.indexOf('<text:h', nextH + 7)
+    }
+    let nextP = xml.indexOf('<text:p', i)
+    while (nextP >= 0 && !isTagAt(xml, nextP, 'text:p')) {
+      nextP = xml.indexOf('<text:p', nextP + 7)
+    }
+    while (nextTblOpen >= 0 && nextTblOpen < i) {
+      nextTblOpen = xml.indexOf('<table:table', nextTblOpen + 12)
+    }
+    while (nextTblClose >= 0 && nextTblClose < i) {
+      nextTblClose = xml.indexOf('</table:table>', nextTblClose + 14)
+    }
+    while (nextTblOpen >= 0 && !isTagAt(xml, nextTblOpen, 'table:table')) {
+      nextTblOpen = xml.indexOf('<table:table', nextTblOpen + 12)
+    }
 
-    if (tag === 'table:table') {
-      const md = odtTableToMarkdown(m[0])
-      if (md) blocks.push(md)
+    let next = -1
+    let kind: 'h' | 'p' | 'tblOpen' | 'tblClose' | null = null
+    const consider = (at: number, k: typeof kind) => {
+      if (at < 0) return
+      if (next < 0 || at < next) {
+        next = at
+        kind = k
+      }
+    }
+    consider(nextH, 'h')
+    consider(nextP, 'p')
+    consider(nextTblOpen, 'tblOpen')
+    consider(nextTblClose, 'tblClose')
+    if (next < 0 || kind === null) break
+
+    if (kind === 'tblClose') {
+      tblDepth = Math.max(0, tblDepth - 1)
+      i = next + 14
+      nextTblClose = xml.indexOf('</table:table>', i)
       continue
     }
-    if (tag === 'text:h') {
-      const attrs = m[2] || ''
-      const levelMatch = /text:outline-level="(\d+)"/i.exec(attrs)
-      const level = Math.min(6, Math.max(1, Number(levelMatch?.[1] || 1)))
-      const text = extractOdtInline(m[3] || '').replace(/\s+/g, ' ').trim()
-      if (text) blocks.push(`${'#'.repeat(level)} ${text}`)
+
+    if (kind === 'tblOpen') {
+      if (tblDepth === 0) {
+        const el = extractBalancedElement(xml, next, 'table:table')
+        if (!el) break
+        const md = odtTableToMarkdown(el.xml)
+        if (md) blocks.push(md)
+        i = el.end
+        nextTblOpen = xml.indexOf('<table:table', i)
+        nextTblClose = xml.indexOf('</table:table>', i)
+        continue
+      }
+      tblDepth += 1
+      i = next + 12
+      nextTblOpen = xml.indexOf('<table:table', i)
       continue
     }
-    if (tag === 'text:p') {
-      const text = extractOdtInline(m[3] || '').trim()
-      if (text) blocks.push(text)
+
+    const tag = kind === 'h' ? 'text:h' : 'text:p'
+    const gt = xml.indexOf('>', next)
+    if (gt < 0) break
+    if (xml[gt - 1] === '/') {
+      i = gt + 1
+      continue
     }
+    const closeTok = `</${tag}>`
+    const closeAt = xml.indexOf(closeTok, gt + 1)
+    if (closeAt < 0) break
+    const end = closeAt + closeTok.length
+    if (tblDepth === 0) {
+      const attrs = xml.slice(next + tag.length + 1, gt)
+      const inner = xml.slice(gt + 1, closeAt)
+      if (kind === 'h') {
+        const levelMatch = /text:outline-level="(\d+)"/i.exec(attrs)
+        const level = Math.min(6, Math.max(1, Number(levelMatch?.[1] || 1)))
+        const text = extractOdtInline(inner).replace(/\s+/g, ' ').trim()
+        if (text) blocks.push(`${'#'.repeat(level)} ${text}`)
+      } else {
+        const text = extractOdtInline(inner).trim()
+        if (text) blocks.push(text)
+      }
+    }
+    i = end
   }
   return blocks.join('\n\n').trim()
 }
 
-function inflatePdfStream(data: Uint8Array): Uint8Array {
+function inflatePdfStream(data: Uint8Array, maxBytes: number): Uint8Array {
+  const cap = Math.min(MAX_PDF_STREAM_INFLATED, Math.max(0, maxBytes))
+  if (cap <= 0) {
+    throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'PDF inflated payload exceeds size cap')
+  }
   try {
-    const out = inflateSync(Buffer.from(data))
+    const out = inflateSync(Buffer.from(data), { maxOutputLength: cap })
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength)
-  } catch {
-    const out = inflateRawSync(Buffer.from(data))
-    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'PDF stream exceeds size cap')
+    }
+    try {
+      const out = inflateRawSync(Buffer.from(data), { maxOutputLength: cap })
+      return new Uint8Array(out.buffer, out.byteOffset, out.byteLength)
+    } catch (err2) {
+      const code2 = (err2 as NodeJS.ErrnoException).code
+      if (code2 === 'ERR_BUFFER_TOO_LARGE') {
+        throw new FundusZipGuardError('ZIP_BOMB_SIZE', 'PDF stream exceeds size cap')
+      }
+      throw err2
+    }
   }
 }
 
@@ -698,9 +1029,38 @@ interface ParsedPdfObject {
   readonly streamText: string | null
 }
 
+function resolveIndirectPdfLength(
+  refId: number,
+  objs: ReadonlyMap<number, ParsedPdfObject>,
+  ascii: string,
+): number | null {
+  const existing = objs.get(refId)
+  if (existing) {
+    const n = Number.parseInt(existing.body.trim(), 10)
+    if (Number.isFinite(n) && n >= 0) return n
+  }
+  const re = new RegExp(`\\b${refId}\\s+\\d+\\s+obj\\s+(\\d+)\\s*endobj`, 'm')
+  const m = re.exec(ascii)
+  if (m) {
+    const n = Number(m[1])
+    if (Number.isFinite(n) && n >= 0) return n
+  }
+  return null
+}
+
+function stripPdfStreamTrailingNewline(data: Uint8Array): Uint8Array {
+  if (data.length >= 1 && data[data.length - 1] === 0x0a) {
+    const end =
+      data.length - (data.length >= 2 && data[data.length - 2] === 0x0d ? 2 : 1)
+    return data.subarray(0, end)
+  }
+  return data
+}
+
 function parsePdfObjects(bytes: Uint8Array): Map<number, ParsedPdfObject> {
   const ascii = Buffer.from(bytes).toString('latin1')
   const objs = new Map<number, ParsedPdfObject>()
+  let inflatedTotal = 0
   const objRe = /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g
   let m: RegExpExecArray | null
   while ((m = objRe.exec(ascii)) !== null) {
@@ -710,28 +1070,40 @@ function parsePdfObjects(bytes: Uint8Array): Map<number, ParsedPdfObject> {
     const sm = /([\s\S]*?)stream\r?\n([\s\S]*?)endstream/.exec(body)
     if (sm) {
       const dict = sm[1] || ''
-      let data = Buffer.from(sm[2] || '', 'latin1')
-      const lenMatch = /\/Length\s+(\d+)\b/.exec(dict)
-      if (lenMatch) {
-        const len = Number(lenMatch[1])
+      let data: Uint8Array = Buffer.from(sm[2] || '', 'latin1')
+      // Direct /Length N only when NOT an indirect reference (/Length N G R).
+      const directLen = /\/Length\s+(\d+)(?!\s+\d+\s+R\b)/.exec(dict)
+      const indirectLen = /\/Length\s+(\d+)\s+\d+\s+R\b/.exec(dict)
+      if (directLen) {
+        const len = Number(directLen[1])
         if (Number.isFinite(len) && len >= 0 && len <= data.length) {
           data = data.subarray(0, len)
         }
-      } else if (data.length >= 1 && data[data.length - 1] === 0x0a) {
-        data = data.subarray(
-          0,
-          data.length - (data.length >= 2 && data[data.length - 2] === 0x0d ? 2 : 1),
-        )
+      } else if (indirectLen) {
+        const refId = Number(indirectLen[1])
+        const resolved =
+          Number.isFinite(refId) && refId >= 0
+            ? resolveIndirectPdfLength(refId, objs, ascii)
+            : null
+        if (resolved !== null && resolved <= data.length) {
+          data = data.subarray(0, resolved)
+        } else {
+          data = stripPdfStreamTrailingNewline(data)
+        }
+      } else {
+        data = stripPdfStreamTrailingNewline(data)
       }
       if (/\/FlateDecode\b/.test(dict)) {
         try {
-          const inflated = inflatePdfStream(new Uint8Array(data))
+          const remaining = MAX_PDF_TOTAL_INFLATED - inflatedTotal
+          const inflated = inflatePdfStream(data, remaining)
+          inflatedTotal += inflated.length
           streamText = Buffer.from(inflated).toString('latin1')
         } catch {
           streamText = null
         }
       } else {
-        streamText = data.toString('latin1')
+        streamText = Buffer.from(data).toString('latin1')
       }
     }
     objs.set(id, { id, body, streamText })

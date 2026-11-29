@@ -17,11 +17,14 @@ export const API_ROUTES = Object.freeze({
 
 export const MORGUE_ACTION_TYPES = Object.freeze([
   'PACKET_OPENED',
+  'PACKET_UPDATED',
   'BLOCK_COMMITTED',
   'PROPOSAL_STAGED',
   'PROPOSAL_ACCEPTED',
   'PROPOSAL_REJECTED',
   'ANNOTATION_ADDED',
+  'ANNOTATION_EDITED',
+  'ANNOTATION_REMOVED',
   'ANNOTATION_APPROVED',
   'ANNOTATION_REOPENED',
   'QUOTE_VERIFIED',
@@ -29,6 +32,9 @@ export const MORGUE_ACTION_TYPES = Object.freeze([
   'MISSION_VERIFIED',
   'GUARD_BLOCKED',
   'COLOPHON_UPDATED',
+  'SHEET_UPDATED',
+  'HISTORY_STEPPED',
+  'ASSET_STAGED',
   'DOCUMENT_EXPORTED',
   'ATTACHMENT_ADMITTED',
 ] as const)
@@ -121,7 +127,12 @@ export interface PacketComplianceProjection {
   readonly replayedThroughSeq: number
   readonly actionCount: number
   readonly authorship: {
+    /** Blocks whose last direct edit was by a human (not merely accepted AI proposals). */
     readonly humanBlocks: readonly string[]
+    /** Alias of humanBlocks — last-edited-by-human. */
+    readonly humanEditedBlocks: readonly string[]
+    /** AI-written blocks later accepted via human proposal gate (honest, not disguised as human prose). */
+    readonly humanAcceptedProposalBlocks: readonly string[]
     readonly agentBlocks: readonly string[]
     readonly humanAuthoredRatio: number
   }
@@ -137,7 +148,10 @@ export interface PacketComplianceProjection {
     readonly open: number
   }
   readonly sourceProvenance: {
+    /** Exact/excerpt SHA-256 matches (`VERIFIED_EXACT` / `VERIFIED_EXCERPT`). */
     readonly verifiedQuotes: number
+    /** Adapted/paraphrase matches (`VERIFIED_ADAPTED`). */
+    readonly adaptedQuotes?: number
     readonly driftFlags: number
     readonly verifiedMissions: readonly string[]
     readonly admittedAttachments: readonly AdmittedAttachmentRecord[]
@@ -169,6 +183,8 @@ export interface HealthProbe {
   readonly ok: true
   readonly plugin: typeof PLUGIN
   readonly version: string
+  /** Count of torn final JSONL lines recovered since process start (P2-4). */
+  readonly recoveredTornCount: number
 }
 
 // ── Studio Cross-Organ Seam Contracts ───────────────────────────────────────

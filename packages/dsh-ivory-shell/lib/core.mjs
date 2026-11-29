@@ -1399,6 +1399,7 @@ var SECRET_PATTERNS = [
   /(?:^|[\s"'])(?:\.env|\.credentials\.ya?ml)(?:$|[\s"'])/gim,
   /(?:OPENAI|ANTHROPIC|DEEPSEEK|HF|HUGGINGFACE|AWS|GOOGLE|PAULINE|SERPER)[_A-Z0-9]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi
 ];
+var JSON_SECRET_VALUE_RE = /"(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|password|serperApiKey)"\s*:\s*"[^"]+"/gi;
 function sanitizeFileHandleMarkers(text) {
   return text.replace(
     /\[File "([^"]+)"(\s*\([^)]*\):\s*verbatim read-only copy saved at ")([^"]+)("\.\])/g,
@@ -1411,6 +1412,11 @@ function redactSecrets(input) {
   for (const pattern of SECRET_PATTERNS) {
     out = out.replace(pattern, "[REDACTED]");
   }
+  out = out.replace(JSON_SECRET_VALUE_RE, (match) => {
+    const colon = match.indexOf(":");
+    if (colon < 0) return '"[REDACTED]"';
+    return `${match.slice(0, colon + 1)} "[REDACTED]"`;
+  });
   return out;
 }
 function isValidPngBase64(pngBase64) {
@@ -1593,14 +1599,6 @@ async function writeIssueReport(coursesRoot, input) {
   const title = input.title.trim();
   const summary = input.summary.trim();
   const steps = typeof input.stepsToReproduce === "string" && input.stepsToReproduce.trim() ? input.stepsToReproduce.trim() : "";
-  let pngBytes = null;
-  if (input.pngBase64 !== void 0) {
-    const checked = isValidPngBase64(input.pngBase64);
-    if (!checked.ok) {
-      throw new DiagnosticError(checked.code, checked.message);
-    }
-    pngBytes = checked.bytes;
-  }
   const root = path3.resolve(coursesRoot);
   const diagnosticsRoot = path3.join(root, DIAGNOSTICS_DIRNAME);
   const folderName = `issue-${filesystemSafeIso(now)}-${safeSlugFromTitle(title)}`;
@@ -1612,6 +1610,22 @@ async function writeIssueReport(coursesRoot, input) {
       "DIAGNOSTIC_IO_ERROR",
       err instanceof Error ? err.message : "Failed to create diagnostics bundle directory"
     );
+  }
+  let pngBytes = null;
+  let screenshotSaved = true;
+  let screenshotWarning;
+  let screenshotNote = "";
+  if (input.pngBase64 !== void 0) {
+    const checked = isValidPngBase64(input.pngBase64);
+    if (checked.ok) {
+      pngBytes = checked.bytes;
+    } else {
+      screenshotSaved = false;
+      screenshotWarning = checked.message;
+      screenshotNote = `
+**Screenshot note:** Skipped (${checked.code}: ${checked.message})
+`;
+    }
   }
   const organStatus = input.organStatus ?? {};
   const activeCourse = input.activeCourse ?? null;
@@ -1639,7 +1653,7 @@ async function writeIssueReport(coursesRoot, input) {
     redactSecrets(JSON.stringify(organStatus, null, 2)),
     "```",
     ""
-  ].join("\n");
+  ].join("\n") + screenshotNote;
   const ticketPath = path3.join(bundleDir, "ticket.md");
   fs2.writeFileSync(ticketPath, ticketBody, "utf8");
   const traj = collectTrajectoryTail(input.dshHome, activeCourse?.path);
@@ -1669,7 +1683,9 @@ async function writeIssueReport(coursesRoot, input) {
     ticketPath,
     trajectoryPath,
     windowPngPath,
-    revealed
+    revealed,
+    screenshotSaved,
+    ...screenshotWarning ? { screenshotWarning } : {}
   };
 }
 

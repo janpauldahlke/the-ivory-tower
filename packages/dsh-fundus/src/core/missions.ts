@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import type { WebMissionPageJson } from '../shared/types.ts'
 
 /** Default Studio DSH_HOME when the env var is unset (`dsh-attachment-local` objects live here). */
@@ -31,12 +31,43 @@ export function resolveUserPath(rawPath: string, cwd?: string): string {
   return resolve(cwd || process.cwd(), trimmed)
 }
 
-/** True when `absPath` sits under `$DSH_HOME/attachments/v1/` (or the ivory-desktop default). */
+function canonicalizePath(absPath: string): string {
+  try {
+    return realpathSync(absPath)
+  } catch {
+    return resolve(absPath)
+  }
+}
+
+/** Known attachment-store roots across Linux / macOS Studio layouts. */
+export function attachmentStoreRoots(env: NodeJS.ProcessEnv = process.env): string[] {
+  const home = homedir()
+  const roots: string[] = []
+  const push = (p: string) => {
+    const resolved = canonicalizePath(p)
+    if (!roots.includes(resolved)) roots.push(resolved)
+  }
+  const dshHomeRaw = typeof env.DSH_HOME === 'string' ? env.DSH_HOME.trim() : ''
+  if (dshHomeRaw) {
+    push(join(resolve(dshHomeRaw), 'attachments', 'v1'))
+  }
+  push(join(home, '.config', 'Ivory Tower', 'dsh-home', 'attachments', 'v1'))
+  push(join(home, '.config', 'ivory-desktop', 'dsh-home', 'attachments', 'v1'))
+  push(join(home, 'Library', 'Application Support', 'Ivory Tower', 'dsh-home', 'attachments', 'v1'))
+  push(join(home, '.dsh', 'attachments', 'v1'))
+  push(join(home, '.dsh-ivory', 'attachments', 'v1'))
+  return roots
+}
+
+/** True when `absPath` sits under a known Studio attachments/v1 store root. */
 export function isAttachmentStorePath(absPath: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const home = resolve(resolveDshHome(env))
-  const attachmentsRoot = resolve(home, 'attachments', 'v1')
-  const target = resolve(absPath)
-  return target === attachmentsRoot || target.startsWith(attachmentsRoot + '/')
+  const target = canonicalizePath(absPath)
+  for (const root of attachmentStoreRoots(env)) {
+    if (target === root || target.startsWith(root + sep) || target.startsWith(root + '/')) {
+      return true
+    }
+  }
+  return false
 }
 
 export interface MissionIndexEntry {

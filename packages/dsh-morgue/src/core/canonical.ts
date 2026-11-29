@@ -18,6 +18,15 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 ]
 
 const MAX_SCALAR_STR_LEN = 240
+/** CSV block/proposal ID lists need room for packets with >60 blocks (P2-6). */
+const MAX_CSV_ID_LIST_LEN = 4096
+const CSV_ID_LIST_KEYS = new Set([
+  'humanBlockIds',
+  'agentBlockIds',
+  'committedBlockIds',
+  'removedBlockIds',
+  'acceptedProposalIds',
+])
 const MAX_PAYLOAD_KEYS = 32
 
 function escapeJsonlSeparators(jsonStr: string): string {
@@ -165,7 +174,10 @@ export function sanitizeScalarPayload(
       out[safeKey] =
         safeKey === 'filename'
           ? sanitizeFilenameOnly(v)
-          : sanitizeStringToken(v, MAX_SCALAR_STR_LEN)
+          : sanitizeStringToken(
+              v,
+              CSV_ID_LIST_KEYS.has(safeKey) ? MAX_CSV_ID_LIST_LEN : MAX_SCALAR_STR_LEN,
+            )
     }
   }
   return Object.freeze(out)

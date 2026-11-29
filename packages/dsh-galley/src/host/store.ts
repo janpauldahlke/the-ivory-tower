@@ -382,10 +382,13 @@ export class GalleyStore {
     }
     const packet = this.load(id)
     if (!packet) throw new StoreError('not_found', `packet ${id} not found`)
-    if (norm.value === true) {
+    // P1-1: only human Setzerei sign-off may set eu-ai-reviewed
+    let value = norm.value
+    if (actor === 'agent' && value === 'eu-ai-reviewed') value = 'eu-ai-draft'
+    if (value === true) {
       packet.colophon = true
-    } else if (typeof norm.value === 'string' && norm.value.length > 0) {
-      packet.colophon = norm.value
+    } else if (typeof value === 'string' && value.length > 0) {
+      packet.colophon = value
     } else {
       delete packet.colophon
     }
@@ -417,7 +420,8 @@ export class GalleyStore {
     if ('colophon' in patch) {
       const n = normalizeColophonInput(patch.colophon)
       if (!n.ok) throw new StoreError('invalid_op', 'colophon must be boolean, string, or null')
-      colNorm = n.value
+      // P1-1: only human Setzerei sign-off may set eu-ai-reviewed
+      colNorm = actor === 'agent' && n.value === 'eu-ai-reviewed' ? 'eu-ai-draft' : n.value
     }
     if (patch.locale !== undefined && patch.locale !== 'en' && patch.locale !== 'de') {
       throw new StoreError('invalid_op', `invalid locale '${String(patch.locale)}' (expected 'en' or 'de')`)

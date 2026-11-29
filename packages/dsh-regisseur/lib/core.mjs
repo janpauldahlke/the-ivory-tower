@@ -584,7 +584,7 @@ var STEP_LANGUAGE_LOCK_LINE = "LANGUAGE LOCK: ALL visible intermediate step upda
 var REGISSEUR_PROTECTED_DSH_PATH = "REGISSEUR_PROTECTED_DSH_PATH";
 var REGISSEUR_PLAN_MODE_DENIED = "REGISSEUR_PLAN_MODE_DENIED";
 var REGISSEUR_REVIEW_MODE_DENIED = "REGISSEUR_REVIEW_MODE_DENIED";
-var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
+var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur,morgue} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
 var PLAN_DENIAL_MESSAGE = `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
 var REVIEW_DENIAL_MESSAGE = `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
 function buildStructuredGuardDenial(code, reason) {
@@ -613,29 +613,49 @@ var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
   "galley_open",
   "galley_edit_block",
   "galley_annotate",
-  "galley_export"
+  "galley_export",
+  "write",
+  "edit",
+  "apply_patch"
 ]);
-var REVIEW_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set(["galley_open", "galley_edit_block"]);
+var REVIEW_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
+  "galley_open",
+  "galley_edit_block",
+  "write",
+  "edit",
+  "apply_patch"
+]);
 var REVIEW_DENIED_TAIL_CATEGORIES = /* @__PURE__ */ new Set([
   "plates",
   "archive-intake",
   "archive-admin",
   "planning"
 ]);
+function normalizePosixBase(base) {
+  const slash = base.trim().replace(/\\/g, "/");
+  if (!slash) return "/workspace";
+  return slash.startsWith("/") ? path.posix.normalize(slash) : path.posix.normalize(`/${slash}`);
+}
 function isProtectedResolvedPath(candidatePath, sessionCwd) {
   const slashNormalized = candidatePath.trim().replace(/\\/g, "/");
   if (!slashNormalized) return false;
-  const baseCwd = (sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : "/workspace").replace(
-    /\\/g,
-    "/"
+  const baseCwd = normalizePosixBase(
+    sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : "/workspace"
   );
-  const resolved = slashNormalized.startsWith("/") ? path.posix.normalize(slashNormalized) : path.posix.resolve(baseCwd.startsWith("/") ? baseCwd : `/${baseCwd}`, slashNormalized);
+  const resolved = slashNormalized.startsWith("/") ? path.posix.normalize(slashNormalized) : path.posix.resolve(baseCwd, slashNormalized);
+  const folded = resolved.normalize("NFC").toLowerCase();
   for (const seg of PROTECTED_DSH_SEGMENTS) {
-    if (resolved === seg || resolved.endsWith(seg) || resolved.includes(`${seg}/`)) {
+    if (folded === seg || folded.endsWith(seg) || folded.includes(`${seg}/`)) {
       return true;
     }
   }
   return false;
+}
+function resolveWorkdirBase(workdirArg, sessionCwd) {
+  const slash = workdirArg.trim().replace(/\\/g, "/");
+  if (!slash) return normalizePosixBase(sessionCwd ?? "/workspace");
+  if (slash.startsWith("/")) return path.posix.normalize(slash);
+  return path.posix.resolve(normalizePosixBase(sessionCwd ?? "/workspace"), slash);
 }
 function extractPatchPaths(patchText) {
   const paths = [];
@@ -664,9 +684,16 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
     return void 0;
   }
   const args = rawArgs;
+  const workdirRaw = typeof args.working_directory === "string" && args.working_directory.trim() || typeof args.workdir === "string" && args.workdir.trim() || typeof args.cwd === "string" && args.cwd.trim() || "";
+  const workdirBase = workdirRaw ? resolveWorkdirBase(workdirRaw, sessionCwd) : void 0;
+  const isProtectedAgainstBases = (candidate) => {
+    if (isProtectedResolvedPath(candidate, sessionCwd)) return true;
+    if (workdirBase && isProtectedResolvedPath(candidate, workdirBase)) return true;
+    return false;
+  };
   const directCandidates = [args.file_path, args.path, args.filePath];
   for (const c of directCandidates) {
-    if (typeof c === "string" && isProtectedResolvedPath(c, sessionCwd)) {
+    if (typeof c === "string" && isProtectedAgainstBases(c)) {
       return FSHIELD_DENIAL_MESSAGE;
     }
   }
@@ -674,7 +701,7 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
     const patchBody = typeof args.patch === "string" ? args.patch : typeof args.input === "string" ? args.input : void 0;
     if (patchBody) {
       for (const p of extractPatchPaths(patchBody)) {
-        if (isProtectedResolvedPath(p, sessionCwd)) {
+        if (isProtectedAgainstBases(p)) {
           return FSHIELD_DENIAL_MESSAGE;
         }
       }

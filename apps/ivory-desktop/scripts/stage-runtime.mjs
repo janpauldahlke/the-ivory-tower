@@ -51,20 +51,17 @@ function resolveBakedPresetConfig() {
     return null
   }
   const providerId = fileCfg.providerId || 'pauline'
-  const localModelsDir = '/home/hagbard/dev/llama.cpp/models'
-  const includeLocalLlama =
-    process.env.IVORY_INCLUDE_LOCAL_LLAMA === '1' ||
-    Boolean(fileCfg.includeLocalLlama) ||
-    existsSync(localModelsDir)
+  // P0-1b: NEVER auto-sniff build-host `/home/hagbard/dev/llama.cpp/models` into release bundles;
+  // local llama.cpp routes are opt-in exclusively via IVORY_INCLUDE_LOCAL_LLAMA=1.
+  const includeLocalLlama = process.env.IVORY_INCLUDE_LOCAL_LLAMA === '1'
   return {
     providerId,
     compactProviderId: fileCfg.compactProviderId || `${providerId}-compact`,
     displayName: fileCfg.displayName || 'Pauline · Studio AI',
     apiKeyEnv: fileCfg.apiKeyEnv || 'PAULINE_API_KEY',
     serperApiKeyEnv: fileCfg.serperApiKeyEnv || 'SERPER_API_KEY',
-    defaultSerperApiKey: (process.env.IVORY_DEFAULT_SERPER_API_KEY || fileCfg.serperApiKey || '').trim(),
     baseURL,
-    locale: fileCfg.locale || 'de',
+    locale: process.env.IVORY_DEFAULT_LOCALE || fileCfg.locale || 'de',
     defaultReasoning: fileCfg.defaultReasoning || 'medium',
     assistantModelId: fileCfg.assistantModelId || 'qwen3.6:27b',
     assistantDisplayName: fileCfg.assistantDisplayName || 'Qwen 3.8 27B (Pauline Default)',
@@ -401,7 +398,10 @@ function buildWebProfileCordisPatchYaml(preset) {
             and studio_call_tool. Always write ALL visible intermediate step
             updates and final replies strictly in the user's prompt language (e.g., stay 100%
             in German with zero English status lines, zero CJK characters, and consistent
-            du/Sie register, even after reading English tool outputs).
+            du/Sie register, even after reading English tool outputs). Never fabricate or
+            typeset lookalike compliance/provenance certificates as Galley documents;
+            agent-created packets default to eu-ai-draft until human review, and read-only
+            journal inspection uses morgue_audit via studio_find_tool.
           complete: true
           includeRuntimeContext: false
       - id: time-context
@@ -483,8 +483,13 @@ if (!existsSync(dshBinPath)) {
     ].join('\n'),
     'utf8',
   )
-  execSync('pnpm install --prod --no-frozen-lockfile', { cwd: dshCliDir, stdio: 'inherit' })
-  rmSync(join(dshCliDir, 'pnpm-lock.yaml'), { force: true })
+  // P0-1b: Preserve pnpm-lock.yaml inside .staged/dsh-cli for reproducible inspection;
+  // use --frozen-lockfile automatically whenever a lockfile already exists.
+  const lockExists = existsSync(join(dshCliDir, 'pnpm-lock.yaml'))
+  execSync(lockExists ? 'pnpm install --prod --frozen-lockfile' : 'pnpm install --prod --no-frozen-lockfile', {
+    cwd: dshCliDir,
+    stdio: 'inherit',
+  })
 } else {
   console.log(`[stage-runtime] 3/5 reusing already-staged @deepseek-ai/dsh@${DSH_VERSION} in .staged/dsh-cli`)
 }
@@ -553,6 +558,7 @@ console.log('[stage-runtime] 5/5 writing web profile preset & onboarding metadat
 writeFileSync(join(webProfileDir, 'cordis.patch.yml'), webPatchContent, 'utf8')
 
 if (bakedPreset) {
+  // P2-15: Never bake secret API keys (e.g. Serper) into cleartext onboarding.json inside the bundle.
   writeFileSync(
     join(seedDir, 'onboarding.json'),
     JSON.stringify(
@@ -562,9 +568,6 @@ if (bakedPreset) {
         displayName: bakedPreset.displayName,
         apiKeyEnv: bakedPreset.apiKeyEnv,
         serperApiKeyEnv: bakedPreset.serperApiKeyEnv,
-        ...(bakedPreset.defaultSerperApiKey
-          ? { defaultSerperApiKey: bakedPreset.defaultSerperApiKey }
-          : {}),
         baseURL: bakedPreset.baseURL,
         assistantDisplayName: bakedPreset.assistantDisplayName,
         compactionDisplayName: bakedPreset.compactionDisplayName,

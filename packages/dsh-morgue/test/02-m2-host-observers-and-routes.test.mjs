@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, MORGUE_AUDIT_SCHEMA } from '../lib/index.js'
@@ -298,17 +298,15 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
     // Events: 1 attachment + 1 mission + 1 open + 1 quote_verified(b2) + 1 batch commit(b3) + 1 proposal_staged + 1 proposal_accepted + 1 guard_blocked + 1 export = 9!
     assert.equal(verifyRes.chain.entryCount, 9)
 
-    const certRes = await registeredTailProvider.executeTailTool(
+    // P1-2: morgue_audit is read-only — export_certificate must be rejected
+    const certToolRes = await registeredTailProvider.executeTailTool(
       'morgue_audit',
       { op: 'export_certificate', locale: 'de', writeFile: true },
       { cwd: courseDir, sessionId: 's-bio' },
     )
-    assert.equal(certRes.ok, true)
-    assert.equal(typeof certRes.filePath, 'string')
-    assert.equal(existsSync(join(courseDir, certRes.filePath)), true)
-    const diskMd = readFileSync(join(courseDir, certRes.filePath), 'utf8')
-    assert.equal(diskMd.includes('Zellatmung & Fotosynthese'), true)
-    assert.equal(diskMd.includes('d'.repeat(64)), true)
+    assert.equal(certToolRes.ok, false)
+    assert.equal(certToolRes.code, 'MORGUE_INVALID_OP')
+    assert.equal(MORGUE_AUDIT_SCHEMA.properties.op.enum.includes('export_certificate'), false)
 
     // Verify `/api/morgue/*` HTTP endpoints on real ephemeral `node:http` server
     const server = createServer((req, res) => {
@@ -330,11 +328,10 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       const healthResp = await fetch(`${baseUrl}/api/morgue/health`)
       assert.equal(healthResp.status, 200)
       const healthJson = await healthResp.json()
-      assert.deepStrictEqual(healthJson, {
-        ok: true,
-        plugin: 'dsh-morgue',
-        version: '0.1.0',
-      })
+      assert.equal(healthJson.ok, true)
+      assert.equal(healthJson.plugin, 'dsh-morgue')
+      assert.equal(healthJson.version, '0.1.0')
+      assert.equal(typeof healthJson.recoveredTornCount, 'number')
 
       const postResp = await fetch(`${baseUrl}/api/morgue/health`, { method: 'POST' })
       assert.equal(postResp.status, 405)
@@ -353,12 +350,14 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       const replayJson = await replayResp.json()
       assert.equal(replayJson.ok, true)
       assert.deepStrictEqual(replayJson.projection.authorship.humanBlocks, ['b1'])
+      assert.deepStrictEqual(replayJson.projection.authorship.humanEditedBlocks, ['b1'])
       assert.deepStrictEqual(replayJson.projection.authorship.agentBlocks, ['b2', 'b3'])
+      assert.deepStrictEqual(replayJson.projection.authorship.humanAcceptedProposalBlocks, ['b1'])
       assert.equal(replayJson.projection.proposalGate.acceptedByHuman, 1)
       assert.equal(replayJson.projection.sourceProvenance.verifiedQuotes, 1)
       assert.equal(replayJson.projection.safetyShield.guardDenials, 1)
 
-      // Markdown certificate download
+      // Markdown certificate download (human-triggered HTTP only)
       const certMdResp = await fetch(
         `${baseUrl}/api/morgue/certificate?cwd=${encodeURIComponent(courseDir)}&format=markdown&locale=en`,
       )
@@ -366,9 +365,12 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       assert.match(certMdResp.headers.get('content-type') ?? '', /text\/markdown/)
       const certMdBody = await certMdResp.text()
       assert.equal(
-        certMdBody.includes('# Editorial Provenance & EU AI Act Compliance Certificate'),
+        certMdBody.includes('# Editorial Activity & Provenance Log (Local Course Journal)'),
         true,
       )
+      assert.equal(certMdBody.includes('Local Checksum Chain'), true)
+      assert.equal(certMdBody.includes('Zellatmung & Fotosynthese'), true)
+      assert.equal(certMdBody.includes('d'.repeat(64)), true)
     } finally {
       await new Promise((resolveClose) => server.close(resolveClose))
       for (const d of disposers.reverse()) d()

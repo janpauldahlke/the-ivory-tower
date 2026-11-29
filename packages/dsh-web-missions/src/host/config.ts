@@ -67,6 +67,12 @@ export interface MissionConfig {
    * full fetches on *other* hosts (default 2).
    */
   hostCooldownLiftAfterM: number
+  /**
+   * Opt-in: allow loopback / RFC1918 / link-local / ULA targets when the
+   * egress allowlist is off (default false). Explicit allowlist matches also
+   * bypass the private-host guard.
+   */
+  allowPrivateHosts: boolean
 }
 
 export const CONFIG_FILENAME = 'config.json'
@@ -101,6 +107,7 @@ export const DEFAULT_CONFIG: MissionConfig = {
   stripInstructionLike: false,
   hostCooldownK: 2,
   hostCooldownLiftAfterM: 2,
+  allowPrivateHosts: false,
 }
 
 type FieldSpec =
@@ -132,6 +139,7 @@ const FIELDS: FieldSpec[] = [
   { key: 'stripInstructionLike', kind: 'boolean' },
   { key: 'hostCooldownK', kind: 'number' },
   { key: 'hostCooldownLiftAfterM', kind: 'number' },
+  { key: 'allowPrivateHosts', kind: 'boolean' },
 ]
 
 export function configPath(root: string): string {

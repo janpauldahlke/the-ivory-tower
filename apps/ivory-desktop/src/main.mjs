@@ -8,7 +8,7 @@
 // native OS confirmation dialog.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron'
 import { spawn } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -46,7 +46,7 @@ if (!IS_SMOKE) {
     app.quit()
   } else {
     app.on('second-instance', () => {
-      if (mainWindow) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore()
         mainWindow.focus()
       }
@@ -115,10 +115,9 @@ function ensureLinuxDesktopIntegration(iconPath) {
 
 function resolveUserPaths() {
   const dshHome = process.env.DSH_IVORY_HOME || join(app.getPath('userData'), 'dsh-home')
-  const legacyCourses = join(homedir(), 'IvoryTower', 'Courses')
-  const coursesRoot =
-    process.env.IVORY_COURSES_ROOT ||
-    (existsSync(legacyCourses) ? legacyCourses : join(app.getPath('documents'), 'IvoryTower', 'Courses'))
+  // P1-6: Always default coursesRoot to ~/IvoryTower/Courses (never ~/Documents,
+  // avoiding macOS TCC prompts and automatic iCloud Drive sync of student material/ledgers).
+  const coursesRoot = process.env.IVORY_COURSES_ROOT || join(homedir(), 'IvoryTower', 'Courses')
   return { dshHome, coursesRoot }
 }
 
@@ -180,8 +179,19 @@ function parseDotEnvFile(envPath) {
   return out
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function scrubLogSecrets(raw) {
+  return String(raw ?? '')
+    .replace(/(\?token=)[^\s\r\n&"']+/gi, '$1[REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
+}
+
 function writeDotEnvKey(dshHome, keyName, keyValue) {
-  mkdirSync(dshHome, { recursive: true })
+  mkdirSync(dshHome, { recursive: true, mode: 0o700 })
   const envPath = join(dshHome, '.env')
   const existing = existsSync(envPath) ? readFileSync(envPath, 'utf8').split(/\r?\n/) : []
   const prefix = `${keyName}=`
@@ -198,12 +208,15 @@ function writeDotEnvKey(dshHome, keyName, keyValue) {
   if (!replaced) {
     nextLines.push(`${keyName}=${keyValue}`)
   }
-  writeFileSync(envPath, `${nextLines.join('\n')}\n`, 'utf8')
+  // P3-4: Write atomically with mode 0o600 from creation so .env is never transiently world-readable.
+  const tmpPath = `${envPath}.tmp.${process.pid}`
+  writeFileSync(tmpPath, `${nextLines.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 })
   if (process.platform !== 'win32') {
     try {
-      chmodSync(envPath, 0o600)
+      chmodSync(tmpPath, 0o600)
     } catch {}
   }
+  renameSync(tmpPath, envPath)
 }
 
 function hasConfiguredKey(dshHome, apiKeyEnv) {
@@ -214,7 +227,8 @@ function hasConfiguredKey(dshHome, apiKeyEnv) {
   const credPath = join(dshHome, '.credentials.yaml')
   if (existsSync(credPath)) {
     const raw = readFileSync(credPath, 'utf8')
-    if (raw.includes(`${apiKeyEnv}:`)) return true
+    const keyLineRe = new RegExp(`^\\s*['"]?${escapeRegExp(apiKeyEnv)}['"]?\\s*:\\s*\\S+`, 'm')
+    if (keyLineRe.test(raw)) return true
   }
   return false
 }
@@ -293,15 +307,6 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
       cpSync(seedWebPatch, userWebPatch)
     }
     writeFileSync(userStampFile, `${seedStamp}\n`, 'utf8')
-  }
-
-  // Seed optional default Serper key if bundled in private Pauline profile and not yet configured
-  const serperEnvName = onboardingMeta?.serperApiKeyEnv || 'SERPER_API_KEY'
-  if (
-    onboardingMeta?.defaultSerperApiKey &&
-    !hasConfiguredKey(dshHome, serperEnvName)
-  ) {
-    writeDotEnvKey(dshHome, serperEnvName, onboardingMeta.defaultSerperApiKey)
   }
 
   // Ensure local llama.cpp (:8080) stub credential is always present (never LLAMA_API_KEY!)
@@ -528,17 +533,16 @@ async function verifyKeyAgainstGateway(baseURL, apiKey) {
         error: `Der Schlüssel wurde vom Server abgelehnt (HTTP ${res.status}). Bitte kurz prüfen.`,
       }
     }
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: `Gateway antwortete mit HTTP ${res.status} (${cleanUrl}).`,
-      }
+    // P2-10: Block save ONLY on explicit 401/403 auth rejection; allow saving when
+    // behind a school proxy, captive portal, or temporary gateway outage.
+    return {
+      ok: true,
+      ...(res.ok ? {} : { warning: `Gateway HTTP ${res.status} — Schlüssel trotzdem gespeichert.` }),
     }
-    return { ok: true }
   } catch (err) {
     return {
-      ok: false,
-      error: `Gateway nicht erreichbar (${cleanUrl}): ${err instanceof Error ? err.message : String(err)}`,
+      ok: true,
+      warning: `Gateway momentan offline (${err instanceof Error ? err.message : String(err)}) — Schlüssel wurde lokal gespeichert.`,
     }
   }
 }
@@ -594,7 +598,7 @@ function startDshHost({ dshBinPath, dshHome, coursesRoot, shimBinDir }) {
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true
-        rejectReady(new Error(`Timed out waiting for Studio host after 30s.\n\n${combinedLogs}`))
+        rejectReady(new Error(`Timed out waiting for Studio host after 30s.\n\n${scrubLogSecrets(combinedLogs)}`))
       }
     }, 30_000)
 
@@ -621,19 +625,23 @@ function startDshHost({ dshBinPath, dshHome, coursesRoot, shimBinDir }) {
     })
 
     child.once('exit', (code, signal) => {
-      if (hostChild === child) hostChild = null
+      if (hostChild === child) {
+        hostChild = null
+        activeHostOrigin = null
+      }
+      const safeLogs = scrubLogSecrets(combinedLogs)
       if (!settled) {
         settled = true
         clearTimeout(timer)
         rejectReady(
-          new Error(`Studio host exited prematurely (code=${String(code)}, signal=${String(signal)}).\n\n${combinedLogs}`),
+          new Error(`Studio host exited prematurely (code=${String(code)}, signal=${String(signal)}).\n\n${safeLogs}`),
         )
       } else if (!isQuitting && !onboardingGateOpen && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.loadURL(
           buildStatusDataUrl(
             'Studio Host Stopped Unexpectedly',
             'Use File → Reload Studio or relaunch Ivory Tower.',
-            combinedLogs,
+            safeLogs,
           ),
         )
       }
@@ -772,7 +780,7 @@ function installMenu({ coursesRoot, dshHome, onboardingMeta, currentZoom, applyZ
         },
         { type: 'separator' },
         { role: 'togglefullscreen' },
-        { role: 'toggleDevTools' },
+        ...(!app.isPackaged || process.env.IVORY_DEBUG === '1' ? [{ role: 'toggleDevTools' }] : []),
       ],
     },
   ]
@@ -814,6 +822,92 @@ function cleanSecretInput(raw) {
     .replace(/^["']|["']$/g, '')
 }
 
+/** @type {string | null} */
+let activeHostReadyUrl = null
+
+function hasSameOrigin(candidateUrl, expectedOrigin) {
+  if (!candidateUrl || !expectedOrigin) return false
+  try {
+    return new URL(candidateUrl).origin === expectedOrigin
+  } catch {
+    return false
+  }
+}
+
+function isAllowedInAppUrl(candidateUrl) {
+  if (typeof candidateUrl !== 'string' || !candidateUrl) return false
+  if (candidateUrl.startsWith('data:text/html')) return true
+  return Boolean(activeHostOrigin && hasSameOrigin(candidateUrl, activeHostOrigin))
+}
+
+function isTrustedIpcSender(evt) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  return Boolean(evt && evt.senderFrame === mainWindow.webContents.mainFrame)
+}
+
+function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
+  const resolvedIcon = resolveWindowIcon(resourcesRoot)
+  ensureLinuxDesktopIntegration(resolvedIcon?.path ?? null)
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'Ivory Tower',
+    backgroundColor: PAPER_BG,
+    show: !IS_SMOKE,
+    ...(resolvedIcon ? { icon: resolvedIcon.image } : {}),
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  if (process.platform === 'linux' && resolvedIcon && typeof win.setIcon === 'function') {
+    try {
+      win.setIcon(resolvedIcon.image)
+    } catch {}
+  }
+
+  win.on('page-title-updated', (event) => {
+    event.preventDefault()
+    syncWindowTitle()
+  })
+
+  win.webContents.on('did-finish-load', () => {
+    if (!win.isDestroyed()) {
+      win.webContents.setZoomFactor(getZoomFactor())
+      syncWindowTitle()
+    }
+  })
+
+  // P2-11: Strict parsed origin checks on popups, will-navigate, and will-redirect
+  // (blocks http://127.0.0.1:PORT@evil.tld and keeps preload confined to activeHostOrigin).
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (activeHostOrigin && hasSameOrigin(url, activeHostOrigin)) {
+      return { action: 'allow' }
+    }
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  const guardNavigation = (event, url) => {
+    if (isAllowedInAppUrl(url)) return
+    event.preventDefault()
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      void shell.openExternal(url)
+    }
+  }
+  win.webContents.on('will-navigate', guardNavigation)
+  win.webContents.on('will-redirect', guardNavigation)
+
+  return win
+}
+
 async function bootStudioApp() {
   const resourcesRoot = resolveBundledResourcesRoot()
   const dshBinPath = join(resourcesRoot, 'dsh-cli', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
@@ -835,8 +929,8 @@ async function bootStudioApp() {
     ipcMain.removeHandler(ch)
   }
 
-  ipcMain.handle('ivory:submit-studio-key', async (_evt, rawKey, rawSerperKey) => {
-    if (!onboardingGateOpen || !onboardingMeta) {
+  ipcMain.handle('ivory:submit-studio-key', async (evt, rawKey, rawSerperKey) => {
+    if (!isTrustedIpcSender(evt) || !onboardingGateOpen || !onboardingMeta) {
       return { ok: false, error: 'Kein Schlüsseldialog aktiv.' }
     }
     const trimmedKey = cleanSecretInput(rawKey)
@@ -869,7 +963,8 @@ async function bootStudioApp() {
     return { ok: true }
   })
 
-  ipcMain.handle('ivory:skip-studio-key', async () => {
+  ipcMain.handle('ivory:skip-studio-key', async (evt) => {
+    if (!isTrustedIpcSender(evt)) return { ok: false }
     if (onboardingGateOpen) {
       onboardingDoneResolver?.()
     }
@@ -885,13 +980,20 @@ async function bootStudioApp() {
     return prefs.zoomFactor
   }
 
-  ipcMain.handle('ivory:get-zoom-factor', async () => prefs.zoomFactor)
-  ipcMain.handle('ivory:set-zoom-factor', async (_evt, factor) => ({
-    ok: true,
-    zoomFactor: applyZoom(factor),
-  }))
+  ipcMain.handle('ivory:get-zoom-factor', async (evt) => {
+    if (!isTrustedIpcSender(evt)) return 1.0
+    return prefs.zoomFactor
+  })
+  ipcMain.handle('ivory:set-zoom-factor', async (evt, factor) => {
+    if (!isTrustedIpcSender(evt)) return { ok: false, zoomFactor: prefs.zoomFactor }
+    return {
+      ok: true,
+      zoomFactor: applyZoom(factor),
+    }
+  })
 
-  ipcMain.handle('ivory:set-course-title', async (_evt, rawTitle) => {
+  ipcMain.handle('ivory:set-course-title', async (evt, rawTitle) => {
+    if (!isTrustedIpcSender(evt)) return { ok: false }
     activeCourseTitle = String(rawTitle ?? '')
       .replace(/[\x00-\x1F\x7F]/g, '')
       .trim()
@@ -900,14 +1002,15 @@ async function bootStudioApp() {
     return { ok: true }
   })
 
-  ipcMain.handle('ivory:capture-window-png', async () => {
-    if (!mainWindow || mainWindow.isDestroyed() || IS_SMOKE) {
+  ipcMain.handle('ivory:capture-window-png', async (evt) => {
+    if (!isTrustedIpcSender(evt) || !mainWindow || mainWindow.isDestroyed() || IS_SMOKE) {
       return { ok: false, canceled: true }
     }
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'question',
       buttons: ['Screenshot anhängen', 'Ohne Screenshot fortfahren'],
-      defaultId: 0,
+      // P3-2: Default Enter/Space to "without screenshot" (privacy-first)
+      defaultId: 1,
       cancelId: 1,
       title: 'Fehlerbericht — Bildschirmfoto',
       message: 'Darf Ivory Tower ein aktuelles Foto dieses Programmfensters an den Bericht anhängen?',
@@ -928,52 +1031,9 @@ async function bootStudioApp() {
     }
   })
 
-  const resolvedIcon = resolveWindowIcon(resourcesRoot)
-  ensureLinuxDesktopIntegration(resolvedIcon?.path ?? null)
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 960,
-    minHeight: 640,
-    title: 'Ivory Tower',
-    backgroundColor: PAPER_BG,
-    show: !IS_SMOKE,
-    ...(resolvedIcon ? { icon: resolvedIcon.image } : {}),
-    webPreferences: {
-      preload: join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  })
-
-  if (process.platform === 'linux' && resolvedIcon && typeof mainWindow.setIcon === 'function') {
-    try {
-      mainWindow.setIcon(resolvedIcon.image)
-    } catch {}
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createStudioBrowserWindow(resourcesRoot, () => prefs.zoomFactor)
   }
-
-  mainWindow.on('page-title-updated', (event) => {
-    event.preventDefault()
-    syncWindowTitle()
-  })
-
-  mainWindow.webContents.on('did-finish-load', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.setZoomFactor(prefs.zoomFactor)
-      syncWindowTitle()
-    }
-  })
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (activeHostOrigin && url.startsWith(activeHostOrigin)) {
-      return { action: 'allow' }
-    }
-    if (url.startsWith('https://') || url.startsWith('http://')) {
-      void shell.openExternal(url)
-    }
-    return { action: 'deny' }
-  })
 
   const launchOrRestartHost = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) return
@@ -984,6 +1044,7 @@ async function bootStudioApp() {
     const shimBinDir = ensureNodeShimBin(dshHome)
     const readyUrl = await startDshHost({ dshBinPath, dshHome, coursesRoot, shimBinDir })
     activeHostOrigin = new URL(readyUrl).origin
+    activeHostReadyUrl = readyUrl
     await mainWindow.loadURL(readyUrl)
     return readyUrl
   }
@@ -1018,6 +1079,12 @@ async function bootStudioApp() {
     return
   }
 
+  // P2-9: Paint warm Paper status splash BEFORE synchronous first-launch/update profile copy
+  await mainWindow.loadURL(
+    buildStatusDataUrl('Studio wird vorbereitet…', 'Arbeitsumgebung & lokale Werkzeuge werden geprüft.'),
+  )
+  await new Promise((r) => setTimeout(r, 30))
+
   seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta)
 
   // First-run key screen when baked preset exists and primary key is not yet entered
@@ -1039,7 +1106,7 @@ app.whenReady().then(async () => {
   try {
     await bootStudioApp()
   } catch (err) {
-    const detail = err instanceof Error ? err.stack || err.message : String(err)
+    const detail = scrubLogSecrets(err instanceof Error ? err.stack || err.message : String(err))
     console.error('[ivory-desktop] boot failed:', detail)
     if (IS_SMOKE) {
       isQuitting = true
@@ -1073,6 +1140,24 @@ app.on('window-all-closed', () => {
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0 && !isQuitting) {
-    void bootStudioApp()
+    // P2-8: On macOS Dock reopen, reuse the live DSH host child if still running
+    // instead of restarting it and killing an in-flight turn!
+    if (hostChild && !hostChild.killed && hostChild.exitCode === null && activeHostReadyUrl) {
+      try {
+        const resourcesRoot = resolveBundledResourcesRoot()
+        const { dshHome } = resolveUserPaths()
+        const win = createStudioBrowserWindow(resourcesRoot, () => readDesktopPrefs(dshHome).zoomFactor)
+        mainWindow = win
+        void win.loadURL(activeHostReadyUrl).catch((err) => {
+          console.error('[ivory-desktop] activate reload failed:', scrubLogSecrets(err))
+        })
+        return
+      } catch (err) {
+        console.error('[ivory-desktop] activate window recreate failed:', scrubLogSecrets(err))
+      }
+    }
+    void bootStudioApp().catch((err) => {
+      console.error('[ivory-desktop] activate boot failed:', scrubLogSecrets(err))
+    })
   }
 })

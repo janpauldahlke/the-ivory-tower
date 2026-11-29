@@ -528,6 +528,13 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       // 2. Route-only Mappe CRUD & Review Mode ops
       if (op === 'packet-rename') {
         const updated = store.renamePacket(pid, typeof body.title === 'string' ? body.title : '', source)
+        emitAction({
+          actor: source,
+          kind: 'packet-updated',
+          packetId: pid,
+          rev: updated.rev,
+          title: updated.title,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, title: updated.title })
         return
       }
@@ -551,6 +558,13 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       if (op === 'packet-set-review-mode') {
         const mode = body.reviewMode as ReviewMode
         const updated = store.setReviewMode(pid, mode, source)
+        emitAction({
+          actor: source,
+          kind: 'review-mode-updated',
+          packetId: pid,
+          rev: updated.rev,
+          reviewMode: updated.reviewMode ?? 'auto',
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, reviewMode: updated.reviewMode ?? 'auto' })
         return
       }
@@ -578,6 +592,15 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
             rev: result.rev,
             colophon: result.colophon,
             title: result.title,
+          })
+        } else {
+          emitAction({
+            actor: source,
+            kind: 'packet-updated',
+            packetId: pid,
+            rev: result.rev,
+            title: result.title,
+            ...(result.locale !== undefined ? { locale: result.locale } : {}),
           })
         }
         sendJson(res, 200, result)
@@ -629,22 +652,57 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           paper: body.paper === 'letter' ? 'letter' : 'a4',
           actor: source,
         })
+        emitAction({
+          actor: source,
+          kind: 'sheet-updated',
+          packetId: pid,
+          rev: out.packet.rev,
+          op: 'sheet-add',
+          sheetId: out.sheetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.packet.rev, sheetId: out.sheetId, sheetOrder: out.packet.sheetOrder })
         return
       }
       if (op === 'sheet-rename') {
-        const out = store.renameSheet(pid, String(body.sheetId ?? ''), typeof body.title === 'string' ? body.title : '', source)
+        const sheetId = String(body.sheetId ?? '')
+        const out = store.renameSheet(pid, sheetId, typeof body.title === 'string' ? body.title : '', source)
+        emitAction({
+          actor: source,
+          kind: 'sheet-updated',
+          packetId: pid,
+          rev: out.rev,
+          op: 'sheet-rename',
+          sheetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev })
         return
       }
       if (op === 'sheet-remove') {
-        const out = store.removeSheet(pid, String(body.sheetId ?? ''), source)
+        const sheetId = String(body.sheetId ?? '')
+        const out = store.removeSheet(pid, sheetId, source)
+        emitAction({
+          actor: source,
+          kind: 'sheet-updated',
+          packetId: pid,
+          rev: out.rev,
+          op: 'sheet-remove',
+          sheetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev, sheetOrder: out.sheetOrder })
         return
       }
       if (op === 'sheet-reorder') {
+        const sheetId = String(body.sheetId ?? '')
         const dir = body.direction === 'left' ? 'left' : 'right'
-        const out = store.reorderSheet(pid, String(body.sheetId ?? ''), dir)
+        const out = store.reorderSheet(pid, sheetId, dir)
+        emitAction({
+          actor: source,
+          kind: 'sheet-updated',
+          packetId: pid,
+          rev: out.rev,
+          op: 'sheet-reorder',
+          sheetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: out.rev, sheetOrder: out.sheetOrder })
         return
       }
@@ -652,6 +710,24 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       // 2. Route-only ops: undo / redo
       if (op === 'undo' || op === 'redo') {
         const out = op === 'undo' ? store.undo(pid) : store.redo(pid)
+        const after = store.load(pid)!
+        const humanBlockIds: string[] = []
+        const agentBlockIds: string[] = []
+        for (const sid of after.sheetOrder) {
+          for (const b of after.sheets[sid]?.blocks ?? []) {
+            if (b.origin === 'human') humanBlockIds.push(b.id)
+            else if (b.origin === 'agent') agentBlockIds.push(b.id)
+          }
+        }
+        emitAction({
+          actor: source,
+          kind: 'history-stepped',
+          packetId: pid,
+          rev: out.rev,
+          op,
+          humanBlockIds: humanBlockIds.join(','),
+          agentBlockIds: agentBlockIds.join(','),
+        })
         sendJson(res, 200, {
           ok: true,
           packetId: pid,
@@ -694,15 +770,25 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           return
         }
         const reloaded = store.load(pid)!
-        if (op === 'annotate-add' || op === 'annotate-resolve' || op === 'annotate-unresolve') {
+        if (
+          op === 'annotate-add' ||
+          op === 'annotate-edit' ||
+          op === 'annotate-remove' ||
+          op === 'annotate-resolve' ||
+          op === 'annotate-unresolve'
+        ) {
           emitAction({
             actor: source,
             kind:
               op === 'annotate-add'
                 ? 'annotation-added'
-                : op === 'annotate-resolve'
-                  ? 'annotation-approved'
-                  : 'annotation-reopened',
+                : op === 'annotate-edit'
+                  ? 'annotation-edited'
+                  : op === 'annotate-remove'
+                    ? 'annotation-removed'
+                    : op === 'annotate-resolve'
+                      ? 'annotation-approved'
+                      : 'annotation-reopened',
             packetId: pid,
             rev: reloaded.rev,
             blockId: String(body.blockId ?? ''),
@@ -738,6 +824,14 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         if (body.paper === 'a4' || body.paper === 'letter') patch.paper = body.paper
         if (body.orientation === 'portrait' || body.orientation === 'landscape') patch.orientation = body.orientation
         const updated = store.updateSheet(pid, sheetId, patch, source)
+        emitAction({
+          actor: source,
+          kind: 'sheet-updated',
+          packetId: pid,
+          rev: updated.rev,
+          op: op === 'update-geometry' ? 'update-geometry' : 'sheet-update',
+          sheetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: updated.rev, sheetId })
         return
       }
@@ -839,11 +933,36 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
             actor: source,
           })
           const reloaded = store.load(pid)!
+          if (staged.insertedBlockId) {
+            emitAction({
+              actor: source,
+              kind: 'block-committed',
+              packetId: pid,
+              rev: reloaded.rev,
+              blockId: staged.insertedBlockId,
+              op: 'insert',
+            })
+          } else {
+            emitAction({
+              actor: source,
+              kind: 'asset-staged',
+              packetId: pid,
+              rev: reloaded.rev,
+              assetId,
+            })
+          }
           sendJson(res, 200, { ...staged, rev: reloaded.rev, asset: meta })
           return
         }
 
         const reloaded = store.load(pid)!
+        emitAction({
+          actor: source,
+          kind: 'asset-staged',
+          packetId: pid,
+          rev: reloaded.rev,
+          assetId,
+        })
         sendJson(res, 200, { ok: true, packetId: pid, rev: reloaded.rev, asset: meta })
         return
       }

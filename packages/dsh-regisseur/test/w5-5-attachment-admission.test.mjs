@@ -96,23 +96,33 @@ function createMockCordis(extraServices = {}) {
 }
 
 describe('W5-5 — Regisseur agent/pre-step chat attachment admission', () => {
-  it('parses projected [File "..."] handles', () => {
-    const text =
-      '[File "brief.docx" (1200 bytes, sha256:aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899): verbatim read-only copy saved at "/tmp/dsh/attachments/v1/aa/obj".]'
-    FILE_HANDLE_RE.lastIndex = 0
-    const m = FILE_HANDLE_RE.exec(text)
-    assert.ok(m)
-    assert.equal(m[1], 'brief.docx')
-    assert.equal(m[4], '/tmp/dsh/attachments/v1/aa/obj')
+  it('parses projected [File "..."] handles inside official attachment store', () => {
+    const sha = 'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
+    const storeRoot = fs.mkdtempSync(path.join(tmpdir(), 'regisseur-att-parse-'))
+    const hostPath = path.join(storeRoot, 'attachments', 'v1', 'files', 'aa', sha, 'brief.docx')
+    try {
+      fs.mkdirSync(path.dirname(hostPath), { recursive: true })
+      fs.writeFileSync(hostPath, 'docx-bytes')
 
-    const found = discoverChatAttachments({
-      ctx: { get: () => undefined },
-      messages: [{ role: 'user', content: [{ type: 'text', text }] }],
-    })
-    assert.equal(found.length, 1)
-    assert.equal(found[0].filename, 'brief.docx')
-    assert.equal(found[0].kind, 'file')
-    assert.equal(found[0].attachmentId, 'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899')
+      const text =
+        `[File "brief.docx" (1200 bytes, sha256:${sha}): verbatim read-only copy saved at "${hostPath}".]`
+      FILE_HANDLE_RE.lastIndex = 0
+      const m = FILE_HANDLE_RE.exec(text)
+      assert.ok(m)
+      assert.equal(m[1], 'brief.docx')
+      assert.equal(m[4], hostPath)
+
+      const found = discoverChatAttachments({
+        ctx: { get: () => undefined },
+        messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+      })
+      assert.equal(found.length, 1)
+      assert.equal(found[0].filename, 'brief.docx')
+      assert.equal(found[0].kind, 'file')
+      assert.equal(found[0].attachmentId, sha)
+    } finally {
+      fs.rmSync(storeRoot, { recursive: true, force: true })
+    }
   })
 
   it('admits file/image parts + File handles once per attachmentId, pins Brief, emits ivory:attachment-admitted, Compass line', async () => {
@@ -181,10 +191,20 @@ describe('W5-5 — Regisseur agent/pre-step chat attachment admission', () => {
       apply(h.ctx)
       const preStep = h.events.get('agent/pre-step')[0].listener
 
+      const scanSha = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+      const scanHost = path.join(
+        dir,
+        'attachments',
+        'v1',
+        'files',
+        'cc',
+        scanSha,
+        'scan.pdf',
+      )
+      fs.mkdirSync(path.dirname(scanHost), { recursive: true })
+      fs.writeFileSync(scanHost, '%PDF-no-text')
       const handleText =
-        '[File "scan.pdf" (900 bytes, sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc): verbatim read-only copy saved at "' +
-        path.join(dir, 'scan.pdf') +
-        '".]'
+        `[File "scan.pdf" (900 bytes, sha256:${scanSha}): verbatim read-only copy saved at "${scanHost}".]`
 
       const userMsg = {
         id: 'u-att',

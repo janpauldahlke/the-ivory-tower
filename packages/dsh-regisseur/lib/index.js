@@ -1,5 +1,5 @@
 // src/host/index.ts
-import path3 from "node:path";
+import path4 from "node:path";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
@@ -443,16 +443,16 @@ function validateScalarType(expectedType, value) {
       return typeof value === "boolean";
   }
 }
-function validateProperty(path4, prop, value, violations) {
+function validateProperty(path5, prop, value, violations) {
   if (prop.type === "array") {
     if (!Array.isArray(value)) {
-      violations.push(`Property "${path4}": expected array, got ${describeType(value)}`);
+      violations.push(`Property "${path5}": expected array, got ${describeType(value)}`);
       return;
     }
     if (prop.items) {
       for (let i = 0; i < value.length; i++) {
         const item = value[i];
-        const itemPath = `${path4}[${i}]`;
+        const itemPath = `${path5}[${i}]`;
         if (!validateScalarType(prop.items.type, item)) {
           violations.push(
             `Property "${itemPath}": expected ${prop.items.type}, got ${describeType(item)}`
@@ -469,20 +469,20 @@ function validateProperty(path4, prop, value, violations) {
     return;
   }
   if (!validateScalarType(prop.type, value)) {
-    violations.push(`Property "${path4}": expected ${prop.type}, got ${describeType(value)}`);
+    violations.push(`Property "${path5}": expected ${prop.type}, got ${describeType(value)}`);
     return;
   }
   if (prop.enum && typeof value === "string" && !prop.enum.includes(value)) {
     violations.push(
-      `Property "${path4}": value "${value}" not in enum [${prop.enum.join(", ")}]`
+      `Property "${path5}": value "${value}" not in enum [${prop.enum.join(", ")}]`
     );
   }
   if (typeof value === "number") {
     if (prop.minimum !== void 0 && value < prop.minimum) {
-      violations.push(`Property "${path4}": value ${value} is less than minimum ${prop.minimum}`);
+      violations.push(`Property "${path5}": value ${value} is less than minimum ${prop.minimum}`);
     }
     if (prop.maximum !== void 0 && value > prop.maximum) {
-      violations.push(`Property "${path4}": value ${value} exceeds maximum ${prop.maximum}`);
+      violations.push(`Property "${path5}": value ${value} exceeds maximum ${prop.maximum}`);
     }
   }
 }
@@ -578,7 +578,7 @@ var STEP_LANGUAGE_LOCK_LINE = "LANGUAGE LOCK: ALL visible intermediate step upda
 var REGISSEUR_PROTECTED_DSH_PATH = "REGISSEUR_PROTECTED_DSH_PATH";
 var REGISSEUR_PLAN_MODE_DENIED = "REGISSEUR_PLAN_MODE_DENIED";
 var REGISSEUR_REVIEW_MODE_DENIED = "REGISSEUR_REVIEW_MODE_DENIED";
-var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
+var FSHIELD_DENIAL_MESSAGE = `[${REGISSEUR_PROTECTED_DSH_PATH}] Direct file writes under .dsh/{galley,plates,regisseur,morgue} are forbidden; use dedicated studio tools (galley_edit_block, studio_call_tool, studio_brief) instead.`;
 var PLAN_DENIAL_MESSAGE = `[${REGISSEUR_PLAN_MODE_DENIED}] Session is in Plan mode: capture outline/decisions via studio_brief (or search sources). Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
 var REVIEW_DENIAL_MESSAGE = `[${REGISSEUR_REVIEW_MODE_DENIED}] Session is in Review mode: read blocks with galley_read_block and attach margin notes via galley_annotate instead of modifying content. Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.`;
 function buildStructuredGuardDenial(code, reason) {
@@ -607,29 +607,49 @@ var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
   "galley_open",
   "galley_edit_block",
   "galley_annotate",
-  "galley_export"
+  "galley_export",
+  "write",
+  "edit",
+  "apply_patch"
 ]);
-var REVIEW_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set(["galley_open", "galley_edit_block"]);
+var REVIEW_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
+  "galley_open",
+  "galley_edit_block",
+  "write",
+  "edit",
+  "apply_patch"
+]);
 var REVIEW_DENIED_TAIL_CATEGORIES = /* @__PURE__ */ new Set([
   "plates",
   "archive-intake",
   "archive-admin",
   "planning"
 ]);
+function normalizePosixBase(base) {
+  const slash = base.trim().replace(/\\/g, "/");
+  if (!slash) return "/workspace";
+  return slash.startsWith("/") ? path.posix.normalize(slash) : path.posix.normalize(`/${slash}`);
+}
 function isProtectedResolvedPath(candidatePath, sessionCwd) {
   const slashNormalized = candidatePath.trim().replace(/\\/g, "/");
   if (!slashNormalized) return false;
-  const baseCwd = (sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : "/workspace").replace(
-    /\\/g,
-    "/"
+  const baseCwd = normalizePosixBase(
+    sessionCwd && sessionCwd.trim() ? sessionCwd.trim() : "/workspace"
   );
-  const resolved = slashNormalized.startsWith("/") ? path.posix.normalize(slashNormalized) : path.posix.resolve(baseCwd.startsWith("/") ? baseCwd : `/${baseCwd}`, slashNormalized);
+  const resolved = slashNormalized.startsWith("/") ? path.posix.normalize(slashNormalized) : path.posix.resolve(baseCwd, slashNormalized);
+  const folded = resolved.normalize("NFC").toLowerCase();
   for (const seg of PROTECTED_DSH_SEGMENTS) {
-    if (resolved === seg || resolved.endsWith(seg) || resolved.includes(`${seg}/`)) {
+    if (folded === seg || folded.endsWith(seg) || folded.includes(`${seg}/`)) {
       return true;
     }
   }
   return false;
+}
+function resolveWorkdirBase(workdirArg, sessionCwd) {
+  const slash = workdirArg.trim().replace(/\\/g, "/");
+  if (!slash) return normalizePosixBase(sessionCwd ?? "/workspace");
+  if (slash.startsWith("/")) return path.posix.normalize(slash);
+  return path.posix.resolve(normalizePosixBase(sessionCwd ?? "/workspace"), slash);
 }
 function extractPatchPaths(patchText) {
   const paths = [];
@@ -658,9 +678,16 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
     return void 0;
   }
   const args = rawArgs;
+  const workdirRaw = typeof args.working_directory === "string" && args.working_directory.trim() || typeof args.workdir === "string" && args.workdir.trim() || typeof args.cwd === "string" && args.cwd.trim() || "";
+  const workdirBase = workdirRaw ? resolveWorkdirBase(workdirRaw, sessionCwd) : void 0;
+  const isProtectedAgainstBases = (candidate) => {
+    if (isProtectedResolvedPath(candidate, sessionCwd)) return true;
+    if (workdirBase && isProtectedResolvedPath(candidate, workdirBase)) return true;
+    return false;
+  };
   const directCandidates = [args.file_path, args.path, args.filePath];
   for (const c of directCandidates) {
-    if (typeof c === "string" && isProtectedResolvedPath(c, sessionCwd)) {
+    if (typeof c === "string" && isProtectedAgainstBases(c)) {
       return FSHIELD_DENIAL_MESSAGE;
     }
   }
@@ -668,7 +695,7 @@ function checkFilesystemGuard(toolName, rawArgs, sessionCwd) {
     const patchBody = typeof args.patch === "string" ? args.patch : typeof args.input === "string" ? args.input : void 0;
     if (patchBody) {
       for (const p of extractPatchPaths(patchBody)) {
-        if (isProtectedResolvedPath(p, sessionCwd)) {
+        if (isProtectedAgainstBases(p)) {
           return FSHIELD_DENIAL_MESSAGE;
         }
       }
@@ -1162,7 +1189,12 @@ function probeHealth() {
 
 // src/host/hooks.ts
 import { randomUUID } from "node:crypto";
-var FILE_HANDLE_RE = /\[File "([^"]+)" \((\d+) bytes, sha256:([0-9a-fA-F]+)\): verbatim read-only copy saved at "([^"]+)"\.\]/g;
+import fs2 from "node:fs";
+import path3 from "node:path";
+var FILE_HANDLE_RE = /\[File "([^"]+)" \((\d+) bytes, sha256:([0-9a-fA-F]{64})\): verbatim read-only copy saved at "([^"]+)"\.\]/g;
+var SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
+var ATTACHMENT_FILES_RE = /(?:^|[/\\])attachments[/\\]v1[/\\]files[/\\]([0-9a-f]{2})[/\\]([0-9a-f]{64})(?:[/\\]|$)/i;
+var ATTACHMENT_OBJECTS_RE = /(?:^|[/\\])attachments[/\\]v1[/\\]objects[/\\]([0-9a-f]{2})[/\\]([0-9a-f]{64})(?:[/\\]|$)/i;
 function asContentParts(content) {
   if (Array.isArray(content)) return content;
   if (typeof content === "string" && content.trim()) return [{ type: "text", text: content }];
@@ -1186,6 +1218,39 @@ function extractUserMessageParts(node, session) {
   if (role && role !== "user") return [];
   return asContentParts(obj.content ?? obj.message?.content ?? obj.data?.content);
 }
+function validateProseMarkerHostPath(hostPath, sha) {
+  const raw = hostPath.trim();
+  if (!raw) return void 0;
+  if (raw.includes("$") || raw.includes("~") || raw.includes("\0") || raw.includes("..")) {
+    return void 0;
+  }
+  if (!path3.isAbsolute(raw)) return void 0;
+  if (!SHA256_HEX_RE.test(sha)) return void 0;
+  const shaLower = sha.toLowerCase();
+  if (!fs2.existsSync(raw)) return void 0;
+  let real;
+  try {
+    real = fs2.realpathSync(raw);
+  } catch {
+    return void 0;
+  }
+  const slashReal = real.replace(/\\/g, "/");
+  const filesMatch = ATTACHMENT_FILES_RE.exec(slashReal);
+  if (filesMatch) {
+    const prefix = filesMatch[1].toLowerCase();
+    const hex = filesMatch[2].toLowerCase();
+    if (hex === shaLower && prefix === shaLower.slice(0, 2)) return real;
+    return void 0;
+  }
+  const objectsMatch = ATTACHMENT_OBJECTS_RE.exec(slashReal);
+  if (objectsMatch) {
+    const prefix = objectsMatch[1].toLowerCase();
+    const hex = objectsMatch[2].toLowerCase();
+    if (hex === shaLower && prefix === shaLower.slice(0, 2)) return real;
+    return void 0;
+  }
+  return void 0;
+}
 function discoverAttachmentsFromText(text) {
   const out = [];
   if (!text) return out;
@@ -1194,9 +1259,12 @@ function discoverAttachmentsFromText(text) {
   while ((match = FILE_HANDLE_RE.exec(text)) !== null) {
     const filename = match[1].trim();
     const bytes = Number(match[2]);
-    const sha = match[3].toLowerCase();
-    const hostPath = match[4].trim();
-    if (!filename || !hostPath || !sha) continue;
+    const shaRaw = match[3];
+    const hostPathRaw = match[4].trim();
+    if (!filename || !hostPathRaw || !SHA256_HEX_RE.test(shaRaw)) continue;
+    const sha = shaRaw.toLowerCase();
+    const hostPath = validateProseMarkerHostPath(hostPathRaw, sha);
+    if (!hostPath) continue;
     out.push({
       attachmentId: sha,
       kind: "file",
@@ -2389,7 +2457,7 @@ function apply(ctx, rawConfig) {
     let guardDenials = 0;
     let repairSteers = 0;
     const getStoreForCwd = (cwd) => {
-      const resolved = path3.resolve(cwd && cwd.trim() ? cwd.trim() : process.cwd());
+      const resolved = path4.resolve(cwd && cwd.trim() ? cwd.trim() : process.cwd());
       let store = storesByCwd.get(resolved);
       if (!store) {
         store = new RegisseurStore(resolved, config);
@@ -2534,7 +2602,7 @@ function apply(ctx, rawConfig) {
       if (typeof tools.register !== "function") return;
       const disposeFind = tools.register({
         name: "studio_find_tool",
-        description: 'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, unit planning) via BM25. Pass "*" to list all available tools.',
+        description: 'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, course creation, editorial journal replay via morgue_audit) via BM25. Pass "*" to list all available tools.',
         parameters: {
           type: "object",
           additionalProperties: false,

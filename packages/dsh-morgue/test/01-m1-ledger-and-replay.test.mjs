@@ -105,7 +105,7 @@ describe('dsh-morgue M1 — canonicalJson, SHA-256 chain & pure Redux replay', (
       assert.equal(resReordered.ok, false)
       if (!resReordered.ok) assert.equal(resReordered.brokenAtSeq, 2)
 
-      // 5. Raw file corruption detection
+      // 5. Raw file corruption detection (torn tail visible to verify; healable via recoverTornTail)
       const ledgerFile = join(courseDir, '.dsh', 'morgue', 'ledger.jsonl')
       const origContent = readFileSync(ledgerFile, 'utf8')
       writeFileSync(ledgerFile, `${origContent}{not-json}\n`, 'utf8')
@@ -295,11 +295,13 @@ describe('dsh-morgue M1 — canonicalJson, SHA-256 chain & pure Redux replay', (
       }
 
       // Verify final projection values
-      // Blocks: b1 (human), b2 (accepted proposal -> human!), b3 (agent), b4 (agent) => 2/4 = 0.5
+      // Blocks: b1 (human-edited), b2 (agent + human-accepted proposal, NOT flipped), b3/b4 (agent) => 1/4 = 0.25
       assert.deepStrictEqual(fullProjection.authorship, {
-        humanBlocks: ['b1', 'b2'],
-        agentBlocks: ['b3', 'b4'],
-        humanAuthoredRatio: 0.5,
+        humanBlocks: ['b1'],
+        humanEditedBlocks: ['b1'],
+        humanAcceptedProposalBlocks: ['b2'],
+        agentBlocks: ['b2', 'b3', 'b4'],
+        humanAuthoredRatio: 0.25,
       })
       assert.deepStrictEqual(fullProjection.proposalGate, {
         staged: 2,
@@ -340,7 +342,12 @@ describe('dsh-morgue M1 — canonicalJson, SHA-256 chain & pure Redux replay', (
       })
       assert.equal(certDe.course, 'musik-8b')
       assert.equal(certDe.markdown.includes('pauline-mustermann'), false)
-      assert.equal(certDe.markdown.includes('Prüf- und Herkunftsnachweis'), true)
+      assert.equal(certDe.markdown.includes('Bearbeitungs- und Herkunftsprotokoll'), true)
+      assert.equal(certDe.markdown.includes('Prüfsummenkette (lokal)'), true)
+      assert.equal(certDe.markdown.includes('KONSISTENT'), true)
+      assert.equal(certDe.markdown.includes('Zuletzt menschlich bearbeitete Blöcke'), true)
+      assert.equal(certDe.markdown.includes('Vom Menschen freigegebene KI-Vorschläge'), true)
+      assert.equal(certDe.markdown.includes('Menschlicher Urheberanteil'), false)
       assert.equal(certDe.markdown.includes('f'.repeat(64)), true)
     } finally {
       rmSync(root, { recursive: true, force: true })

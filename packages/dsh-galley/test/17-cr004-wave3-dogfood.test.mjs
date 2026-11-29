@@ -313,7 +313,7 @@ test('CR-004.4: op: "packet-update", "True"/"False" colophon coercion, EU AI Act
   const ws = join(tmpRoot, 'ws-packet-update')
   const { deps, store } = makeRealDeps(ws)
 
-  // 1. Agent-initiated galley_open defaults colophon to 'eu-ai-reviewed', and coerces "True" -> boolean true
+  // 1. Agent-initiated galley_open defaults colophon to 'eu-ai-draft', and coerces "True" -> boolean true
   const defaultAgentOpen = await galleyOpen(deps, {
     template: 'generic',
     locale: 'de',
@@ -321,9 +321,27 @@ test('CR-004.4: op: "packet-update", "True"/"False" colophon coercion, EU AI Act
     origin: 'agent',
   })
   assert.equal(defaultAgentOpen.ok, true)
-  assert.equal(defaultAgentOpen.colophon, 'eu-ai-reviewed')
+  assert.equal(defaultAgentOpen.colophon, 'eu-ai-draft')
   const deTyp = await galleyExport(deps, { packetId: defaultAgentOpen.packetId, format: 'typ' })
-  assert.match(deTyp.text, /KI-gestützt erstellt & fachlich geprüft/)
+  assert.match(deTyp.text, /KI-Entwurf – fachliche Prüfung ausstehend/)
+
+  // 1b. Human origin may set eu-ai-reviewed; agent-requested reviewed is coerced to draft
+  const humanReviewed = await galleyOpen(deps, {
+    template: 'generic',
+    title: 'Human Reviewed',
+    colophon: 'eu-ai-reviewed',
+    origin: 'human',
+  })
+  assert.equal(humanReviewed.ok, true)
+  assert.equal(humanReviewed.colophon, 'eu-ai-reviewed')
+  const agentTriedReviewed = await galleyEditBlock(deps, {
+    packetId: defaultAgentOpen.packetId,
+    op: 'packet-update',
+    origin: 'agent',
+    colophon: 'eu-ai-reviewed',
+  })
+  assert.equal(agentTriedReviewed.ok, true)
+  assert.equal(agentTriedReviewed.colophon, 'eu-ai-draft')
 
   const strBoolOpen = await galleyOpen(deps, {
     template: 'generic',

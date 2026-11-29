@@ -165,13 +165,19 @@ describe('M1 — Filesystem .dsh/* Shield, 3-Posture Matrix & Compass Cap', () =
   it('enforces the exact 3-posture direct & tail-category matrix', () => {
     // Build: 100% open
     assert.equal(checkModeGuard('build', 'galley_edit_block'), undefined)
+    assert.equal(checkModeGuard('build', 'write'), undefined)
+    assert.equal(checkModeGuard('build', 'edit'), undefined)
+    assert.equal(checkModeGuard('build', 'apply_patch'), undefined)
     assert.equal(checkTailCategoryGuard('build', 'plates'), undefined)
 
-    // Plan: blocks galley mutations/annotate/export & plates; allows status/read/search/intake/planning
+    // Plan: blocks galley mutations/annotate/export, raw FS writes & plates; allows status/read/search/intake/planning
     assert.ok(checkModeGuard('plan', 'galley_open'))
     assert.ok(checkModeGuard('plan', 'galley_edit_block'))
     assert.ok(checkModeGuard('plan', 'galley_annotate'))
     assert.ok(checkModeGuard('plan', 'galley_export'))
+    assert.ok(checkModeGuard('plan', 'write'))
+    assert.ok(checkModeGuard('plan', 'edit'))
+    assert.ok(checkModeGuard('plan', 'apply_patch'))
     assert.equal(checkModeGuard('plan', 'galley_status'), undefined)
     assert.equal(checkModeGuard('plan', 'galley_read_block'), undefined)
     assert.equal(checkModeGuard('plan', 'fundus_search'), undefined)
@@ -179,9 +185,12 @@ describe('M1 — Filesystem .dsh/* Shield, 3-Posture Matrix & Compass Cap', () =
     assert.equal(checkTailCategoryGuard('plan', 'planning'), undefined)
     assert.equal(checkTailCategoryGuard('plan', 'archive-intake'), undefined)
 
-    // Review: blocks galley_open & galley_edit_block, ALLOWS galley_annotate & galley_read_block
+    // Review: blocks galley_open & galley_edit_block + raw FS writes; ALLOWS galley_annotate & galley_read_block
     assert.ok(checkModeGuard('review', 'galley_open'))
     assert.ok(checkModeGuard('review', 'galley_edit_block'))
+    assert.ok(checkModeGuard('review', 'write'))
+    assert.ok(checkModeGuard('review', 'edit'))
+    assert.ok(checkModeGuard('review', 'apply_patch'))
     assert.equal(checkModeGuard('review', 'galley_annotate'), undefined)
     assert.equal(checkModeGuard('review', 'galley_read_block'), undefined)
     assert.equal(checkModeGuard('review', 'galley_status'), undefined)
@@ -189,6 +198,31 @@ describe('M1 — Filesystem .dsh/* Shield, 3-Posture Matrix & Compass Cap', () =
     assert.ok(checkTailCategoryGuard('review', 'archive-intake'))
     assert.ok(checkTailCategoryGuard('review', 'planning'))
     assert.equal(checkTailCategoryGuard('review', 'review'), undefined)
+  })
+
+  it('blocks APFS case-folded .dsh/* paths and working_directory-relative writes (Wave-7 P1-4 / P3-8)', () => {
+    const cwd = '/course'
+    assert.ok(checkFilesystemGuard('write', { file_path: '/course/.DSH/morgue/ledger.jsonl' }, cwd))
+    assert.ok(checkFilesystemGuard('write', { file_path: '/course/.dsh/Morgue/ledger.jsonl' }, cwd))
+    assert.ok(checkFilesystemGuard('write', { file_path: '/course/.Dsh/galley/p-1/packet.json' }, cwd))
+    assert.ok(
+      checkFilesystemGuard(
+        'write',
+        { path: 'ledger.jsonl', working_directory: '/course/.dsh/morgue' },
+        cwd,
+      ),
+    )
+    assert.ok(
+      checkFilesystemGuard(
+        'edit',
+        { file_path: 'packet.json', workdir: '.dsh/galley/p-1' },
+        cwd,
+      ),
+    )
+    assert.equal(
+      checkFilesystemGuard('write', { path: 'notes.md', working_directory: '/course/exports' }, cwd),
+      undefined,
+    )
   })
 
   it('caps Studio Compass output strictly <= 560 chars and formats repair prompts cleanly', () => {

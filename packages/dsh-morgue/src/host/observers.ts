@@ -98,7 +98,8 @@ function extractExecContext(
   const argCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : undefined
   const hdrCwd = exec?.agent?.session?.header?.cwd
   const sessCwd = typeof hdrCwd === 'string' && hdrCwd.trim() ? hdrCwd.trim() : undefined
-  const cwd = argCwd ?? sessCwd ?? null
+  // P2-3: session cwd ALWAYS beats args.cwd so a model cannot redirect ledger writes.
+  const cwd = sessCwd ?? argCwd ?? null
 
   const rawSid =
     exec?.agent?.sessionId ?? exec?.agent?.session?.id ?? exec?.agent?.session?.header?.id
@@ -516,7 +517,31 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
                   ...(typeof val.title === 'string' ? { title: val.title } : {}),
                 },
               })
+            } else {
+              // P2-5: record packet-update even when colophon was not changed
+              deps.service.record(cwd, {
+                type: 'PACKET_UPDATED',
+                actor: 'agent',
+                ref: { sessionId, turn, packetId: pid, rev, sheetId },
+                payload: {
+                  ...(typeof val.title === 'string' ? { title: val.title } : {}),
+                  ...(typeof val.locale === 'string' ? { locale: val.locale } : {}),
+                },
+              })
             }
+            return
+          }
+
+          if (op === 'sheet-add' || op === 'sheet-update' || op === 'sheet-remove') {
+            deps.service.record(cwd, {
+              type: 'SHEET_UPDATED',
+              actor: 'agent',
+              ref: { sessionId, turn, packetId: pid, rev, sheetId },
+              payload: {
+                op,
+                ...(typeof val.title === 'string' ? { title: val.title } : {}),
+              },
+            })
             return
           }
 
@@ -910,14 +935,20 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
           }
 
           case 'annotation-added':
+          case 'annotation-edited':
+          case 'annotation-removed':
           case 'annotation-approved':
           case 'annotation-reopened': {
             const type =
               kind === 'annotation-added'
                 ? 'ANNOTATION_ADDED'
-                : kind === 'annotation-approved'
-                  ? 'ANNOTATION_APPROVED'
-                  : 'ANNOTATION_REOPENED'
+                : kind === 'annotation-edited'
+                  ? 'ANNOTATION_EDITED'
+                  : kind === 'annotation-removed'
+                    ? 'ANNOTATION_REMOVED'
+                    : kind === 'annotation-approved'
+                      ? 'ANNOTATION_APPROVED'
+                      : 'ANNOTATION_REOPENED'
             deps.service.record(cwd, {
               type,
               actor,
@@ -942,6 +973,66 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
                 colophon:
                   ev.colophon === undefined ? 'off' : (ev.colophon as string | boolean | null),
                 ...(typeof ev.title === 'string' ? { title: ev.title } : {}),
+              },
+            })
+            break
+          }
+
+          case 'packet-updated':
+          case 'review-mode-updated': {
+            deps.service.record(cwd, {
+              type: 'PACKET_UPDATED',
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                ...(typeof ev.title === 'string' ? { title: ev.title } : {}),
+                ...(typeof ev.reviewMode === 'string' ? { reviewMode: ev.reviewMode } : {}),
+                ...(typeof ev.locale === 'string' ? { locale: ev.locale } : {}),
+              },
+            })
+            break
+          }
+
+          case 'sheet-updated': {
+            deps.service.record(cwd, {
+              type: 'SHEET_UPDATED',
+              actor,
+              ref: {
+                sessionId,
+                packetId,
+                rev,
+                sheetId: typeof ev.sheetId === 'string' ? ev.sheetId : sheetId,
+              },
+              payload: {
+                op: typeof ev.op === 'string' ? ev.op : 'sheet-update',
+              },
+            })
+            break
+          }
+
+          case 'history-stepped': {
+            deps.service.record(cwd, {
+              type: 'HISTORY_STEPPED',
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                op: typeof ev.op === 'string' ? ev.op : 'undo',
+                humanBlockIds:
+                  typeof ev.humanBlockIds === 'string' ? ev.humanBlockIds : '',
+                agentBlockIds:
+                  typeof ev.agentBlockIds === 'string' ? ev.agentBlockIds : '',
+              },
+            })
+            break
+          }
+
+          case 'asset-staged': {
+            deps.service.record(cwd, {
+              type: 'ASSET_STAGED',
+              actor,
+              ref: { sessionId, packetId, rev },
+              payload: {
+                ...(typeof ev.assetId === 'string' ? { assetId: ev.assetId } : {}),
               },
             })
             break

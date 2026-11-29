@@ -1,5 +1,6 @@
 /**
- * EU AI Act (Art. 50) & Editorial Provenance Audit Certificate Generator (EN / DE).
+ * Editorial Activity & Provenance Log generator (EN / DE).
+ * Honest local course journal — not an external notarization / compliance certificate.
  */
 import type {
   LedgerChainVerification,
@@ -37,6 +38,10 @@ function colophonLabel(policy: PacketComplianceProjection['colophonPolicy'], loc
   }
 }
 
+function formatBlockList(ids: readonly string[]): string {
+  return ids.length > 0 ? ids.map((b) => `\`${b}\``).join(', ') : '—'
+}
+
 export function formatCertificateMarkdown(
   input: {
     readonly generatedAt: string
@@ -49,35 +54,40 @@ export function formatCertificateMarkdown(
   const { generatedAt, course, chain, projection } = input
   const pct = Math.round(projection.authorship.humanAuthoredRatio * 100)
   const isDe = locale === 'de'
+  const humanEdited =
+    projection.authorship.humanEditedBlocks ?? projection.authorship.humanBlocks
+  const acceptedProps = projection.authorship.humanAcceptedProposalBlocks ?? []
+  const adaptedQuotes = projection.sourceProvenance.adaptedQuotes ?? 0
 
   const lines: string[] = []
   if (isDe) {
-    lines.push(`# Prüf- und Herkunftsnachweis (Redaktionsarchiv / EU AI Act)`)
+    lines.push(`# Bearbeitungs- und Herkunftsprotokoll (Lokales Redaktionsjournal)`)
     lines.push('')
     lines.push(`- **Kurs / Arbeitsbereich:** \`${course}\``)
-    lines.push(`- **Dokument-Mappe:** ${projection.title} (\`${projection.packetId ?? '—'}\`, Revision \`r${projection.latestRev}\`)`)
+    lines.push(
+      `- **Dokument-Mappe:** ${projection.title} (\`${projection.packetId ?? '—'}\`, Revision \`r${projection.latestRev}\`)`,
+    )
     lines.push(`- **Ausgestellt am (UTC):** \`${generatedAt}\``)
     lines.push(
-      `- **SHA-256-Kettenintegrität:** ${
+      `- **Prüfsummenkette (lokal):** ${
         chain.ok
-          ? `VERIFIZIERT (${chain.entryCount} Einträge, Kopf-Hash \`${chain.headSha256}\`)`
+          ? `KONSISTENT (${chain.entryCount} Einträge, Kopf-Prüfsumme \`${chain.headSha256}\`)`
           : `FEHLERHAFT ab Eintrag #${chain.brokenAtSeq} (${chain.reason})`
-      }`,
+      } — prüft lokale Log-Konsistenz, keine externe Beglaubigung.`,
     )
     lines.push(`- **Transparenz-Kolophon (EU AI Act Art. 50):** ${colophonLabel(projection.colophonPolicy, 'de')}`)
     lines.push('')
     lines.push('## 1. Urheberschaft & Menschliche Freigabe')
     lines.push(
-      `- **Menschlich verfasste / freigegebene Blöcke (${projection.authorship.humanBlocks.length}):** ${
-        projection.authorship.humanBlocks.length > 0 ? projection.authorship.humanBlocks.map((b) => `\`${b}\``).join(', ') : '—'
-      }`,
+      `- **Zuletzt menschlich bearbeitete Blöcke (${humanEdited.length}):** ${formatBlockList(humanEdited)}`,
     )
     lines.push(
-      `- **KI-generierte Blöcke (${projection.authorship.agentBlocks.length}):** ${
-        projection.authorship.agentBlocks.length > 0 ? projection.authorship.agentBlocks.map((b) => `\`${b}\``).join(', ') : '—'
-      }`,
+      `- **Vom Menschen freigegebene KI-Vorschläge (${acceptedProps.length}):** ${formatBlockList(acceptedProps)}`,
     )
-    lines.push(`- **Menschlicher Urheberanteil:** \`${pct}%\``)
+    lines.push(
+      `- **KI-generierte Blöcke (${projection.authorship.agentBlocks.length}):** ${formatBlockList(projection.authorship.agentBlocks)}`,
+    )
+    lines.push(`- **Anteil zuletzt menschlich bearbeiteter Blöcke:** \`${pct}%\``)
     lines.push(
       `- **Vorschlagsschranke (Proposal Gate):** \`${projection.proposalGate.staged}\` gestellt · \`${projection.proposalGate.acceptedByHuman}\` menschlich angenommen · \`${projection.proposalGate.rejectedByHuman}\` abgelehnt · \`${projection.proposalGate.pending}\` offen`,
     )
@@ -87,7 +97,7 @@ export function formatCertificateMarkdown(
     lines.push('')
     lines.push('## 2. Quellen-, Medien- & Schutzprüfung')
     lines.push(
-      `- **Kryptographische Zitatprüfungen (Fundus SHA-256):** \`${projection.sourceProvenance.verifiedQuotes}\` bestätigt · \`${projection.sourceProvenance.driftFlags}\` Abweichungshinweise`,
+      `- **Kryptographische Zitatprüfungen (Fundus SHA-256):** \`${projection.sourceProvenance.verifiedQuotes}\` exakt/excerpt bestätigt · \`${adaptedQuotes}\` angepasst/paraphrasiert · \`${projection.sourceProvenance.driftFlags}\` Abweichungshinweise`,
     )
     lines.push(
       `- **Geprüfte Web-Recherchen:** ${
@@ -101,7 +111,9 @@ export function formatCertificateMarkdown(
     )
     lines.push(
       `- **Regisseur-Schutzschranke:** \`${projection.safetyShield.guardDenials}\` blockierte Eingriffe${
-        projection.safetyShield.codes.length > 0 ? ` (${projection.safetyShield.codes.map((c) => `\`${c}\``).join(', ')})` : ''
+        projection.safetyShield.codes.length > 0
+          ? ` (${projection.safetyShield.codes.map((c) => `\`${c}\``).join(', ')})`
+          : ''
       }`,
     )
     lines.push('')
@@ -114,38 +126,39 @@ export function formatCertificateMarkdown(
       for (const ex of projection.exports) {
         lines.push(
           `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${
-            ex.cleanReviewGate ? '✓ Sauber' : '⚠ Mit Hinweis'
+            ex.cleanReviewGate ? '✓ Geprüft' : '⚠ Entwurf / ungeprüft'
           } | \`${ex.fileSha256 || '—'}\` |`,
         )
       }
     }
   } else {
-    lines.push(`# Editorial Provenance & EU AI Act Compliance Certificate`)
+    lines.push(`# Editorial Activity & Provenance Log (Local Course Journal)`)
     lines.push('')
     lines.push(`- **Course Workspace:** \`${course}\``)
-    lines.push(`- **Document Packet:** ${projection.title} (\`${projection.packetId ?? '—'}\`, rev \`r${projection.latestRev}\`)`)
+    lines.push(
+      `- **Document Packet:** ${projection.title} (\`${projection.packetId ?? '—'}\`, rev \`r${projection.latestRev}\`)`,
+    )
     lines.push(`- **Issued At (UTC):** \`${generatedAt}\``)
     lines.push(
-      `- **SHA-256 Chain Integrity:** ${
+      `- **Local Checksum Chain:** ${
         chain.ok
-          ? `VERIFIED (${chain.entryCount} entries, head \`${chain.headSha256}\`)`
+          ? `CONSISTENT (${chain.entryCount} entries, head checksum \`${chain.headSha256}\`)`
           : `BROKEN at seq #${chain.brokenAtSeq} (${chain.reason})`
-      }`,
+      } — verifies local log consistency, not external notarization.`,
     )
     lines.push(`- **EU AI Act Art. 50 Colophon Policy:** ${colophonLabel(projection.colophonPolicy, 'en')}`)
     lines.push('')
     lines.push('## 1. Authorship & Human Oversight')
     lines.push(
-      `- **Human-Authored / Accepted Blocks (${projection.authorship.humanBlocks.length}):** ${
-        projection.authorship.humanBlocks.length > 0 ? projection.authorship.humanBlocks.map((b) => `\`${b}\``).join(', ') : '—'
-      }`,
+      `- **Blocks last edited by human (${humanEdited.length}):** ${formatBlockList(humanEdited)}`,
     )
     lines.push(
-      `- **Agent-Authored Blocks (${projection.authorship.agentBlocks.length}):** ${
-        projection.authorship.agentBlocks.length > 0 ? projection.authorship.agentBlocks.map((b) => `\`${b}\``).join(', ') : '—'
-      }`,
+      `- **Human-accepted AI proposals (${acceptedProps.length}):** ${formatBlockList(acceptedProps)}`,
     )
-    lines.push(`- **Human Authorship Ratio:** \`${pct}%\``)
+    lines.push(
+      `- **Agent-Authored Blocks (${projection.authorship.agentBlocks.length}):** ${formatBlockList(projection.authorship.agentBlocks)}`,
+    )
+    lines.push(`- **Last-Edited-by-Human Ratio:** \`${pct}%\``)
     lines.push(
       `- **Proposal Gate:** \`${projection.proposalGate.staged}\` staged · \`${projection.proposalGate.acceptedByHuman}\` accepted by human · \`${projection.proposalGate.rejectedByHuman}\` rejected · \`${projection.proposalGate.pending}\` pending`,
     )
@@ -155,7 +168,7 @@ export function formatCertificateMarkdown(
     lines.push('')
     lines.push('## 2. Source Provenance & Safety Shield')
     lines.push(
-      `- **Fundus SHA-256 Quote Checks:** \`${projection.sourceProvenance.verifiedQuotes}\` verified · \`${projection.sourceProvenance.driftFlags}\` drift flags`,
+      `- **Fundus SHA-256 Quote Checks:** \`${projection.sourceProvenance.verifiedQuotes}\` exact/excerpt verified · \`${adaptedQuotes}\` adapted/paraphrased · \`${projection.sourceProvenance.driftFlags}\` drift flags`,
     )
     lines.push(
       `- **Verified Web Missions:** ${
@@ -169,7 +182,9 @@ export function formatCertificateMarkdown(
     )
     lines.push(
       `- **Regisseur Safety Shield:** \`${projection.safetyShield.guardDenials}\` guard blocks${
-        projection.safetyShield.codes.length > 0 ? ` (${projection.safetyShield.codes.map((c) => `\`${c}\``).join(', ')})` : ''
+        projection.safetyShield.codes.length > 0
+          ? ` (${projection.safetyShield.codes.map((c) => `\`${c}\``).join(', ')})`
+          : ''
       }`,
     )
     lines.push('')
@@ -182,7 +197,7 @@ export function formatCertificateMarkdown(
       for (const ex of projection.exports) {
         lines.push(
           `| \`#${ex.seq}\` | \`${ex.format.toUpperCase()}\` | \`${ex.path}\` | \`r${ex.revAtExport}\` | ${
-            ex.cleanReviewGate ? '✓ Clean' : '⚠ Flagged'
+            ex.cleanReviewGate ? '✓ Reviewed' : '⚠ Draft / unreviewed'
           } | \`${ex.fileSha256 || '—'}\` |`,
         )
       }

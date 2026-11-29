@@ -35,12 +35,16 @@ export interface PacketReducerSlice {
   readonly latestRev: number
   readonly colophonPolicy: ColophonPolicy
   readonly actionCount: number
+  /** Last direct editor of each block (`human` | `agent`). Never flipped by PROPOSAL_ACCEPTED. */
   readonly blockOwners: Readonly<Record<string, 'human' | 'agent'>>
+  /** Blocks whose AI proposal was accepted by a human (tracked separately from authorship). */
+  readonly humanAcceptedProposalBlocks: readonly string[]
   readonly proposals: Readonly<Record<string, ProposalStateEntry>>
   readonly annotations: Readonly<Record<string, AnnotationStateEntry>>
   readonly verifiedQuotes: number
+  readonly adaptedQuotes: number
   readonly driftFlags: number
-  readonly blockQuoteStatus: Readonly<Record<string, 'verified' | 'drift'>>
+  readonly blockQuoteStatus: Readonly<Record<string, 'verified' | 'drift' | 'adapted'>>
   readonly exports: readonly ExportAuditRecord[]
 }
 
@@ -80,9 +84,11 @@ function createEmptyPacketSlice(packetId: string): PacketReducerSlice {
     colophonPolicy: 'off',
     actionCount: 0,
     blockOwners: {},
+    humanAcceptedProposalBlocks: [],
     proposals: {},
     annotations: {},
     verifiedQuotes: 0,
+    adaptedQuotes: 0,
     driftFlags: 0,
     blockQuoteStatus: {},
     exports: [],
@@ -129,7 +135,7 @@ function countOpenAnnotations(annotations: Readonly<Record<string, AnnotationSta
 }
 
 function countActiveDriftBlocks(
-  blockQuoteStatus: Readonly<Record<string, 'verified' | 'drift'>>,
+  blockQuoteStatus: Readonly<Record<string, 'verified' | 'drift' | 'adapted'>>,
 ): number {
   let drift = 0
   for (const status of Object.values(blockQuoteStatus)) {
@@ -167,8 +173,11 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
   }
 
   switch (action.type) {
-    case 'PACKET_OPENED': {
-      const owners: Record<string, 'human' | 'agent'> = { ...base.blockOwners }
+    case 'PACKET_OPENED':
+    case 'HISTORY_STEPPED': {
+      // HISTORY_STEPPED fully resyncs ownership after Undo/Redo; PACKET_OPENED merges.
+      const owners: Record<string, 'human' | 'agent'> =
+        action.type === 'HISTORY_STEPPED' ? {} : { ...base.blockOwners }
       for (const bid of parseCsvIds(action.payload.humanBlockIds)) {
         owners[bid] = 'human'
       }
@@ -181,16 +190,42 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
       }
     }
 
+    case 'PACKET_UPDATED':
+    case 'SHEET_UPDATED':
+    case 'ASSET_STAGED':
+    case 'ANNOTATION_EDITED': {
+      return base
+    }
+
+    case 'ANNOTATION_REMOVED': {
+      const annId =
+        action.ref.annotationId ??
+        (typeof action.payload.annotationId === 'string' && action.payload.annotationId
+          ? action.payload.annotationId
+          : null)
+      if (!annId) return base
+      const annotations: Record<string, AnnotationStateEntry> = { ...base.annotations }
+      delete annotations[annId]
+      return {
+        ...base,
+        annotations: sortedRecord(annotations),
+      }
+    }
+
     case 'BLOCK_COMMITTED': {
       const owners: Record<string, 'human' | 'agent'> = { ...base.blockOwners }
-      const quoteStatus: Record<string, 'verified' | 'drift'> = { ...base.blockQuoteStatus }
+      const quoteStatus: Record<string, 'verified' | 'drift' | 'adapted'> = {
+        ...base.blockQuoteStatus,
+      }
       const ownerRole: 'human' | 'agent' = action.actor === 'human' ? 'human' : 'agent'
       const op = typeof action.payload.op === 'string' ? action.payload.op : 'patch'
+      let acceptedProps = [...base.humanAcceptedProposalBlocks]
 
       const removedIds = parseCsvIds(action.payload.removedBlockIds)
       for (const rid of removedIds) {
         delete owners[rid]
         delete quoteStatus[rid]
+        acceptedProps = acceptedProps.filter((id) => id !== rid)
       }
 
       const committedIds = parseCsvIds(action.payload.committedBlockIds)
@@ -201,6 +236,7 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
       if (op === 'remove' && action.ref.blockId) {
         delete owners[action.ref.blockId]
         delete quoteStatus[action.ref.blockId]
+        acceptedProps = acceptedProps.filter((id) => id !== action.ref.blockId)
       } else if (action.ref.blockId && committedIds.length === 0) {
         owners[action.ref.blockId] = ownerRole
       }
@@ -209,6 +245,7 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
         ...base,
         blockOwners: sortedRecord(owners),
         blockQuoteStatus: sortedRecord(quoteStatus),
+        humanAcceptedProposalBlocks: acceptedProps.sort(),
       }
     }
 
@@ -242,7 +279,10 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
     case 'PROPOSAL_ACCEPTED': {
       const proposals: Record<string, ProposalStateEntry> = { ...base.proposals }
       const owners: Record<string, 'human' | 'agent'> = { ...base.blockOwners }
-      const quoteStatus: Record<string, 'verified' | 'drift'> = { ...base.blockQuoteStatus }
+      const quoteStatus: Record<string, 'verified' | 'drift' | 'adapted'> = {
+        ...base.blockQuoteStatus,
+      }
+      let acceptedProps = [...base.humanAcceptedProposalBlocks]
 
       const acceptedCsv = parseCsvIds(action.payload.acceptedProposalIds)
       const targetIds =
@@ -272,12 +312,16 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
           blockId,
         }
 
-        // Spec 01 §7: human-accepted proposal settles block ownership to 'human' (or removes block)
+        // P1-3: do NOT flip blockOwners to 'human' — accepted AI prose stays agent-authored.
+        // Track acceptance separately under humanAcceptedProposalBlocks.
         if (op === 'remove' && blockId) {
           delete owners[blockId]
           delete quoteStatus[blockId]
+          acceptedProps = acceptedProps.filter((id) => id !== blockId)
         } else if (blockId) {
-          owners[blockId] = 'human'
+          if (!acceptedProps.includes(blockId)) acceptedProps.push(blockId)
+          // Ensure the block remains visible as agent-authored if ownership was unset
+          if (!owners[blockId]) owners[blockId] = 'agent'
         }
       }
 
@@ -286,6 +330,7 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
         proposals: sortedRecord(proposals),
         blockOwners: sortedRecord(owners),
         blockQuoteStatus: sortedRecord(quoteStatus),
+        humanAcceptedProposalBlocks: acceptedProps.sort(),
       }
     }
 
@@ -367,19 +412,28 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
     }
 
     case 'QUOTE_VERIFIED': {
-      const quoteStatus: Record<string, 'verified' | 'drift'> = { ...base.blockQuoteStatus }
+      const quoteStatus: Record<string, 'verified' | 'drift' | 'adapted'> = {
+        ...base.blockQuoteStatus,
+      }
+      const code = typeof action.payload.code === 'string' ? action.payload.code : ''
+      const mode = typeof action.payload.mode === 'string' ? action.payload.mode : ''
+      const isAdapted =
+        code === 'VERIFIED_ADAPTED' || mode === 'adapted' || mode === 'paraphrase'
       if (action.ref.blockId) {
-        quoteStatus[action.ref.blockId] = 'verified'
+        quoteStatus[action.ref.blockId] = isAdapted ? 'adapted' : 'verified'
       }
       return {
         ...base,
-        verifiedQuotes: base.verifiedQuotes + 1,
+        verifiedQuotes: isAdapted ? base.verifiedQuotes : base.verifiedQuotes + 1,
+        adaptedQuotes: isAdapted ? base.adaptedQuotes + 1 : base.adaptedQuotes,
         blockQuoteStatus: sortedRecord(quoteStatus),
       }
     }
 
     case 'QUOTE_DRIFT_FLAGGED': {
-      const quoteStatus: Record<string, 'verified' | 'drift'> = { ...base.blockQuoteStatus }
+      const quoteStatus: Record<string, 'verified' | 'drift' | 'adapted'> = {
+        ...base.blockQuoteStatus,
+      }
       if (action.ref.blockId) {
         quoteStatus[action.ref.blockId] = 'drift'
       }
@@ -416,7 +470,9 @@ function reducePacketAction(slice: PacketReducerSlice, action: MorgueAction): Pa
       const preflightErrors =
         typeof action.payload.preflightErrors === 'number' ? action.payload.preflightErrors : 0
       const forcedBypass = action.payload.forced === true
+      // P1-3: cleanReviewGate ONLY when human explicitly set eu-ai-reviewed AND gates are clear.
       const computedClean =
+        colophonAtExport === 'eu-ai-reviewed' &&
         !forcedBypass &&
         preflightErrors === 0 &&
         countPendingProposals(base.proposals) === 0 &&
@@ -571,6 +627,10 @@ export function projectPacketCompliance(
   humanBlocks.sort()
   agentBlocks.sort()
 
+  const humanAcceptedProposalBlocks = slice
+    ? [...slice.humanAcceptedProposalBlocks].sort()
+    : []
+
   const totalBlocks = humanBlocks.length + agentBlocks.length
   const humanAuthoredRatio =
     totalBlocks > 0
@@ -610,6 +670,8 @@ export function projectPacketCompliance(
     actionCount: slice ? slice.actionCount : state.totalActions,
     authorship: {
       humanBlocks,
+      humanEditedBlocks: humanBlocks,
+      humanAcceptedProposalBlocks,
       agentBlocks,
       humanAuthoredRatio,
     },
@@ -626,6 +688,7 @@ export function projectPacketCompliance(
     },
     sourceProvenance: {
       verifiedQuotes: (slice ? slice.verifiedQuotes : 0) + state.verifiedQuotesUnscoped,
+      adaptedQuotes: slice ? slice.adaptedQuotes : 0,
       driftFlags: (slice ? slice.driftFlags : 0) + state.driftFlagsUnscoped,
       verifiedMissions: [...state.verifiedMissions],
       admittedAttachments: [...state.admittedAttachments],

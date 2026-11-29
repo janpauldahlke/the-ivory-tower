@@ -26,6 +26,7 @@ export {
   MIN_SUBSTRING_TOKEN_LEN,
 } from './search.ts'
 export {
+  attachmentStoreRoots,
   defaultDshHome,
   isAttachmentStorePath,
   listMissionIds,

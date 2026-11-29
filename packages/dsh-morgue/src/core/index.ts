@@ -76,12 +76,17 @@ export {
   sha256Hex,
 } from './canonical.ts'
 
+import { getRecoveredTornCount } from './ledger.ts'
+
 export {
   appendAction,
+  getRecoveredTornCount,
   readLedgerFromDisk,
+  recoverTornTail,
   resolveSafeMorgueCwd,
   verifyCourseLedger,
   verifyLedgerChain,
+  __resetRecoveredTornCountForTests,
   type ReadLedgerDiskResult,
   type SafeMorguePathResult,
 } from './ledger.ts'
@@ -104,5 +109,10 @@ export {
 } from './certificate.ts'
 
 export function probeHealth(): HealthProbe {
-  return { ok: true, plugin: PLUGIN, version: VERSION }
+  return {
+    ok: true,
+    plugin: PLUGIN,
+    version: VERSION,
+    recoveredTornCount: getRecoveredTornCount(),
+  }
 }

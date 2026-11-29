@@ -224,7 +224,7 @@ describe('M2 — Host Tool JSON Schemas, Gateway Dispatch & Guard', () => {
         agent,
       })
       assert.equal(typeof guardFs, 'object')
-      assert.match(guardFs.reason, /\[REGISSEUR_PROTECTED_DSH_PATH\].*\.dsh\/\{galley,plates,regisseur\}/)
+      assert.match(guardFs.reason, /\[REGISSEUR_PROTECTED_DSH_PATH\].*\.dsh\/\{galley,plates,regisseur,morgue\}/)
       assert.deepEqual(guardFs.info, {
         name: 'RegisseurGuardError',
         code: 'REGISSEUR_PROTECTED_DSH_PATH',
