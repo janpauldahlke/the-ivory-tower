@@ -55,8 +55,8 @@ Move all **10 shipped Studio packages** (`9` core runtime organs + `dsh-build-to
 
 | # | Repo & Target (`packages/<repo>`) | npm Name | Version | Verified `origin/main` HEAD | Files in `.tgz` | Imported | Wiring | Receipts |
 |---:|---|---|---:|---|---:|:---:|:---:|:---:|
-| 1 | `dsh-build-tools` | `dsh-build-tools` | `0.2.0` | `6327dc1` | `8` | ☐ | ☐ | ☐ |
-| 2 | `dsh-galley` | `dsh-galley` | `0.2.7` | `8eb6c93` | `23` | ☐ | ☐ | ☐ |
+| 1 | `dsh-build-tools` | `dsh-build-tools` | `0.2.0` | `6327dc1` | `8` (+root `LICENSE`) | ☑ | ☑ | ☑ |
+| 2 | `dsh-galley` | `dsh-galley` | `0.2.7` | `8eb6c93` | `23` | ☑ | ☑ | ☑ |
 | 3 | `dsh-fundus` | `dsh-fundus` | `0.1.5` | `f2ef444` | `13` | ☐ | ☐ | ☐ |
 | 4 | `dsh-plates` | `dsh-plates` | `0.1.3` | `345a184` | `13` | ☐ | ☐ | ☐ |
 | 5 | `dsh-compaction-studio` | `dsh-compaction-studio` | `0.1.1` | `2cae1d5` | `13` | ☐ | ☐ | ☐ |
@@ -125,10 +125,10 @@ Commit `migration/baseline/` on `main`: `wave1: record Phase-0 baselines for all
    packages:
      - "packages/*"
      - "apps/*"
-   onlyBuiltDependencies:
-     - esbuild
-     - "@resvg/resvg-js"
+   allowBuilds:
+     esbuild: true
    ```
+   *(Verified live on `pnpm@11.28.5`: `allowBuilds` replaces pnpm 10's `onlyBuiltDependencies`.)*
 2. **Root `package.json` (`the-ivory-tower@0.1.0` preserved!):**
    - Keep `name`, `version`, `exports`, `files` (`["lib", "README.md", "ARCHITECTURE.md", "LICENSE"]`), `publishConfig`, and `"test": "node --test \"test/**/*.test.mjs\""` unchanged.
    - Add `"packageManager": "pnpm@11.28.5"` and workspace scripts:
@@ -149,7 +149,7 @@ Commit `migration/baseline/` on `main`: `wave1: record Phase-0 baselines for all
 
 > **Architect Note:** `git-filter-repo` is not installed on this machine. Use the verified pure-git `git filter-branch --index-filter` rewrite on `/tmp/wave1/<brick>` below, which requires **zero external tools**, preserves 100% of commit authors/dates/messages so `git log -- packages/<brick>` works natively, and **mathematically verifies exact git tree-SHA parity** (`rewritten HEAD:packages/<brick> === original HEAD^{tree}`) before merging!
 
-Execute for each brick `#1..#10` in §3 order (**one merge commit per brick, zero edits inside the merge commit**):
+Execute for each remaining brick `#3..#10` in §3 order via the committed deterministic helper **`./migration/import-brick.sh <brick>`** (one merge commit per brick, zero edits inside the merge commit; automatically checks clean git worktrees, rewrites history in `/tmp/wave1/<brick>`, asserts `HEAD:packages/<brick>` tree SHA parity against `migration/baseline/<brick>.tree.txt`, merges, tags `wave1/<brick>-imported`, and cleans `/tmp/wave1/<brick>`):
 
 ```bash
 rm -rf "/tmp/wave1/${brick:?}"
@@ -195,6 +195,7 @@ Allowed `package.json` deltas inside `packages/<brick>/package.json` (each recor
 2. **Pin exact `esbuild` and `typescript` versions in `devDependencies`** matching `<brick>.toolchain.json` (**verified across all 10 originals: `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`**) so fresh `pnpm` resolution produces **zero** byte drift in `lib/`.
 3. **Phantom dependencies (if any surface under strict `pnpm`):** Declare explicitly in `devDependencies` at the exact version resolved in the original (`npm ls <pkg>` in `/home/hagbard/dev/<brick>`). Never add hoist workarounds.
 4. **`scripts`, `exports`, `files`, `bin`, `dsh`, `publishConfig`, `dependencies`:** **100% UNCHANGED.**
+5. **Remove legacy standalone `package-lock.json`:** Run `git rm -f --ignore-unmatch packages/<brick>/package-lock.json` so root `pnpm-lock.yaml` is the single lockfile. *(Note: if `pnpm install` flags an ignored build script on a new dep such as `@aquintanar/browser39`, run `pnpm approve-builds <pkg>` only if required — check stderr cleanly.)*
 
 Verification per brick before committing `wave1: wire <brick> into workspace` (tag `wave1/<brick>-green`):
 - `pnpm install`

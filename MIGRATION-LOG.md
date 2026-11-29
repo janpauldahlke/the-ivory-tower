@@ -12,3 +12,12 @@
   - Root `pnpm-workspace.yaml`: `pnpm 11.28.5` uses `allowBuilds: { esbuild: true }` (replacing pnpm 10's `onlyBuiltDependencies`).
   - Tarball note: `pnpm pack` inside a workspace automatically includes root MIT `LICENSE` when a sub-package lacked its own `LICENSE` file (`8` baseline files + workspace `LICENSE` = `9` files; all 8 baseline files match identically).
 - **Receipts:** `tsc --noEmit` green; `28/28` tests green (`60 ms`); `compare-pack.mjs --brick dsh-build-tools` green.
+
+## Brick #2 — `dsh-galley@0.2.7` (`8eb6c93`)
+- **Import:** `wave1/dsh-galley-imported` — 26 commits preserved; git tree SHA `0a6815e12674fc0cce0b25f4dcdd43b1d8e92094` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-galley/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-galley/package-lock.json` (`-1,121` lines) in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-galley/lib` after `pnpm --filter dsh-galley run build` returned **`0` changed bytes** across all 10 files (`index.js`, `client.js`, `typst-render.mjs`, `galley-core.mjs`, `galley-pane.mjs` + `.map` files).
+  - **`.tgz` Manifest Rewrite Check:** Verified `pnpm pack` rewrites `"dsh-build-tools": "workspace:*"` → `"0.2.0"` inside `dsh-galley-0.2.7.tgz`.
+- **Receipts:** `build` + `tsc --noEmit` green; `116/116` tests green (`846 ms`, incl. NativeArm, WasmArm, Resvg, `.docx` OOXML, HTTP, Proposal Gate); `compare-pack.mjs --brick dsh-galley` green (`23` files exact match).
