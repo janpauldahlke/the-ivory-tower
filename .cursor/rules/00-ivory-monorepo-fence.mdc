@@ -3,10 +3,16 @@ description: Hard monorepo context-containment fence, sacred ports, and canonica
 alwaysApply: true
 ---
 
-# Ivory Tower Monorepo — Welder Survival Fence
+# Ivory Tower Monorepo — Operating Rules
 
-1. **Path-Scoped Search Only:** NEVER run unscoped `glob` or `grep` across the monorepo root. Always pass `packages/<target-pkg>` as the search path. NEVER search inside `packages/*/lib/` or gitignored `operator/`.
-2. **Canonical Contract Docs (Read Once, Never Grep Siblings):**
+1. **Path-Scoped Search & Read Rules:**
+   - **NEVER** read or search inside `packages/*/lib/` (compiled bundles/sourcemaps) or `apps/*/.staged/` / `apps/*/dist/`.
+   - During single-brick feature/bug tasks, scope `glob`/`grep`/`read` to `packages/<target-pkg>` + `lib/index.d.ts` (avoid trawling `operator/` unless referenced).
+   - **When the operator explicitly references `@operator/...` or requests a cross-package architecture / security review:** you have **full read permission** across `operator/**` (excluding `operator/profiles/`), `techtalk/**`, `apps/ivory-desktop/**`, `scripts/**`, and `packages/*/src/**`.
+2. **Canonical Contract Docs:**
    - Upstream `dsh` (`0.2.2-rc.5`) Cordis, JSON Schema, Two-Shape GBNF, waterfall `return next()`, HTTP, and UI-slot rules: `docs/agent/DSH_PLUGIN_CONTRACT.md`
    - Cross-organ TypeScript seam interfaces: `lib/index.d.ts`
-3. **Sacred Ports & Release Bans:** NEVER touch `:3080`, `:3088`, `:8080`, or `:11434`. NEVER run `pkill node|dsh` or `plugin_manager`. NEVER `git push` or `npm/pnpm publish` without explicit operator instruction. Always pack bricks via `pnpm pack` (never `npm pack`).
+3. **Sacred Ports, Cost Law & Release Bans:**
+   - **Sacred Ports:** NEVER stop, restart, or probe-flood `:3080`, `:3088`, `:8080`, or `:11434`. NEVER launch GUI Electron windows from an agent shell. NEVER run `pkill node|dsh` or `plugin_manager`.
+   - **Zero Agent Vision (`COST LAW`):** NEVER take/read screenshots or render PDFs/UIs to PNGs for visual inspection.
+   - **Release:** NEVER `git push` or `npm/pnpm publish` without explicit operator instruction. Always pack bricks via `pnpm pack` (never `npm pack`).

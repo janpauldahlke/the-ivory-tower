@@ -1,0 +1,11 @@
+---
+description: Scoped rules for packages/dsh-morgue (Headless SHA-256 compliance ledger, pure Redux replay & EU AI Act certificates)
+globs: ["packages/dsh-morgue/**"]
+alwaysApply: false
+---
+
+# `dsh-morgue` — Welder Scope
+
+- **Bounded Context (`ADR-001` Compliance-Owned):** Append-only SHA-256 hash-chained `<cwd>/.dsh/morgue/ledger.jsonl`, pure associative Redux `morgueReducer` / `replayLedger()`, inward `morgue_audit` review tail tool, and read-only `/api/morgue/{health,replay,certificate}` routes.
+- **CRITICAL Zero-Prompt-Token Law:** `dsh-morgue` MUST NEVER hook `agent/pre-step`, `llm/stream`, or `tools/execute`, and MUST NEVER inject past ledger text into LLM prompts (`0` KV-cache impact, `0` PII/OS-path leakage).
+- **Inner Loop (`< 150 ms`):** `pnpm --filter dsh-morgue test`

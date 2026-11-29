@@ -1,5 +1,6 @@
-# Cursor Indexer & Search Shield — hides compiled bundles, fonts, media, and private operator cockpit
-# (`packages/*/lib/` stays tracked in git for tarball parity; hiding it cuts duplicate search noise by ~80%!)
+# Cursor Read & Search Shield — hides compiled bundles, staged Electron trees, binary fonts/media, and live key profiles.
+# (`operator/` and `techtalk/` are intentionally NOT listed here so `@operator/...` & `Read` work cleanly during reviews;
+# background indexing skips them via `.cursorindexingignore`.)
 
 packages/*/lib/
 packages/*/fonts/
@@ -7,5 +8,4 @@ packages/*/media/
 apps/*/.staged/
 apps/*/dist/
 media/
-operator/
-techtalk/
+operator/profiles/

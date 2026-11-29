@@ -1,0 +1,9 @@
+# Skip background embedding indexing on operator notes & telemetry (still 100% readable via @file and Read tool!)
+packages/*/lib/
+packages/*/fonts/
+packages/*/media/
+apps/*/.staged/
+apps/*/dist/
+media/
+operator/
+techtalk/
