@@ -69,3 +69,12 @@
   - Removed legacy standalone `packages/dsh-regisseur/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-regisseur/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `21/21` tests green (`118 ms`); `compare-pack.mjs --brick dsh-regisseur` green (`13` files exact match).
+
+## Brick #9 — `dsh-web-missions@1.0.0` (`ad252bc`)
+- **Import:** `wave1/dsh-web-missions-imported` — 58 commits preserved; git tree SHA `bd5efb8d8870f0fa8007c6411d4f65497fdd9766` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-web-missions/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-web-missions/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - Runtime dep `@aquintanar/browser39@2.0.0` installed cleanly (no ignored-build-script approval required).
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-web-missions/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; smoke suites green (tool-face 10, untrusted 4, pane 61, r4 ALL GREEN, conclusion-md 7); `compare-pack.mjs --brick dsh-web-missions` green (`15` files exact match).
