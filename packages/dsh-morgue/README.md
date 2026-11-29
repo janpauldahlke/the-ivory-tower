@@ -1,35 +1,35 @@
 # dsh-morgue
 
-> **Status:** `0.0.1` (`M0` Dual-Face Skeleton & Architectural Blueprint — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness))
+> **Status:** `0.0.1` (`M0` Dual-Face Skeleton & Approved `v0.1.0` Compliance Spec — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness))
 >
-> **Authors:** **Jan "Hagbard" Dahlke** (`janpauldahlke`) & **Gemini 4 Carbon** (`2026-11-29`), building on Dahlke's August 2026 [Eris forgetting-curve postmortem](https://eris-system.dev/blog/forgetting-curve) (initial sketch rubber-ducked with Qwen 4 Max).
+> **Authors:** **Jan "Hagbard" Dahlke** (`janpauldahlke`) & **Gemini 4 Carbon** (`2026-11-29`).
 
-Craft-validated episodic memory & Petri-net desk scheduler for DeepSeek Harness: append-only valency traces, affirmative *Musterstück* recall, 4-pin boolean admission gates, transient-tip KV-safe injection, and replayable receipts — with **zero LLM in the loop on the hot path**.
+Tamper-evident **Editorial Compliance Ledger & Redux Action-Replay Organ** (*Redaktionsarchiv*) for DeepSeek Harness: SHA-256 hash-chained Studio event logs, pure `(state, action) => nextState` point-in-time replay, and verifiable EU AI Act / source-provenance certificates — with **zero LLM prompt injection (`0` tokens)**.
 
 ---
 
-## Print-Shop Ontology (*Fachlichkeit*)
+## Print-Shop Ontology (*Fachlichkeit* — Three-Owner Cut)
 
-Newspapers call their clipping archive **the morgue**: everything ever printed, retrievable with provenance, sitting quietly downstairs until today's story rhymes with an old one.
+Newspapers call their permanent record and clipping vault **the morgue** (*das Redaktionsarchiv*): every printed sheet, human editorial sign-off, and source check is logged chronologically downstairs so the newsroom can prove *how* any published page came to be.
 
-| Organ | Print-Shop Role | Curated By | What Lives Here |
+| Organ | Owner | Print-Shop Role | What Lives Here |
 |---|---|---|---|
-| `dsh-fundus` | **The Reference Library** | Explicit intake | Verbatim primary sources, quotes (`quoteSha256`), and media blobs |
-| `dsh-regisseur` (`StudioBrief`) | **The Job Ticket** | Session / Human | Current session's goal, audience, constraints, and posture (`Plan · Build · Review`) |
-| **`dsh-morgue`** | **The Clipping Archive** | **Mechanical (`0` curation)** | Settled affirmative craft traces (`[✎ Settled Exemplar]`, `[✓ Approved Principle]`, `[📌 Course Canon]`) scheduled onto a 4-seat `HOT` desk via replayable boolean gates |
+| `dsh-fundus` | **User-Owned** | **The Reference Library** (*Handbibliothek*) | Curated primary sources, document uploads, quotes (`quoteSha256`), and media blobs |
+| `dsh-regisseur` | **Session-Owned** | **The Job Ticket** (*Regie & Laufzettel*) | Active session goal, audience, constraints (`StudioBrief`), and posture (`Plan · Build · Review`) |
+| **`dsh-morgue`** | **Compliance-Owned** | **The Audit Morgue** (*Redaktionsarchiv*) | Append-only SHA-256 hash-chained Studio actions (`ledger.jsonl`) + pure Redux replay proving human authorship, proposal gatekeeping, *Lektorat* approvals, verified quotes, and `.pdf`/`.docx` export hashes |
 
 ---
 
 ## Core Design Laws of `dsh-morgue`
 
-1. **Rule #1 — Affirmative Craft Only: Reward & Silence, Never Punishment (*Meisterstück*-Prinzip):**
-   - **Inside the Agent's Mind (`HOT` Desk):** Feed the model **only settled positive exemplars, approved principles, and established canon** — never error logs, never broken *before*-drafts, and never `"Don't do X"` reverted scars (which stress model weights, prime "pink-elephant" tokens in attention heads, and induce rigid/defensive prose).
-   - **Monotonic Reward + Lethe Silence:** Downstream craft success (`Galley` proposal accepted, margin note `✓ Approved`, clean export, settled human phrasing) grants **`strength++`**. Reverts or compile errors grant **`0` (`silence`)** — never `strength--` (avoiding collective punishment of innocent bystander seats); unvalidated traces simply stay at `strength = 0` and sink quietly into `COLD` via Lethe.
-   - **Friction Stays on the Craftsman's Stethoscope:** Error/revert/rewrite-distance counters are tracked **strictly outside the prompt** in local read-only telemetry to evaluate whether a warm desk reduces human friction over time.
-2. **Memory Is Policy Over an Append-Only Log:** Traces in `COLD` (`traces.jsonl`) are immutable. `morgue.sqlite` (FTS5) is a derived index that can be deleted and rebuilt on boot.
-3. **Four Readable Brass-Pin Gates (No Mystery Decimal Soup):** Admission from `COLD → WARM (64: 32 All-Time Veterans + 32 Recent) → HOT (4 Seats)` fires through discrete, human-auditable boolean/integer pins (`Content Anchors`, `Course/Bridge Scope`, `Earned Strength / Probation`, `3-Turn Sticky Hysteresis`), logged in `receipts.jsonl`.
-4. **Transient-Tip KV-Cache Sacredness:** The 4-seat `HOT` desk renders deterministically at the **transient prompt tip** without mutating `systemPrompt`, `tools[]`, or historical turns (`Turns 1..N-1` retain `91%+` KV-cache hit rate).
-5. **Deterministic Replay Gate (Kill Criterion #1):** Folding `receipts.jsonl` reproduces the exact `HOT` desk byte-for-byte (`foldReceipts(log) === desk`).
+1. **Compliance-Owned, Zero Prompt Footprint (`0` Tokens):**
+   - `dsh-morgue` **never** injects messages into `agent/pre-step` and **never** mutates `systemPrompt` or `tools[]`. `100%` of the LLM's KV prefix cache remains untouched, and zero cross-course context can ever bleed between workspaces.
+2. **Unfiltered Tamper-Evident Truth (`prevSha256 → entrySha256`):**
+   - Because the LLM never reads the compliance ledger, `dsh-morgue` records every Studio governance event honestly — human block edits, staged/accepted/rejected AI proposals, open/approved margin notes, `Fundus` `quoteSha256` checks, `Regisseur` guard blocks, and exported file SHA-256 hashes — chained via deterministic SHA-256 digests.
+3. **Pure Redux Time-Travel Replay (`reduce(actions, upToSeq)`):**
+   - Replaying `ledger.jsonl` through a pure synchronous reducer reconstructs the exact authorship, review, and provenance state of any document packet at any historical revision in `< 5 ms`, emitting verifiable **EU AI Act & Provenance Audit Certificates**.
+4. **Hard Zero-PII Boundary:**
+   - Logs structural IDs, actor roles (`human | agent | system`), timestamps, and cryptographic hashes — never student or personal PII.
 
 ---
 

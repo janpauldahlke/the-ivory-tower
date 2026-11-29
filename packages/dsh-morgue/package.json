@@ -1,7 +1,7 @@
 {
   "name": "dsh-morgue",
   "version": "0.0.1",
-  "description": "Craft-validated episodic memory & Petri-net desk scheduler for DeepSeek Harness: append-only valency traces, 4-pin boolean admission gates, transient-tip KV-safe recall, and replayable receipts.",
+  "description": "Tamper-evident editorial compliance ledger & deterministic Redux action-replay organ (Redaktionsarchiv) for DeepSeek Harness: SHA-256 hash-chained Studio events, zero-token audit trail, and EU AI Act provenance certificates.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -18,11 +18,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-morgue.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-morgue"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-morgue#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-morgue#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-morgue/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "publishConfig": {
     "access": "public"
@@ -41,13 +42,13 @@
     "cordis",
     "cordis-plugin",
     "ivory-tower",
-    "episodic-memory",
-    "petri-net",
-    "fts5",
-    "bm25",
-    "spaced-repetition",
-    "kv-cache",
-    "event-sourcing"
+    "compliance",
+    "audit-log",
+    "event-sourcing",
+    "redux-replay",
+    "sha256-hash-chain",
+    "provenance",
+    "eu-ai-act"
   ],
   "dsh": {
     "bundle": {
