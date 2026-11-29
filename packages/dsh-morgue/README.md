@@ -1,10 +1,10 @@
 # dsh-morgue
 
-> **Status:** `0.0.1` (`M0` Dual-Face Skeleton & Approved `v0.1.0` Compliance Spec — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness))
+> **Status:** `0.1.0` — Headless Editorial Compliance Ledger & Redux Action-Replay Organ (*Redaktionsarchiv*) for **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`)
 >
 > **Authors:** **Jan "Hagbard" Dahlke** (`janpauldahlke`) & **Gemini 4 Carbon** (`2026-11-29`).
 
-Tamper-evident **Editorial Compliance Ledger & Redux Action-Replay Organ** (*Redaktionsarchiv*) for DeepSeek Harness: SHA-256 hash-chained Studio event logs, pure `(state, action) => nextState` point-in-time replay, and verifiable EU AI Act / source-provenance certificates — with **zero LLM prompt injection (`0` tokens)**.
+Tamper-evident **Editorial Compliance Ledger & Redux Action-Replay Organ** (*Redaktionsarchiv*) for DeepSeek Harness: SHA-256 hash-chained Studio event logs (`<cwd>/.dsh/morgue/ledger.jsonl`), pure `(state, action) => nextState` point-in-time replay, `morgue_audit` tail tool, and verifiable EU AI Act (Art. 50) / source-provenance certificates — with **zero LLM prompt injection (`0` tokens)**.
 
 ---
 
@@ -16,20 +16,17 @@ Newspapers call their permanent record and clipping vault **the morgue** (*das R
 |---|---|---|---|
 | `dsh-fundus` | **User-Owned** | **The Reference Library** (*Handbibliothek*) | Curated primary sources, document uploads, quotes (`quoteSha256`), and media blobs |
 | `dsh-regisseur` | **Session-Owned** | **The Job Ticket** (*Regie & Laufzettel*) | Active session goal, audience, constraints (`StudioBrief`), and posture (`Plan · Build · Review`) |
-| **`dsh-morgue`** | **Compliance-Owned** | **The Audit Morgue** (*Redaktionsarchiv*) | Append-only SHA-256 hash-chained Studio actions (`ledger.jsonl`) + pure Redux replay proving human authorship, proposal gatekeeping, *Lektorat* approvals, verified quotes, and `.pdf`/`.docx` export hashes |
+| **`dsh-morgue`** | **Compliance-Owned** | **The Audit Morgue** (*Redaktionsarchiv*) | Append-only SHA-256 hash-chained Studio actions (`ledger.jsonl`) + pure Redux replay proving human authorship, proposal gatekeeping, *Lektorat* approvals, verified quotes, admitted attachments, and `.pdf`/`.docx` export hashes |
 
 ---
 
-## Core Design Laws of `dsh-morgue`
+## What Ships in `0.1.0`
 
-1. **Compliance-Owned, Zero Prompt Footprint (`0` Tokens):**
-   - `dsh-morgue` **never** injects messages into `agent/pre-step` and **never** mutates `systemPrompt` or `tools[]`. `100%` of the LLM's KV prefix cache remains untouched, and zero cross-course context can ever bleed between workspaces.
-2. **Unfiltered Tamper-Evident Truth (`prevSha256 → entrySha256`):**
-   - Because the LLM never reads the compliance ledger, `dsh-morgue` records every Studio governance event honestly — human block edits, staged/accepted/rejected AI proposals, open/approved margin notes, `Fundus` `quoteSha256` checks, `Regisseur` guard blocks, and exported file SHA-256 hashes — chained via deterministic SHA-256 digests.
-3. **Pure Redux Time-Travel Replay (`reduce(actions, upToSeq)`):**
-   - Replaying `ledger.jsonl` through a pure synchronous reducer reconstructs the exact authorship, review, and provenance state of any document packet at any historical revision in `< 5 ms`, emitting verifiable **EU AI Act & Provenance Audit Certificates**.
-4. **Hard Zero-PII Boundary:**
-   - Logs structural IDs, actor roles (`human | agent | system`), timestamps, and cryptographic hashes — never student or personal PII.
+- **SHA-256 Hash-Chained Course Ledger (`<cwd>/.dsh/morgue/ledger.jsonl`):** Canonical sorted-key JSON (`GENESIS` → `seq N`), cloud-sync safe (no SQLite `.wal`/`.shm` lockfiles in `~/Documents`), symlink-guarded, and tamper-evident against any edit, deletion, or reorder (`verifyLedgerChain`).
+- **Pure Associative Redux Replay (`morgueReducer` / `replayLedger`):** Reconstructs authorship ratios, human proposal gates, margin review status, Fundus quote checks, verified web missions, admitted attachments, Regisseur guard blocks, and deliverable SHA-256 hashes at any `upToSeq` or `upToRev`.
+- **Zero-Prompt-Token Cordis Host (`ctx.morgue`):** Passively observes `'tools/result'`, `'ivory:attachment-admitted'`, `'ivory:galley-action'`, and `'ivory:guard-blocked'` (`{ global: true }`) without ever touching `agent/pre-step`, `llm/stream`, or KV prefix caches.
+- **Inward Review Tail Tool (`morgue_audit`):** Registered on `ctx.regisseur` (`category: 'review'`, `0` Prime-tool overhead) for `verify_chain`, `replay_packet`, and `export_certificate` (EN/DE).
+- **Read-Only HTTP Endpoints:** `GET /api/morgue/health`, `GET /api/morgue/replay`, and `GET /api/morgue/certificate` (`format=json|markdown`).
 
 ---
 

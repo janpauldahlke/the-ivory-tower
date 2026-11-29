@@ -1,6 +1,6 @@
 {
   "name": "dsh-morgue",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Tamper-evident editorial compliance ledger & deterministic Redux action-replay organ (Redaktionsarchiv) for DeepSeek Harness: SHA-256 hash-chained Studio events, zero-token audit trail, and EU AI Act provenance certificates.",
   "type": "module",
   "main": "lib/index.js",

@@ -30,6 +30,28 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-morgue";
+var API_ROUTES = Object.freeze({
+  HEALTH: "/api/morgue/health",
+  REPLAY: "/api/morgue/replay",
+  CERTIFICATE: "/api/morgue/certificate"
+});
+var MORGUE_ACTION_TYPES = Object.freeze([
+  "PACKET_OPENED",
+  "BLOCK_COMMITTED",
+  "PROPOSAL_STAGED",
+  "PROPOSAL_ACCEPTED",
+  "PROPOSAL_REJECTED",
+  "ANNOTATION_ADDED",
+  "ANNOTATION_APPROVED",
+  "ANNOTATION_REOPENED",
+  "QUOTE_VERIFIED",
+  "QUOTE_DRIFT_FLAGGED",
+  "MISSION_VERIFIED",
+  "GUARD_BLOCKED",
+  "COLOPHON_UPDATED",
+  "DOCUMENT_EXPORTED",
+  "ATTACHMENT_ADMITTED"
+]);
 
 // src/client/index.ts
 var name = PLUGIN;

@@ -9,12 +9,30 @@ declare module '@deepseek-ai/cordis' {
     warn?: (...args: unknown[]) => void
     error?: (...args: unknown[]) => void
   }
+  export interface WebServerRoute {
+    readonly kind: 'exact' | 'prefix'
+    readonly path: string
+    readonly handler: (
+      req: import('node:http').IncomingMessage,
+      res: import('node:http').ServerResponse,
+    ) => void | Promise<void>
+  }
+  export interface WebServerServiceLike {
+    register(route: WebServerRoute): () => void
+  }
   export interface Context {
     effect(disposer: () => unknown, label?: string): void
     inject(names: string[], fn: (ctx: Context) => void): void
     provide?(name: string, value: unknown): () => void
-    on?(event: string, listener: (...args: any[]) => unknown): () => void
+    get?<T = unknown>(name: string): T | undefined
+    on?(
+      event: string,
+      listener: (...args: any[]) => unknown,
+      options?: { global?: boolean; prepend?: boolean },
+    ): () => void
+    emit?(event: string, ...args: unknown[]): void
     logger?: (plugin: string) => Logger
+    webServer?: WebServerServiceLike
     [key: string]: unknown
   }
 }
