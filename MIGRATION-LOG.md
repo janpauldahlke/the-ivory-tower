@@ -45,3 +45,11 @@
   - Removed legacy standalone `packages/dsh-compaction-studio/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-compaction-studio/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `28/28` tests green (`46 ms`); `compare-pack.mjs --brick dsh-compaction-studio` green (`13` files exact match).
+
+## Brick #6 — `dsh-galley-templates@0.1.0` (`dc6cf24`)
+- **Import:** `wave1/dsh-galley-templates-imported` — 3 commits preserved; git tree SHA `b6571c5224f594ddcac8066ae120668d6247618a` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-galley-templates/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-galley-templates/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-galley-templates/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `8/8` tests green (`148 ms`); `compare-pack.mjs --brick dsh-galley-templates` green (`10` files exact match).
