@@ -18,6 +18,7 @@
 - **Process Safety:** **NEVER** run `pkill node` or `pkill dsh`. **NEVER** invoke the `plugin_manager` tool.
 - **Air-Gapped Smoke Port:** Use **`:3090`** exclusively via `./scripts/boot-3090.sh packages/<brick>`, killing only the exact child `$!` PID spawned.
 - **No Autonomous Release:** **NEVER** run `git push`, `npm publish`, or `pnpm publish` without explicit operator instruction in that turn. Always pack workspace bricks with **`pnpm pack`** (never plain `npm pack`, which leaves `"workspace:*"` unrewritten).
+- **Zero Agent Vision / Image Calls (`COST LAW`):** **NEVER** call `read_image` or render PDFs/UIs to PNGs for agent visual inspection (vision tokens re-bill on every subsequent turn!). Verify PDFs/SVGs strictly via text/XML/geometry (`pdftotext`, `.typ`, SVG attributes, `proofs` JSON); leave visual/UI smoke inspection to the human operator.
 
 ## 2. Canonical Package Map & Inner-Loop Commands
 
