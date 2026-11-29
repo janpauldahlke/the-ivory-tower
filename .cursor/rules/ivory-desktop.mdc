@@ -1,0 +1,14 @@
+---
+description: Scoped rules for apps/ivory-desktop (Zero-fork Electron wrapper spawning ELECTRON_RUN_AS_NODE=1 dsh host)
+globs: ["apps/ivory-desktop/**"]
+alwaysApply: false
+---
+
+# `ivory-desktop` — Welder Scope
+
+- **Bounded Context:** Thin Electron shell (`src/main.mjs`, `src/preload.cjs`) + runtime stager (`scripts/stage-runtime.mjs`, `scripts/after-pack.mjs`).
+- **CRITICAL Invariants:**
+  - Never load Studio plugins or native addons inside Electron's main process; always spawn `process.execPath` with `ELECTRON_RUN_AS_NODE=1` on `--port 0 --no-open`.
+  - Keep `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` on `BrowserWindow`.
+  - Copy staged runtime via `scripts/after-pack.mjs` (never rely on `electron-builder` `extraResources` globbing, which strips top-level `node_modules`).
+- **Inner Loop:** `pnpm --filter ivory-desktop run smoke`

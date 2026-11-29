@@ -2,6 +2,9 @@
 node_modules/
 dist/
 out/
+.staged/
+apps/*/.staged/
+apps/*/dist/
 .probe/
 *.log
 *.tgz

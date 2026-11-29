@@ -1,0 +1,66 @@
+name: Build Desktop Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package Ivory Tower Desktop (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64-appimage
+            os: ubuntu-latest
+            cmd: pnpm --filter ivory-desktop run package:linux
+            artifact_glob: apps/ivory-desktop/dist/*.AppImage
+          - label: macos-arm64-dmg
+            os: macos-latest
+            cmd: pnpm --filter ivory-desktop run package:mac
+            artifact_glob: apps/ivory-desktop/dist/*.dmg
+          - label: windows-x64-nsis
+            os: windows-latest
+            cmd: pnpm --filter ivory-desktop run package:win
+            artifact_glob: apps/ivory-desktop/dist/*.exe
+
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - name: Checkout monorepo
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage Studio runtime & build installer
+        run: ${{ matrix.cmd }}
+
+      - name: Run headless AppImage smoke check on Linux
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a env IVORY_DESKTOP_SMOKE=1 \
+            ./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop --no-sandbox
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IvoryTower-${{ matrix.label }}
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: error

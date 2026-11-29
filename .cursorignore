@@ -4,6 +4,8 @@
 packages/*/lib/
 packages/*/fonts/
 packages/*/media/
+apps/*/.staged/
+apps/*/dist/
 media/
 operator/
 techtalk/

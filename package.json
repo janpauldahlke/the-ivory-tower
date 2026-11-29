@@ -41,6 +41,10 @@
     "test:packages": "pnpm --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test && pnpm --filter dsh-web-missions --if-present run smoke",
     "verify:conformance": "node ./scripts/verify-conformance.mjs",
     "ci": "npm test && pnpm run build && pnpm run verify:conformance && pnpm run test:packages",
+    "desktop:stage": "pnpm --filter ivory-desktop run stage:runtime",
+    "desktop:dev": "pnpm --filter ivory-desktop run dev",
+    "desktop:smoke": "pnpm --filter ivory-desktop run smoke",
+    "desktop:package:linux": "pnpm --filter ivory-desktop run package:linux",
     "new-brick": "node ./scripts/new-brick.mjs",
     "prepublishOnly": "npm test"
   },

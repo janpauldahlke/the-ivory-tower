@@ -1,0 +1,39 @@
+appId: io.github.janpauldahlke.ivorytower
+productName: Ivory Tower
+copyright: Copyright © 2026 Jan Dahlke
+
+directories:
+  output: dist
+  buildResources: build
+
+asar: true
+afterPack: ./scripts/after-pack.mjs
+artifactName: IvoryTower-${version}-${os}-${arch}.${ext}
+
+files:
+  - src/**/*
+  - package.json
+
+linux:
+  target:
+    - target: AppImage
+  category: Office
+  synopsis: Human + Agent Document, Research & Visual Co-Authoring Studio
+  syncDesktopName: true
+  icon: build/icon.png
+
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.png
+  darkModeSupport: true
+  target:
+    - target: dmg
+      arch:
+        - arm64
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
