@@ -597,7 +597,12 @@ function formatModeLockTail(lockedBy) {
   return 'Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.';
 }
 var FS_WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
-var PROTECTED_DSH_SEGMENTS = ["/.dsh/galley", "/.dsh/plates", "/.dsh/regisseur"];
+var PROTECTED_DSH_SEGMENTS = [
+  "/.dsh/galley",
+  "/.dsh/plates",
+  "/.dsh/regisseur",
+  "/.dsh/morgue"
+];
 var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
   "galley_open",
   "galley_edit_block",
@@ -1534,7 +1539,12 @@ function installToolsGuard(innerCtx, tools, deps) {
     const { sessionId, cwd } = extractAgentSessionContext(exec.agent);
     const fsDenial = checkFilesystemGuard(exec.name, exec.arguments, cwd);
     if (fsDenial) {
-      deps.onGuardDenial();
+      deps.onGuardDenial({
+        cwd,
+        sessionId,
+        code: REGISSEUR_PROTECTED_DSH_PATH,
+        tool: exec.name
+      });
       return buildStructuredGuardDenial(REGISSEUR_PROTECTED_DSH_PATH, fsDenial);
     }
     if (sessionId) {
@@ -1544,8 +1554,14 @@ function installToolsGuard(innerCtx, tools, deps) {
         briefRev: record.briefRev
       });
       if (modeDenial) {
-        deps.onGuardDenial();
         const code = record.mode === "plan" ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED;
+        deps.onGuardDenial({
+          cwd,
+          sessionId,
+          code,
+          tool: exec.name,
+          mode: record.mode
+        });
         return buildStructuredGuardDenial(code, modeDenial);
       }
     }
@@ -2481,6 +2497,22 @@ function apply(ctx, rawConfig) {
       };
       innerCtx.effect?.(() => disposeTail, "regisseur: peer almanac");
     });
+    const emitGuardBlocked = (info) => {
+      if (!info) return;
+      try {
+        const emit = ctx.emit;
+        if (typeof emit === "function") {
+          emit.call(ctx, "ivory:guard-blocked", {
+            cwd: info.cwd || process.cwd(),
+            ...info.sessionId ? { sessionId: info.sessionId } : {},
+            code: info.code,
+            tool: info.tool,
+            ...info.mode ? { mode: info.mode } : {}
+          });
+        }
+      } catch {
+      }
+    };
     const hooksDeps = {
       config,
       catalog,
@@ -2489,8 +2521,9 @@ function apply(ctx, rawConfig) {
       getGalley,
       getFundus,
       getPlates,
-      onGuardDenial: () => {
+      onGuardDenial: (info) => {
         guardDenials += 1;
+        emitGuardBlocked(info);
       },
       onRepairSteer: () => {
         repairSteers += 1;
@@ -2598,11 +2631,19 @@ function apply(ctx, rawConfig) {
               briefRev: record.briefRev
             });
             if (catDenial) {
+              const guardCode = record.mode === "plan" ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED;
               guardDenials += 1;
+              emitGuardBlocked({
+                cwd,
+                sessionId,
+                code: guardCode,
+                tool: toolName,
+                mode: record.mode
+              });
               return {
                 ok: false,
                 code: "REGISSEUR_MODE_DENIED",
-                guardCode: record.mode === "plan" ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED,
+                guardCode,
                 mode: record.mode,
                 lockedBy: record.lockedBy,
                 category: target.descriptor.category,

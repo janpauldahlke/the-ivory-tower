@@ -46,7 +46,7 @@ Standard AI chat interfaces treat serious writing, teaching, and research like d
 
 ---
 
-## The Ten Monorepo Packages
+## The Eleven Monorepo Packages
 
 All Studio organs and shared build tooling live together under [`packages/`](./packages) in this repository and publish independently to npm:
 
@@ -61,6 +61,7 @@ All Studio organs and shared build tooling live together under [`packages/`](./p
 | [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over `.docx`/`.odt`/`.pdf`/`.md`/`.wiki`/`.csv`, web-mission imports & images, with verbatim/`adapted` quote verification & media staging | Knowledge | `0.2.0` |
 | [`dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions) | **Receipted Web Research:** Budgeted, allowlisted local `browser39` crawl store with deterministic citation and number verification (`mission_verify`) | Knowledge | `1.0.0` |
 | [`dsh-web-discovery`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery) | **Search URL Supply:** `serper.dev` → `browser39` → `searxng` candidate URL discovery companion feeding `dsh-web-missions` | Knowledge | `1.1.0` |
+| [`dsh-morgue`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-morgue) | **Editorial Audit Vault (*Redaktionsarchiv*):** Zero-token SHA-256 hash-chained Studio compliance log (`ledger.jsonl`), pure Redux action replay, `morgue_audit`, and EU AI Act Art. 50 provenance certificates | Compliance | `0.1.0` |
 | [`dsh-build-tools`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-build-tools) | **Dual-Face Plugin Bundler:** Shared `ESM` host + `CJS` web-client bundler, hermetic `.mjs` test emitter & artifact byte-diff verifier | Infra | `0.2.0` |
 
 ---

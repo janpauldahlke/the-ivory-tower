@@ -1,11 +1,11 @@
 /**
- * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.0`).
+ * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.3`).
  */
 
 export declare const NAME = 'the-ivory-tower'
-export declare const VERSION = '0.2.0'
+export declare const VERSION = '0.2.3'
 
-export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge'
+export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge' | 'compliance'
 
 export interface StudioOrganDescriptor {
   readonly name: string
@@ -540,5 +540,92 @@ export interface RegisseurServiceLike {
     readonly guardDenials: number
     readonly repairSteers: number
     readonly avgFindMs: number
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 7. `ctx.morgue` Seam (`dsh-morgue@0.1.0+` — Headless Compliance & Replay)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type MorgueActionType =
+  | 'PACKET_OPENED'
+  | 'BLOCK_COMMITTED'
+  | 'PROPOSAL_STAGED'
+  | 'PROPOSAL_ACCEPTED'
+  | 'PROPOSAL_REJECTED'
+  | 'ANNOTATION_ADDED'
+  | 'ANNOTATION_APPROVED'
+  | 'ANNOTATION_REOPENED'
+  | 'QUOTE_VERIFIED'
+  | 'QUOTE_DRIFT_FLAGGED'
+  | 'MISSION_VERIFIED'
+  | 'GUARD_BLOCKED'
+  | 'COLOPHON_UPDATED'
+  | 'DOCUMENT_EXPORTED'
+  | 'ATTACHMENT_ADMITTED'
+
+export interface MorgueCausalRefLike {
+  readonly course: string
+  readonly sessionId?: string
+  readonly turn?: number
+  readonly packetId?: string
+  readonly rev?: number
+  readonly sheetId?: string
+  readonly blockId?: string
+  readonly proposalId?: string
+  readonly annotationId?: string
+  readonly sourceId?: string
+  readonly missionId?: string
+}
+
+export interface MorgueActionDraftLike {
+  readonly ts?: string
+  readonly type: MorgueActionType
+  readonly actor: 'human' | 'agent' | 'system'
+  readonly ref?: Partial<MorgueCausalRefLike>
+  readonly payload?: Readonly<Record<string, unknown>>
+}
+
+export interface MorgueEnvelopeLike {
+  readonly action: {
+    readonly seq: number
+    readonly ts: string
+    readonly type: MorgueActionType
+    readonly actor: 'human' | 'agent' | 'system'
+    readonly ref: MorgueCausalRefLike
+    readonly payload: Readonly<Record<string, string | number | boolean | null>>
+  }
+  readonly prevSha256: string
+  readonly entrySha256: string
+}
+
+export type MorgueChainVerificationLike =
+  | { readonly ok: true; readonly entryCount: number; readonly headSha256: string }
+  | { readonly ok: false; readonly entryCount: number; readonly brokenAtSeq: number; readonly reason: string }
+
+export interface MorgueServiceLike extends StudioTailToolProvider {
+  record(cwd: string, draft: MorgueActionDraftLike): MorgueEnvelopeLike | null
+  verifyChain(cwd: string): MorgueChainVerificationLike
+  replay(
+    cwd: string,
+    opts?: { readonly packetId?: string; readonly upToSeq?: number; readonly upToRev?: number },
+  ): Record<string, unknown>
+  issueCertificate(
+    cwd: string,
+    opts?: {
+      readonly packetId?: string
+      readonly upToSeq?: number
+      readonly upToRev?: number
+      readonly locale?: 'de' | 'en'
+      readonly now?: string
+    },
+  ): {
+    readonly schemaVersion: 'morgue-certificate/v1'
+    readonly generatedAt: string
+    readonly course: string
+    readonly ledgerPath: string
+    readonly chain: MorgueChainVerificationLike
+    readonly projection: Record<string, unknown>
+    readonly markdown: string
   }
 }

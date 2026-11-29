@@ -34,6 +34,7 @@
 | `packages/dsh-regisseur` | Control | `ctx.regisseur` | `pnpm --filter dsh-regisseur test` |
 | `packages/dsh-compaction-studio` | Control | `llm/stream` compaction | `pnpm --filter dsh-compaction-studio test` |
 | `packages/dsh-ivory-shell` | Shell | `ctx.ivoryShell` | `pnpm --filter dsh-ivory-shell test` |
+| `packages/dsh-morgue` | Compliance | `ctx.morgue` | `pnpm --filter dsh-morgue test` |
 
 - **Whole-Workspace Gate:** `npm test && pnpm run build && pnpm run test:packages`
 - **Start / Sync Local Studio (`:3088`, Zero Symlinks):** `pnpm start` *(or `local-ivory`)*

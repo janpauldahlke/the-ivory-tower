@@ -265,8 +265,8 @@ async function main() {
       .map((e) => e.name)
       .sort()
 
-    if (entries.length < 9) {
-      errors.push(`Expected >= 9 runtime Studio packages in packages/, found ${entries.length}`)
+    if (entries.length < 10) {
+      errors.push(`Expected >= 10 runtime Studio packages in packages/, found ${entries.length}`)
     }
 
     for (const pkgName of entries) {

@@ -13,10 +13,10 @@ import {
 } from '../lib/index.js'
 
 describe('the-ivory-tower umbrella package', () => {
-  it('exports frozen 9-organ Studio manifest and health probe', () => {
+  it('exports frozen 10-organ Studio manifest and health probe', () => {
     assert.equal(NAME, 'the-ivory-tower')
-    assert.equal(VERSION, '0.2.0')
-    assert.equal(STUDIO_ORGANS.length, 9)
+    assert.equal(VERSION, '0.2.3')
+    assert.equal(STUDIO_ORGANS.length, 10)
     assert.equal(Object.isFrozen(STUDIO_ORGANS), true)
     assert.deepEqual(STUDIO_MODES, ['plan', 'build', 'review'])
     assert.deepEqual(STUDIO_TOOL_CATEGORIES, [
@@ -30,11 +30,15 @@ describe('the-ivory-tower umbrella package', () => {
     const galley = getStudioOrgan('dsh-galley')
     assert.equal(galley?.version, '0.2.8')
     assert.equal(galley?.serviceKey, 'galley')
+    const morgue = getStudioOrgan('dsh-morgue')
+    assert.equal(morgue?.version, '0.1.0')
+    assert.equal(morgue?.serviceKey, 'morgue')
+    assert.equal(morgue?.layer, 'compliance')
     assert.equal(getStudioOrgan('nonexistent-pkg'), null)
 
     const probe = probeStudioUmbrella()
     assert.equal(probe.ok, true)
-    assert.equal(probe.organCount, 9)
+    assert.equal(probe.organCount, 10)
   })
 
   it('validates closed StudioTailToolSchema objects deterministically', () => {
@@ -74,7 +78,7 @@ describe('the-ivory-tower umbrella package', () => {
   it('whitelists only public code & README in package.json files (hiding internal operator/packages/scripts)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     assert.equal(pkg.name, 'the-ivory-tower')
-    assert.equal(pkg.version, '0.2.0')
+    assert.equal(pkg.version, '0.2.3')
     assert.deepEqual(pkg.files, ['lib', 'README.md', 'LICENSE'])
     for (const internal of ['operator', 'techtalk', 'ARCHITECTURE.md', 'BACKLOG.md', 'packages', 'scripts', 'docs']) {
       assert.equal(pkg.files.includes(internal), false, `${internal} must not ship in root npm tarball`)

@@ -603,7 +603,12 @@ function formatModeLockTail(lockedBy) {
   return 'Call studio_brief({ op: "set_mode", mode: "build" }) when ready to author.';
 }
 var FS_WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
-var PROTECTED_DSH_SEGMENTS = ["/.dsh/galley", "/.dsh/plates", "/.dsh/regisseur"];
+var PROTECTED_DSH_SEGMENTS = [
+  "/.dsh/galley",
+  "/.dsh/plates",
+  "/.dsh/regisseur",
+  "/.dsh/morgue"
+];
 var PLAN_DENIED_DIRECT_TOOLS = /* @__PURE__ */ new Set([
   "galley_open",
   "galley_edit_block",

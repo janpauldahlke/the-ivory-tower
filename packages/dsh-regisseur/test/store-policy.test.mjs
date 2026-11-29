@@ -141,6 +141,12 @@ describe('M1 — Filesystem .dsh/* Shield, 3-Posture Matrix & Compass Cap', () =
       checkFilesystemGuard('write', { path: '.dsh/regisseur/state.json' }, cwd),
     )
     assert.ok(
+      checkFilesystemGuard('write', { file_path: '.dsh/morgue/ledger.jsonl' }, cwd),
+    )
+    assert.ok(
+      checkFilesystemGuard('edit', { file_path: '/course/.dsh/morgue/ledger.jsonl' }, cwd),
+    )
+    assert.ok(
       checkFilesystemGuard(
         'apply_patch',
         { patch: '*** Update File: .dsh/galley/p-1/packet.json\n@@' },

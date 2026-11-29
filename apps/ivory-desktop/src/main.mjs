@@ -790,6 +790,7 @@ async function runSmokeVerification(readyUrl, win) {
     '/api/fundus/health',
     '/api/plates/health',
     '/api/galley/health',
+    '/api/morgue/health',
   ]
   for (const ep of endpoints) {
     const res = await fetch(`${origin}${ep}`, {
@@ -803,7 +804,7 @@ async function runSmokeVerification(readyUrl, win) {
       throw new Error(`Smoke endpoint ${ep} returned ok !== true: ${JSON.stringify(body)}`)
     }
   }
-  console.log(`[ivory-desktop-smoke] ALL 5 STUDIO ORGANS VERIFIED LIVE AT ${origin}`)
+  console.log(`[ivory-desktop-smoke] ALL 6 STUDIO ORGANS VERIFIED LIVE AT ${origin}`)
 }
 
 function cleanSecretInput(raw) {

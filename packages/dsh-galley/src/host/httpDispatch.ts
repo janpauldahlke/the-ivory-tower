@@ -63,6 +63,7 @@ export interface GalleyHttpDispatcherDeps {
     cwd: string
   }>
   registry?: GalleyServiceRegistry
+  onGalleyAction?: (event: Record<string, unknown>) => void
 }
 
 interface CachedPacketProofs {
@@ -422,9 +423,20 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
 
     const cwdParam = (typeof body.cwd === 'string' ? body.cwd : url.searchParams.get('cwd'))?.trim() || null
     if (cwdParam) noteGalleyCwd(cwdParam)
-    const { deps, root } = await hostDeps.getDepsForCwd(cwdParam)
+    const { deps, root, cwd } = await hostDeps.getDepsForCwd(cwdParam)
     const { store } = deps
     const sessionId = extractSessionId(url, body)
+    const emitAction = (ev: Record<string, unknown>): void => {
+      try {
+        hostDeps.onGalleyAction?.({
+          cwd,
+          ...(sessionId ? { sessionId } : {}),
+          ...ev,
+        })
+      } catch {
+        /* compliance observer is best-effort */
+      }
+    }
 
     const op = typeof body.op === 'string' ? body.op : ''
     const source: 'human' | 'agent' =
@@ -457,6 +469,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         if (sessionId) {
           setSessionActivePacket(root, sessionId, result.packetId)
         }
+        emitAction({
+          actor: source,
+          kind: 'packet-opened',
+          packetId: result.packetId,
+          rev: result.rev,
+          title: result.title,
+          template: result.template,
+          colophon: result.colophon,
+          blocks: result.blocks,
+        })
         sendJson(res, 200, result)
         return
       }
@@ -514,6 +536,15 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         if (sessionId) {
           setSessionActivePacket(root, sessionId, dup.id)
         }
+        emitAction({
+          actor: source,
+          kind: 'packet-opened',
+          packetId: dup.id,
+          rev: dup.rev,
+          title: dup.title,
+          template: dup.template,
+          colophon: dup.colophon,
+        })
         sendJson(res, 200, { ok: true, packetId: dup.id, rev: dup.rev, title: dup.title })
         return
       }
@@ -539,6 +570,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           sendFailure(res, result)
           return
         }
+        if ('colophon' in body) {
+          emitAction({
+            actor: source,
+            kind: 'colophon-updated',
+            packetId: pid,
+            rev: result.rev,
+            colophon: result.colophon,
+            title: result.title,
+          })
+        }
         sendJson(res, 200, result)
         return
       }
@@ -554,6 +595,13 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           return
         }
         const updated = store.setColophon(pid, rawColophon as boolean | string | null | undefined, source)
+        emitAction({
+          actor: source,
+          kind: 'colophon-updated',
+          packetId: pid,
+          rev: updated.rev,
+          colophon: updated.colophon ?? false,
+        })
         sendJson(res, 200, {
           ok: true,
           packetId: pid,
@@ -646,6 +694,23 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           return
         }
         const reloaded = store.load(pid)!
+        if (op === 'annotate-add' || op === 'annotate-resolve' || op === 'annotate-unresolve') {
+          emitAction({
+            actor: source,
+            kind:
+              op === 'annotate-add'
+                ? 'annotation-added'
+                : op === 'annotate-resolve'
+                  ? 'annotation-approved'
+                  : 'annotation-reopened',
+            packetId: pid,
+            rev: reloaded.rev,
+            blockId: String(body.blockId ?? ''),
+            annotationId:
+              annRes.created?.id ??
+              (typeof body.annotationId === 'string' ? body.annotationId : undefined),
+          })
+        }
         sendJson(res, 200, { ...annRes, packetId: pid, rev: reloaded.rev })
         return
       }
@@ -803,6 +868,17 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           sendFailure(res, result)
           return
         }
+        if ((result.appliedCount ?? 0) > 0 || (result.blocks?.length ?? 0) > 0) {
+          emitAction({
+            actor: source,
+            kind: 'block-committed',
+            packetId: pid,
+            rev: result.rev,
+            sheetId: result.sheetId,
+            op: 'batch',
+            committedBlockIds: (result.blocks ?? []).map((b) => b.id).join(','),
+          })
+        }
         sendJson(res, 200, result)
         return
       }
@@ -883,6 +959,17 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           sendFailure(res, result)
           return
         }
+        if (result.applied) {
+          emitAction({
+            actor: source,
+            kind: 'block-committed',
+            packetId: pid,
+            rev: result.rev,
+            sheetId: result.sheetId,
+            blockId: result.block?.id ?? blockId,
+            op,
+          })
+        }
         sendJson(res, 200, result)
         return
       }
@@ -913,10 +1000,21 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
 
     const cwdParam = (typeof body.cwd === 'string' ? body.cwd : url.searchParams.get('cwd'))?.trim() || null
     if (cwdParam) noteGalleyCwd(cwdParam)
-    const { deps, root } = await hostDeps.getDepsForCwd(cwdParam)
+    const { deps, root, cwd } = await hostDeps.getDepsForCwd(cwdParam)
     const { store } = deps
 
     const sessionId = extractSessionId(url, body)
+    const emitProposalAction = (ev: Record<string, unknown>): void => {
+      try {
+        hostDeps.onGalleyAction?.({
+          cwd,
+          ...(sessionId ? { sessionId } : {}),
+          ...ev,
+        })
+      } catch {
+        /* ignore */
+      }
+    }
     const pid = resolveHttpPacketId(
       root,
       store,
@@ -937,6 +1035,15 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       const summary = store.acceptAllProposals(pid)
       const reloaded = store.load(pid)!
       const proofs = await getCachedProofs(root, deps, reloaded)
+      if (summary.accepted.length > 0) {
+        emitProposalAction({
+          actor: 'human',
+          kind: 'proposal-accepted',
+          packetId: pid,
+          rev: summary.rev,
+          acceptedProposalIds: summary.accepted.join(','),
+        })
+      }
       sendJson(res, 200, {
         ok: true,
         accepted: summary.accepted,
@@ -960,6 +1067,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       const reloaded = store.load(pid)!
       const proofs = await getCachedProofs(root, deps, reloaded)
       const located = findBlock(reloaded, updated.targetBlockId)
+      emitProposalAction({
+        actor: 'human',
+        kind: 'proposal-rejected',
+        packetId: pid,
+        rev: reloaded.rev,
+        sheetId: located?.sheet.id,
+        proposalId,
+        blockId: updated.targetBlockId,
+        op: updated.op ?? 'patch',
+      })
       sendJson(res, 200, {
         ok: true,
         proposal: updated,
@@ -975,6 +1092,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       const reloaded = store.load(pid)!
       const proofs = await getCachedProofs(root, deps, reloaded)
       const located = findBlock(reloaded, accepted.targetBlockId)
+      emitProposalAction({
+        actor: 'human',
+        kind: 'proposal-accepted',
+        packetId: pid,
+        rev: reloaded.rev,
+        sheetId: located?.sheet.id,
+        proposalId,
+        blockId: accepted.targetBlockId,
+        op: accepted.op ?? 'patch',
+      })
       sendJson(res, 200, {
         ok: true,
         proposal: accepted,
@@ -1040,9 +1167,28 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
       sendFailure(res, result)
       return
     }
+    const finalPid = resolvedPacketId ?? deps.store.getActivePacket()
+    const exportedPacket = finalPid ? deps.store.load(finalPid) : null
+    try {
+      hostDeps.onGalleyAction?.({
+        cwd,
+        ...(sessionId ? { sessionId } : {}),
+        actor: source,
+        kind: 'document-exported',
+        packetId: finalPid,
+        rev: exportedPacket?.rev,
+        colophon: exportedPacket?.colophon,
+        format: result.format,
+        files: result.files ?? [],
+        preflightWarnings: result.preflightWarnings,
+        forced: force,
+      })
+    } catch {
+      /* ignore */
+    }
     sendJson(res, 200, {
       ok: true,
-      packetId: resolvedPacketId ?? deps.store.getActivePacket(),
+      packetId: finalPid,
       format: result.format,
       files: result.files ?? [],
       preflightWarnings: result.preflightWarnings,

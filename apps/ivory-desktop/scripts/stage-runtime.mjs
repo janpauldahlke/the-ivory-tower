@@ -36,6 +36,7 @@ const STUDIO_BRICKS = [
   'dsh-compaction-studio',
   'dsh-ivory-shell',
   'dsh-regisseur',
+  'dsh-morgue',
 ]
 
 function resolveBakedPresetConfig() {

@@ -65,7 +65,12 @@ function formatModeLockTail(lockedBy?: RegisseurLock): string {
 }
 
 const FS_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch'])
-const PROTECTED_DSH_SEGMENTS = ['/.dsh/galley', '/.dsh/plates', '/.dsh/regisseur'] as const
+const PROTECTED_DSH_SEGMENTS = [
+  '/.dsh/galley',
+  '/.dsh/plates',
+  '/.dsh/regisseur',
+  '/.dsh/morgue',
+] as const
 
 const PLAN_DENIED_DIRECT_TOOLS = new Set([
   'galley_open',

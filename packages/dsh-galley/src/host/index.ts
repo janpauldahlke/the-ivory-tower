@@ -757,7 +757,18 @@ export function apply(ctx: Context): void {
   ctx.inject(['webServer'], (webCtx: Context) => {
     try {
       registerHealthRoute(webCtx)
-      registerGalleyRoutes(webCtx, { getDepsForCwd, registry: defaultGalleyRegistry })
+      registerGalleyRoutes(webCtx, {
+        getDepsForCwd,
+        registry: defaultGalleyRegistry,
+        onGalleyAction: (ev) => {
+          try {
+            const emit = (ctx as unknown as { emit?: (name: string, payload: unknown) => void }).emit
+            if (typeof emit === 'function') emit.call(ctx, 'ivory:galley-action', ev)
+          } catch {
+            /* ignore */
+          }
+        },
+      })
     } catch (error) {
       webCtx.logger?.(PLUGIN)?.error?.('route registration failed: %s', errorMessage(error))
     }

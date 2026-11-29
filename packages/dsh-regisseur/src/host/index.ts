@@ -290,6 +290,30 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
 
     // ── Register the 3 Gateway & Brief Tools + Guard on `ctx.tools` ──
 
+    const emitGuardBlocked = (info?: {
+      readonly cwd?: string
+      readonly sessionId?: string
+      readonly code: string
+      readonly tool: string
+      readonly mode?: string
+    }): void => {
+      if (!info) return
+      try {
+        const emit = (ctx as { emit?: (name: string, payload: unknown) => void }).emit
+        if (typeof emit === 'function') {
+          emit.call(ctx, 'ivory:guard-blocked', {
+            cwd: info.cwd || process.cwd(),
+            ...(info.sessionId ? { sessionId: info.sessionId } : {}),
+            code: info.code,
+            tool: info.tool,
+            ...(info.mode ? { mode: info.mode } : {}),
+          })
+        }
+      } catch {
+        /* morgue guard subscription is best-effort */
+      }
+    }
+
     const hooksDeps = {
       config,
       catalog,
@@ -298,8 +322,15 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       getGalley,
       getFundus,
       getPlates,
-      onGuardDenial: () => {
+      onGuardDenial: (info?: {
+        readonly cwd?: string
+        readonly sessionId?: string
+        readonly code: string
+        readonly tool: string
+        readonly mode?: string
+      }) => {
         guardDenials += 1
+        emitGuardBlocked(info)
       },
       onRepairSteer: () => {
         repairSteers += 1
@@ -423,14 +454,22 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
               briefRev: record.briefRev,
             })
             if (catDenial) {
+              const guardCode =
+                record.mode === 'plan'
+                  ? REGISSEUR_PLAN_MODE_DENIED
+                  : REGISSEUR_REVIEW_MODE_DENIED
               guardDenials += 1
+              emitGuardBlocked({
+                cwd,
+                sessionId,
+                code: guardCode,
+                tool: toolName,
+                mode: record.mode,
+              })
               return {
                 ok: false,
                 code: 'REGISSEUR_MODE_DENIED',
-                guardCode:
-                  record.mode === 'plan'
-                    ? REGISSEUR_PLAN_MODE_DENIED
-                    : REGISSEUR_REVIEW_MODE_DENIED,
+                guardCode,
                 mode: record.mode,
                 lockedBy: record.lockedBy,
                 category: target.descriptor.category,

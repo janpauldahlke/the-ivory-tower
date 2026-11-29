@@ -637,7 +637,13 @@ export interface RegisseurHooksDeps {
   readonly getGalley: () => GalleyServiceLike | undefined
   readonly getFundus: () => FundusServiceLike | undefined
   readonly getPlates: () => PlatesServiceLike | undefined
-  readonly onGuardDenial: () => void
+  readonly onGuardDenial: (info?: {
+    readonly cwd?: string
+    readonly sessionId?: string
+    readonly code: string
+    readonly tool: string
+    readonly mode?: string
+  }) => void
   readonly onRepairSteer: () => void
 }
 
@@ -650,10 +656,15 @@ export function installToolsGuard(
   const dispose = tools.guard((exec: GuardExecLike) => {
     const { sessionId, cwd } = extractAgentSessionContext(exec.agent)
 
-    // 1. Unconditional `.dsh/{galley,plates,regisseur}` internal store shield across ALL modes
+    // 1. Unconditional `.dsh/{galley,plates,regisseur,morgue}` internal store shield across ALL modes
     const fsDenial = checkFilesystemGuard(exec.name, exec.arguments, cwd)
     if (fsDenial) {
-      deps.onGuardDenial()
+      deps.onGuardDenial({
+        cwd,
+        sessionId,
+        code: REGISSEUR_PROTECTED_DSH_PATH,
+        tool: exec.name,
+      })
       return buildStructuredGuardDenial(REGISSEUR_PROTECTED_DSH_PATH, fsDenial)
     }
 
@@ -665,9 +676,15 @@ export function installToolsGuard(
         briefRev: record.briefRev,
       })
       if (modeDenial) {
-        deps.onGuardDenial()
         const code =
           record.mode === 'plan' ? REGISSEUR_PLAN_MODE_DENIED : REGISSEUR_REVIEW_MODE_DENIED
+        deps.onGuardDenial({
+          cwd,
+          sessionId,
+          code,
+          tool: exec.name,
+          mode: record.mode,
+        })
         return buildStructuredGuardDenial(code, modeDenial)
       }
     }

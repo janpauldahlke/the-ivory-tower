@@ -38,6 +38,7 @@ STUDIO_RUNTIME_BRICKS="
   dsh-compaction-studio
   dsh-ivory-shell
   dsh-regisseur
+  dsh-morgue
 "
 
 FORCE_SYNC=0
@@ -137,6 +138,7 @@ compute_monorepo_fingerprint() {
       "dsh-compaction-studio",
       "dsh-ivory-shell",
       "dsh-regisseur",
+      "dsh-morgue",
     ];
     const h = crypto.createHash("sha256");
     const walk = (dir) => {
@@ -203,7 +205,7 @@ sync_tarball_packages() {
   fi
 
   printf "%s\n" "$target_sha" > "$SYNC_STAMP_FILE"
-  echo "[ivory-studio] synced 9/9 monorepo bundles cleanly (fingerprint: $(printf '%.12s' "$target_sha"))."
+  echo "[ivory-studio] synced 10/10 monorepo bundles cleanly (fingerprint: $(printf '%.12s' "$target_sha"))."
 }
 
 CURRENT_SHA="$(compute_monorepo_fingerprint)"
@@ -215,7 +217,7 @@ fi
 if [ "$FORCE_SYNC" -eq 1 ] || [ "$CURRENT_SHA" != "$STAMP_SHA" ] || ! all_bricks_installed; then
   sync_tarball_packages "$CURRENT_SHA"
 else
-  echo "[ivory-studio] 9/9 monorepo bundles up-to-date ($(printf '%.12s' "$CURRENT_SHA")); skipping reinstall."
+  echo "[ivory-studio] 10/10 monorepo bundles up-to-date ($(printf '%.12s' "$CURRENT_SHA")); skipping reinstall."
 fi
 
 if [ "$SYNC_ONLY" -eq 1 ]; then
