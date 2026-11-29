@@ -3,8 +3,7 @@
 Persist-and-find **web research** for local coding agents in the **DeepSeek
 Harness** web UI.
 
-npm package and GitHub repo share the name **`dsh-web-missions`**
-([`janpauldahlke/dsh-web-missions`](https://github.com/janpauldahlke/dsh-web-missions)).
+Part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** monorepo (`packages/dsh-web-missions`, npm: **`dsh-web-missions`**).
 
 A **mission** is a small, budgeted web-fetch unit: the agent pulls a handful of
 pages through a local `browser39` headless browser, every fetched page becomes
@@ -23,10 +22,10 @@ calls inside the plugin.
 | Process & port lifecycle | [`dsh-agent-processes`](https://github.com/janpauldahlke/dsh-agent-processes) |
 | NVIDIA GPU util / VRAM / power | [`dsh-gpu-monitor-nvml`](https://github.com/janpauldahlke/dsh-gpu-monitor-nvml) |
 | Local LLM endpoint / slot health | [`dsh-slot-health`](https://github.com/janpauldahlke/dsh-local-endpoint-health) |
-| Local web discovery (SearXNG / browser39 search) | [`dsh-web-discovery`](https://github.com/janpauldahlke/dsh-web-discovery) |
+| Local web discovery (Serper / SearXNG / browser39 search) | [`dsh-web-discovery`](../dsh-web-discovery) |
 
 This package: [`dsh-web-missions`](https://www.npmjs.com/package/dsh-web-missions)
-· source [`janpauldahlke/dsh-web-missions`](https://github.com/janpauldahlke/dsh-web-missions).
+· source [`the-ivory-tower/packages/dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions).
 
 Verified against DeepSeek Harness **`0.2.1-alpha.2`** (`dsh web`).
 
@@ -93,19 +92,12 @@ dsh plugin --profile web add dsh-web-missions
 # restart dsh web (or rely on live patch reload), then hard-refresh the browser
 ```
 
-### From GitHub
+### From a git checkout (monorepo developers)
 
 ```sh
-dsh plugin --profile web add github:janpauldahlke/dsh-web-missions
-```
-
-### From a git checkout (developers)
-
-```sh
-git clone https://github.com/janpauldahlke/dsh-web-missions.git
-cd dsh-web-missions
-npm install && npm run build
-dsh plugin --profile web add "$(pwd)"
+git clone https://github.com/janpauldahlke/the-ivory-tower.git
+cd the-ivory-tower
+pnpm install && pnpm --filter dsh-web-missions run build
 ```
 
 Restart (or boot) `dsh web` so the host + client faces load:

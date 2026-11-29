@@ -20,11 +20,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-web-missions.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-web-missions"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-web-missions#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-web-missions/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "scripts": {
     "build": "node build.mjs && tsc --noEmit",

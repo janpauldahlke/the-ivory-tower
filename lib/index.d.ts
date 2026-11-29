@@ -1,9 +1,9 @@
 /**
- * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.1.0`).
+ * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.0`).
  */
 
 export declare const NAME = 'the-ivory-tower'
-export declare const VERSION = '0.1.0'
+export declare const VERSION = '0.2.0'
 
 export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge'
 

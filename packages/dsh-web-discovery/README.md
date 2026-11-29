@@ -2,7 +2,7 @@
 
 **URL supply is the scarce resource.** That is the conclusion of this project!!!
 
-Discovery companion for **[`dsh-web-missions`](https://github.com/janpauldahlke/dsh-web-missions)**
+Discovery companion for **[`dsh-web-missions`](../dsh-web-missions)**
 (npm: `dsh-web-missions`). Happy-path opener for web research missions:
 the model gets candidate URLs from search engines behind a DiscoveryPort —
 the mission core only sees **URLs in / URLs out**.

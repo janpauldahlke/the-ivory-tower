@@ -18,11 +18,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-web-discovery.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-web-discovery"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-web-discovery#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-web-discovery/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "scripts": {
     "build": "node build.mjs && tsc --noEmit",

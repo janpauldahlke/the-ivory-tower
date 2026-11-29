@@ -22,11 +22,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-plates.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-plates"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-plates#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-plates/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "publishConfig": {
     "access": "public"

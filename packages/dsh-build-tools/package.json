@@ -22,12 +22,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-build-tools.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-build-tools"
   },
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-build-tools/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-build-tools#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-build-tools#readme",
   "publishConfig": {
     "access": "public"
   },

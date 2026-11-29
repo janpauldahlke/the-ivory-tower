@@ -20,11 +20,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-galley.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-galley"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-galley#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-galley/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "publishConfig": {
     "access": "public"

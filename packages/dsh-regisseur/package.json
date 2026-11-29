@@ -22,11 +22,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/janpauldahlke/dsh-regisseur.git"
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-regisseur"
   },
-  "homepage": "https://github.com/janpauldahlke/dsh-regisseur#readme",
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur#readme",
   "bugs": {
-    "url": "https://github.com/janpauldahlke/dsh-regisseur/issues"
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
   },
   "publishConfig": {
     "access": "public"

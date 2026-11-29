@@ -5,8 +5,7 @@
 Shared volatile **document workbench & typesetter** for human + agent co-authoring
 in the **[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)** (`dsh`) web and desktop UI.
 
-npm package (planned) and GitHub repo share the name `dsh-galley`
-([`janpauldahlke/dsh-galley`](https://github.com/janpauldahlke/dsh-galley)).
+Part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio monorepo (`packages/dsh-galley`, npm: `dsh-galley`).
 
 ---
 
@@ -103,20 +102,20 @@ instant local **Typst** page typesetting and deterministic exporters.
 
 ## Packaging & Sibling Suite
 
-Built with [`dsh-build-tools`](https://github.com/janpauldahlke/dsh-build-tools)
+Built with [`dsh-build-tools`](../dsh-build-tools)
 as a standard dual-face `dsh` bundle (`lib/index.js` ESM Host + `lib/client.js`
 CJS `__ModuleLoader__` Client + standalone testable `.mjs` modules for
 `node --test`).
 
 | Plugin                                                                              | Role                                                  |
 | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| [`dsh-build-tools`](https://github.com/janpauldahlke/dsh-build-tools)               | Dual-face ESM/CJS bundler + byte-diff verifier        |
-| [`dsh-web-missions`](https://github.com/janpauldahlke/dsh-web-missions)             | Budgeted, receipted local web research                |
-| [`dsh-web-discovery`](https://github.com/janpauldahlke/dsh-web-discovery)           | Local search URL supplier (browser39 / SearXNG)       |
-| [`dsh-memento`](https://github.com/janpauldahlke/dsh-memento)                       | Human-curated bounded session memory                  |
-| [`dsh-local-long-horizon`](https://github.com/janpauldahlke/dsh-local-long-horizon) | Host-owned multi-step task status board               |
+| [`dsh-build-tools`](../dsh-build-tools)                                             | Dual-face ESM/CJS bundler + byte-diff verifier        |
+| [`dsh-web-missions`](../dsh-web-missions)                                           | Budgeted, receipted local web research                |
+| [`dsh-web-discovery`](../dsh-web-discovery)                                         | Local search URL supplier (Serper / browser39 / SearXNG) |
+| [`dsh-fundus`](../dsh-fundus)                                                       | SQLite FTS5 + SHA-256 archive & verbatim quote verifier |
+| [`dsh-plates`](../dsh-plates)                                                       | Deterministic vector timelines, charts, flows & exercises |
 | `dsh-galley`                                                                        | Shared volatile document workbench & Typst typesetter |
-| `dsh-galley-templates`                                                              | Selectable domain template packs (`teaching-de`, `academic`, …) via `ctx.galley` |
+| [`dsh-galley-templates`](../dsh-galley-templates)                                   | Selectable domain template packs (`teaching-de`, `academic`, …) via `ctx.galley` |
 
 ---
 

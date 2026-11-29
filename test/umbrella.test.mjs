@@ -15,7 +15,7 @@ import {
 describe('the-ivory-tower umbrella package', () => {
   it('exports frozen 9-organ Studio manifest and health probe', () => {
     assert.equal(NAME, 'the-ivory-tower')
-    assert.equal(VERSION, '0.1.0')
+    assert.equal(VERSION, '0.2.0')
     assert.equal(STUDIO_ORGANS.length, 9)
     assert.equal(Object.isFrozen(STUDIO_ORGANS), true)
     assert.deepEqual(STUDIO_MODES, ['plan', 'build', 'review'])
@@ -74,7 +74,7 @@ describe('the-ivory-tower umbrella package', () => {
   it('whitelists only public code & README in package.json files (hiding internal operator/packages/scripts)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     assert.equal(pkg.name, 'the-ivory-tower')
-    assert.equal(pkg.version, '0.1.0')
+    assert.equal(pkg.version, '0.2.0')
     assert.deepEqual(pkg.files, ['lib', 'README.md', 'LICENSE'])
     for (const internal of ['operator', 'techtalk', 'ARCHITECTURE.md', 'BACKLOG.md', 'packages', 'scripts', 'docs']) {
       assert.equal(pkg.files.includes(internal), false, `${internal} must not ship in root npm tarball`)
