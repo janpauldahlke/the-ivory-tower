@@ -1,0 +1,76 @@
+{
+  "name": "dsh-morgue",
+  "version": "0.1.0",
+  "description": "Tamper-evident editorial compliance ledger & deterministic Redux action-replay organ (Redaktionsarchiv) for DeepSeek Harness: SHA-256 hash-chained Studio events, zero-token audit trail, and EU AI Act provenance certificates.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.mjs",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-morgue"
+  },
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-morgue#readme",
+  "bugs": {
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node build.mjs && tsc --noEmit",
+    "prepare": "node build.mjs",
+    "prepublishOnly": "npm run build && npm test",
+    "test": "node build.mjs && node --test \"test/**/*.test.mjs\""
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek-harness-plugin",
+    "dsh",
+    "cordis",
+    "cordis-plugin",
+    "ivory-tower",
+    "compliance",
+    "audit-log",
+    "event-sourcing",
+    "redux-replay",
+    "sha256-hash-chain",
+    "provenance",
+    "eu-ai-act"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dsh-build-tools": "^0.2.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "author": {
+    "name": "Jan (HagbardCeline)",
+    "email": "janpauldahlke@gmail.com"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}
