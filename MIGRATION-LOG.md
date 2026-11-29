@@ -61,3 +61,11 @@
   - Removed legacy standalone `packages/dsh-ivory-shell/package-lock.json` in favor of root `pnpm-lock.yaml`.
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-ivory-shell/lib` after build returned **`0` changed bytes**.
 - **Receipts:** `build` + `tsc --noEmit` green; `30/30` tests green (`112 ms`); `compare-pack.mjs --brick dsh-ivory-shell` green (`13` files exact match).
+
+## Brick #8 — `dsh-regisseur@0.1.2` (`8d6bf9d`)
+- **Import:** `wave1/dsh-regisseur-imported` — 5 commits preserved; git tree SHA `5f48ce070cae5cca6038bb177f03b87844d8418b` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-regisseur/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-regisseur/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-regisseur/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `21/21` tests green (`118 ms`); `compare-pack.mjs --brick dsh-regisseur` green (`13` files exact match).
