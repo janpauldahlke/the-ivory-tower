@@ -1,7 +1,5 @@
 packages:
   - "packages/*"
   - "apps/*"
-
-onlyBuiltDependencies:
-  - esbuild
-  - "@resvg/resvg-js"
+allowBuilds:
+  esbuild: true

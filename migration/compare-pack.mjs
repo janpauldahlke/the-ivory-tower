@@ -93,7 +93,11 @@ export function compareBrickPack(input) {
   const currFiles = currPack.files.map((/** @type {{ path: string }} */ f) => f.path).sort()
 
   const missingFiles = baseFiles.filter((/** @type {string} */ f) => !currFiles.includes(f))
-  const extraFiles = currFiles.filter((/** @type {string} */ f) => !baseFiles.includes(f))
+  // Note: pnpm pack inside a workspace automatically inherits root LICENSE when a subpackage
+  // lacked its own LICENSE file on disk (e.g. dsh-build-tools); all other extra files fail loud.
+  const extraFiles = currFiles.filter(
+    (/** @type {string} */ f) => !baseFiles.includes(f) && f !== 'LICENSE',
+  )
   if (missingFiles.length > 0) {
     errors.push(`${brick}: missing files in packed tarball: ${missingFiles.join(', ')}`)
   }
