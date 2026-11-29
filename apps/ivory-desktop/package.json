@@ -14,7 +14,7 @@
   "scripts": {
     "generate:icon": "node ./scripts/generate-icon.mjs",
     "stage:runtime": "node ./scripts/stage-runtime.mjs",
-    "dev": "electron .",
+    "dev": "electron . --no-sandbox",
     "smoke": "IVORY_DESKTOP_SMOKE=1 electron . --no-sandbox",
     "package:dir": "node ./scripts/stage-runtime.mjs && electron-builder --dir --publish never",
     "package:linux": "node ./scripts/stage-runtime.mjs && electron-builder --linux AppImage --publish never",
