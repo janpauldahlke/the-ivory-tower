@@ -57,14 +57,14 @@ Move all **10 shipped Studio packages** (`9` core runtime organs + `dsh-build-to
 |---:|---|---|---:|---|---:|:---:|:---:|:---:|
 | 1 | `dsh-build-tools` | `dsh-build-tools` | `0.2.0` | `6327dc1` | `8` (+root `LICENSE`) | ☑ | ☑ | ☑ |
 | 2 | `dsh-galley` | `dsh-galley` | `0.2.7` | `8eb6c93` | `23` | ☑ | ☑ | ☑ |
-| 3 | `dsh-fundus` | `dsh-fundus` | `0.1.5` | `f2ef444` | `13` | ☐ | ☐ | ☐ |
-| 4 | `dsh-plates` | `dsh-plates` | `0.1.3` | `345a184` | `13` | ☐ | ☐ | ☐ |
-| 5 | `dsh-compaction-studio` | `dsh-compaction-studio` | `0.1.1` | `2cae1d5` | `13` | ☐ | ☐ | ☐ |
-| 6 | `dsh-galley-templates` | `dsh-galley-templates` | `0.1.0` | `dc6cf24` | `10` | ☐ | ☐ | ☐ |
-| 7 | `dsh-ivory-shell` | `dsh-ivory-shell` | `0.1.2` | `c0b3229` | `13` | ☐ | ☐ | ☐ |
-| 8 | `dsh-regisseur` | `dsh-regisseur` | `0.1.2` | `8d6bf9d` | `13` | ☐ | ☐ | ☐ |
-| 9 | `dsh-web-missions` | `dsh-web-missions` | `1.0.0` | `ad252bc` | `15` | ☐ | ☐ | ☐ |
-| 10 | `dsh-web-discovery` | `dsh-web-discovery` | `1.1.0` | `ecc1753` | `10` | ☐ | ☐ | ☐ |
+| 3 | `dsh-fundus` | `dsh-fundus` | `0.1.5` | `f2ef444` | `13` | ☑ | ☑ | ☑ |
+| 4 | `dsh-plates` | `dsh-plates` | `0.1.3` | `345a184` | `13` | ☑ | ☑ | ☑ |
+| 5 | `dsh-compaction-studio` | `dsh-compaction-studio` | `0.1.1` | `2cae1d5` | `13` | ☑ | ☑ | ☑ |
+| 6 | `dsh-galley-templates` | `dsh-galley-templates` | `0.1.0` | `dc6cf24` | `10` | ☑ | ☑ | ☑ |
+| 7 | `dsh-ivory-shell` | `dsh-ivory-shell` | `0.1.2` | `c0b3229` | `13` | ☑ | ☑ | ☑ |
+| 8 | `dsh-regisseur` | `dsh-regisseur` | `0.1.2` | `8d6bf9d` | `13` | ☑ | ☑ | ☑ |
+| 9 | `dsh-web-missions` | `dsh-web-missions` | `1.0.0` | `ad252bc` | `15` | ☑ | ☑ | ☑ |
+| 10 | `dsh-web-discovery` | `dsh-web-discovery` | `1.1.0` | `ecc1753` | `10` | ☑ | ☑ | ☑ |
 
 ---
 

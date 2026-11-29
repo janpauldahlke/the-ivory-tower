@@ -163,3 +163,15 @@ fe72cb8 docs hygiene
 d32efa9 release: 1.1.0 — Serper primary discovery engine.
 932319e fix: prefer profile SERPER_API_KEY over cwd config.
 ```
+
+## Phase 5 — Quarantined Historical M0 Specs & Close-Out
+- Created `archive/README.md` (`FROZEN HISTORICAL ARCHIVE — DO NOT READ FOR ACTIVE WORK`).
+- Copied only the 7 founding M0/M1 design records into `archive/m0-specs/` (never `ENV.md`, `STATUS.md`, or `HANDOVER-*`):
+  - `dsh-galley/agent/spec/*.md` → `archive/m0-specs/dsh-galley/` (5 files)
+  - `dsh-fundus/agent/SPEC.md` → `archive/m0-specs/dsh-fundus-m0-spec.md`
+  - `dsh-plates/agent/SPEC.md` → `archive/m0-specs/dsh-plates-m0-spec.md`
+  - `dsh-ivory-shell/agent/SPEC.md` → `archive/m0-specs/dsh-ivory-shell-m0-spec.md`
+  - `dsh-regisseur/agent/SPEC.md` → `archive/m0-specs/dsh-regisseur-m0-spec.md`
+  - `dsh-web-discovery/agent/DECISIONS.md` → `archive/m0-specs/dsh-web-discovery-decisions.md`
+  - `dsh-web-missions/agent/PLAN.md` → `archive/m0-specs/dsh-web-missions-plan.md`
+- Checked off `[x]` (`☑`) for bricks `#3..#10` in `MONOREPO_MIGRATION.md` §3 (all 10 rows complete).
