@@ -21,3 +21,11 @@
   - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-galley/lib` after `pnpm --filter dsh-galley run build` returned **`0` changed bytes** across all 10 files (`index.js`, `client.js`, `typst-render.mjs`, `galley-core.mjs`, `galley-pane.mjs` + `.map` files).
   - **`.tgz` Manifest Rewrite Check:** Verified `pnpm pack` rewrites `"dsh-build-tools": "workspace:*"` → `"0.2.0"` inside `dsh-galley-0.2.7.tgz`.
 - **Receipts:** `build` + `tsc --noEmit` green; `116/116` tests green (`846 ms`, incl. NativeArm, WasmArm, Resvg, `.docx` OOXML, HTTP, Proposal Gate); `compare-pack.mjs --brick dsh-galley` green (`23` files exact match).
+
+## Brick #3 — `dsh-fundus@0.1.5` (`f2ef444`)
+- **Import:** `wave1/dsh-fundus-imported` — 10 commits preserved; git tree SHA `2a54d62cd891ed834b8da2cc4ba05e635255db25` matched Phase-0 baseline identically.
+- **Workspace Wiring Deltas (`packages/dsh-fundus/`):**
+  - `package.json#devDependencies`: `"dsh-build-tools": "^0.2.0"` → `"workspace:*"`; pinned `"esbuild": "0.25.12"` and `"typescript": "5.9.3"`.
+  - Removed legacy standalone `packages/dsh-fundus/package-lock.json` in favor of root `pnpm-lock.yaml`.
+  - **`lib/` Byte-Parity Check:** `git diff --stat -- packages/dsh-fundus/lib` after build returned **`0` changed bytes**.
+- **Receipts:** `build` + `tsc --noEmit` green; `28/28` tests green (`156 ms`); `compare-pack.mjs --brick dsh-fundus` green (`13` files exact match).
