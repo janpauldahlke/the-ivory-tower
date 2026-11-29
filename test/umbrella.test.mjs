@@ -28,7 +28,7 @@ describe('the-ivory-tower umbrella package', () => {
     ])
 
     const galley = getStudioOrgan('dsh-galley')
-    assert.equal(galley?.version, '0.2.7')
+    assert.equal(galley?.version, '0.2.8')
     assert.equal(galley?.serviceKey, 'galley')
     assert.equal(getStudioOrgan('nonexistent-pkg'), null)
 

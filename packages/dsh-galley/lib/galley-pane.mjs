@@ -147,6 +147,7 @@ var GALLEY_I18N = {
       groupPrefix: "Group: ",
       namePrefix: "Name: ",
       taskPrefix: "Task",
+      adaptedCitationPrefix: "Adapted from: ",
       defaultColophon: "Typeset with dsh-galley",
       euAiReviewedColophon: "AI-assisted & expert-reviewed",
       euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
@@ -180,7 +181,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Save as Template",
       overflowOverTarget: (lines, tp) => `+${lines} lines over ${tp} ${tp === 1 ? "page" : "pages"}`,
       overflowGeneric: (lines) => `+${lines} lines overflow`,
-      overflowHint: "Trim text or raise target pages"
+      overflowHint: "Trim text or raise target pages",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -192,6 +196,7 @@ var GALLEY_I18N = {
       groupPrefix: "Klasse: ",
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
+      adaptedCitationPrefix: "Vereinfacht nach: ",
       defaultColophon: "Gesetzt mit dsh-galley",
       euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
       euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
@@ -225,7 +230,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Als Vorlage speichern",
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen \xFCber ${tp} ${tp === 1 ? "Seite" : "Seiten"}`,
       overflowGeneric: (lines) => `+${lines} Zeilen \xDCberlauf`,
-      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen"
+      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   }
 };
@@ -526,7 +534,30 @@ function hitBandToPercentRect(band, pageHeightPt) {
     heightPct: Math.round(Math.max(1.2, rawBottom - rawTop) * 100) / 100
   };
 }
+var PAPER_ZOOM_PRESETS = [75, 100, 125, 150, 175, 200];
+function isPaperZoomPercent(z) {
+  return z !== "fit";
+}
+function stepPaperZoom(current, direction) {
+  if (current === "fit") return direction > 0 ? 100 : 75;
+  const idx = PAPER_ZOOM_PRESETS.indexOf(current);
+  if (idx < 0) return current;
+  const next = PAPER_ZOOM_PRESETS[idx + direction];
+  return next ?? current;
+}
+function paperZoomFromWheelDelta(current, deltaY) {
+  if (deltaY === 0) return current;
+  return stepPaperZoom(current, deltaY < 0 ? 1 : -1);
+}
+function paperPageWidthStyle(zoom, baseMaxWidth) {
+  if (zoom === "fit") return { width: "100%", maxWidth: `${baseMaxWidth}px` };
+  return { width: `${Math.round(baseMaxWidth * zoom / 100)}px`, maxWidth: "none" };
+}
+function paperZoomLabel(zoom, fitLabel = "Fit") {
+  return zoom === "fit" ? fitLabel : `${zoom}%`;
+}
 export {
+  PAPER_ZOOM_PRESETS,
   POLL_CATCHUP_MS,
   POLL_HIDDEN_MS,
   POLL_IDLE_MS,
@@ -542,9 +573,14 @@ export {
   flattenBlockPreview,
   formatOverflowBanner,
   hitBandToPercentRect,
+  isPaperZoomPercent,
   nextPollDelayMs,
+  paperPageWidthStyle,
+  paperZoomFromWheelDelta,
+  paperZoomLabel,
   reconcileDraftBuffer,
   shortCwdLabel,
+  stepPaperZoom,
   withCwdQuery
 };
 //# sourceMappingURL=galley-pane.mjs.map

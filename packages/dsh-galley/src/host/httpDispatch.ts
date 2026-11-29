@@ -614,16 +614,31 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         return
       }
 
-      // 3. Route-only ops: annotate-add / annotate-resolve / annotate-unresolve
-      if (op === 'annotate-add' || op === 'annotate-resolve' || op === 'annotate-unresolve') {
-        const action = op === 'annotate-add' ? 'add' : op === 'annotate-resolve' ? 'resolve' : 'unresolve'
+      // 3. Route-only ops: annotate-add / annotate-edit / annotate-remove / annotate-resolve / annotate-unresolve
+      if (
+        op === 'annotate-add' ||
+        op === 'annotate-edit' ||
+        op === 'annotate-remove' ||
+        op === 'annotate-resolve' ||
+        op === 'annotate-unresolve'
+      ) {
+        const action =
+          op === 'annotate-add'
+            ? 'add'
+            : op === 'annotate-edit'
+              ? 'edit'
+              : op === 'annotate-remove'
+                ? 'remove'
+                : op === 'annotate-resolve'
+                  ? 'resolve'
+                  : 'unresolve'
         const annRes = await galleyAnnotate(deps, {
           packetId: pid,
           blockId: String(body.blockId ?? ''),
           action,
           author: source,
-          body: (body.body as string | undefined) ?? '',
-          ...(body.provenance !== undefined ? { provenance: body.provenance as SourceProvenance } : {}),
+          ...(body.body !== undefined ? { body: body.body as string } : op === 'annotate-add' ? { body: '' } : {}),
+          ...(body.provenance !== undefined ? { provenance: body.provenance as SourceProvenance | null } : {}),
           annotationId: typeof body.annotationId === 'string' ? body.annotationId : undefined,
         })
         if (!annRes.ok) {

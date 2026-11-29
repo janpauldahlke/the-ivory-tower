@@ -13,12 +13,20 @@ import { PLUGIN, VERSION } from '../shared/types.ts'
 import { DE_MESSAGES, EN_MESSAGES } from '../shared/i18n.ts'
 import { IVORY_THEME_TOKENS, buildIvoryStylesheet } from '../core/theme.ts'
 import {
+  COURSE_SELECT_REFRESH_THROTTLE_MS,
+  UI_ZOOM_FACTORS,
+  UI_ZOOM_STORAGE_KEY,
+  applyUiZoomFactor,
   createIvoryDeskStore,
+  createThrottledFn,
+  getIvoryDesktopBridge,
   insertComposerMention,
   openCourseConversation,
   readCurrentLocale,
+  readStoredZoomFactor,
   restoreMainConversationPanel,
   safeClientGet,
+  syncCourseTitleToDesktop,
 } from './deskClient.ts'
 import { IvoryBrandMark, IvoryHeroBrandMark, createIvoryBrandName } from './Brand.tsx'
 import { createStudioShelf } from './StudioShelf.tsx'
@@ -38,17 +46,25 @@ export const name = PLUGIN
 export const inject = ['slots', 'theme', 'locale']
 export {
   AUTO_FOLLOW_STORAGE_KEY,
+  COURSE_SELECT_REFRESH_THROTTLE_MS,
+  UI_ZOOM_FACTORS,
+  UI_ZOOM_STORAGE_KEY,
+  applyUiZoomFactor,
   createIvoryDeskStore,
   createStatusBar,
   createStudioShelf,
+  createThrottledFn,
   formatLiveStagePill,
+  getIvoryDesktopBridge,
   insertComposerMention,
   isManualRightbarTabTarget,
   openCourseConversation,
   readAutoFollowPref,
   readCurrentLocale,
+  readStoredZoomFactor,
   restoreMainConversationPanel,
   shouldTriggerAutoFollow,
+  syncCourseTitleToDesktop,
   writeAutoFollowPref,
 }
 

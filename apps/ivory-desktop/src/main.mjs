@@ -1,11 +1,12 @@
 // The Ivory Tower — Zero-Fork Electron Desktop Shell (`apps/ivory-desktop`).
 //
 // Spawns `@deepseek-ai/dsh` (`web --port 0 --no-open`) as a managed child process
-// using Electron's own Node 24 runtime (`ELECTRON_RUN_AS_NODE=1`), seeds a
-// zero-symlink 9-organ Studio profile (incl. baked-in Pauline / Studio AI preset)
-// into OS userData, offers a 1-field Studio Key welcome card when unkeyed, and
-// mounts the Studio inside a Paper-themed (`#FAF7F2`) BrowserWindow.
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+// using Electron's own Node 24 runtime (`ELECTRON_RUN_AS_NODE=1`), seeds/updates a
+// zero-symlink 9-organ Studio profile (incl. Pauline primary + `pauline-compact`
+// sidecar sharing 1 single key, plus optional Serper key), persists HiDPI zoom,
+// syncs Course window titles, and gates diagnostic window screenshots behind a
+// native OS confirmation dialog.
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -15,9 +16,16 @@ import { fileURLToPath } from 'node:url'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
 const IS_SMOKE = process.env.IVORY_DESKTOP_SMOKE === '1'
+const DESKTOP_ID = 'io.github.janpauldahlke.ivorytower.desktop'
 
 const PAPER_BG = '#FAF7F2'
 const INK_FG = '#1C1917'
+const ZOOM_PRESETS = [1.0, 1.1, 1.25, 1.4]
+
+app.setName('Ivory Tower')
+if (typeof app.setDesktopName === 'function') {
+  app.setDesktopName(`${DESKTOP_ID}.desktop`)
+}
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null
@@ -25,6 +33,7 @@ let mainWindow = null
 let hostChild = null
 /** @type {string | null} */
 let activeHostOrigin = null
+let activeCourseTitle = ''
 let isQuitting = false
 let onboardingGateOpen = false
 /** @type {(() => void) | null} */
@@ -51,6 +60,17 @@ function resolveBundledResourcesRoot() {
   return join(APP_ROOT, '.staged')
 }
 
+function resolveWindowIcon(resourcesRoot) {
+  const candidates = [join(resourcesRoot, 'icon.png'), join(APP_ROOT, 'build', 'icon.png')]
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      const img = nativeImage.createFromPath(p)
+      if (!img.isEmpty()) return img
+    }
+  }
+  return null
+}
+
 function resolveUserPaths() {
   const dshHome = process.env.DSH_IVORY_HOME || join(app.getPath('userData'), 'dsh-home')
   const legacyCourses = join(homedir(), 'IvoryTower', 'Courses')
@@ -58,6 +78,35 @@ function resolveUserPaths() {
     process.env.IVORY_COURSES_ROOT ||
     (existsSync(legacyCourses) ? legacyCourses : join(app.getPath('documents'), 'IvoryTower', 'Courses'))
   return { dshHome, coursesRoot }
+}
+
+function clampZoomFactor(raw) {
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return 1.0
+  return Math.round(Math.min(2.0, Math.max(0.8, n)) * 100) / 100
+}
+
+function readDesktopPrefs(dshHome) {
+  const p = join(dshHome, 'desktop-prefs.json')
+  if (!existsSync(p)) return { zoomFactor: 1.0 }
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'))
+    return {
+      zoomFactor: clampZoomFactor(parsed?.zoomFactor ?? 1.0),
+    }
+  } catch {
+    return { zoomFactor: 1.0 }
+  }
+}
+
+function writeDesktopPrefs(dshHome, nextPrefs) {
+  mkdirSync(dshHome, { recursive: true })
+  const p = join(dshHome, 'desktop-prefs.json')
+  const safe = {
+    zoomFactor: clampZoomFactor(nextPrefs?.zoomFactor ?? 1.0),
+  }
+  writeFileSync(p, `${JSON.stringify(safe, null, 2)}\n`, 'utf8')
+  return safe
 }
 
 function readOnboardingMeta(seedDir) {
@@ -90,6 +139,7 @@ function parseDotEnvFile(envPath) {
 }
 
 function writeDotEnvKey(dshHome, keyName, keyValue) {
+  mkdirSync(dshHome, { recursive: true })
   const envPath = join(dshHome, '.env')
   const existing = existsSync(envPath) ? readFileSync(envPath, 'utf8').split(/\r?\n/) : []
   const prefix = `${keyName}=`
@@ -165,16 +215,23 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
 
   const seedHomePatch = join(seedDir, 'cordis.patch.yml')
   const userHomePatch = join(dshHome, 'cordis.patch.yml')
-  const needsPresetUpgrade =
-    onboardingMeta?.providerId &&
-    existsSync(userHomePatch) &&
-    !readFileSync(userHomePatch, 'utf8').includes(`${onboardingMeta.providerId}:`)
+  const expectedCompactProvider =
+    onboardingMeta?.compactProviderId ||
+    (onboardingMeta?.providerId ? `${onboardingMeta.providerId}-compact` : null)
 
-  if (existsSync(seedHomePatch) && (!existsSync(userHomePatch) || needsPresetUpgrade)) {
+  const homePatchText = existsSync(userHomePatch) ? readFileSync(userHomePatch, 'utf8') : ''
+  const needsPresetUpgrade = Boolean(
+    onboardingMeta?.providerId &&
+      (!homePatchText.includes(`${onboardingMeta.providerId}:`) ||
+        (expectedCompactProvider && !homePatchText.includes(`${expectedCompactProvider}:`))),
+  )
+  const stampChanged = seedStamp !== userStamp
+
+  if (existsSync(seedHomePatch) && (!existsSync(userHomePatch) || stampChanged || needsPresetUpgrade)) {
     cpSync(seedHomePatch, userHomePatch)
   }
 
-  if (!existsSync(webPkgJson) || seedStamp !== userStamp || needsPresetUpgrade) {
+  if (!existsSync(webPkgJson) || stampChanged || needsPresetUpgrade) {
     mkdirSync(join(dshHome, 'profiles', 'web'), { recursive: true })
     if (existsSync(join(seedDir, 'tarballs'))) {
       rmSync(join(dshHome, 'tarballs'), { recursive: true, force: true })
@@ -190,10 +247,19 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
     }
     const seedWebPatch = join(seedDir, 'profiles', 'web', 'cordis.patch.yml')
     const userWebPatch = join(dshHome, 'profiles', 'web', 'cordis.patch.yml')
-    if (existsSync(seedWebPatch) && (!existsSync(userWebPatch) || needsPresetUpgrade)) {
+    if (existsSync(seedWebPatch)) {
       cpSync(seedWebPatch, userWebPatch)
     }
     writeFileSync(userStampFile, `${seedStamp}\n`, 'utf8')
+  }
+
+  // Seed optional default Serper key if bundled in private Pauline profile and not yet configured
+  const serperEnvName = onboardingMeta?.serperApiKeyEnv || 'SERPER_API_KEY'
+  if (
+    onboardingMeta?.defaultSerperApiKey &&
+    !hasConfiguredKey(dshHome, serperEnvName)
+  ) {
+    writeDotEnvKey(dshHome, serperEnvName, onboardingMeta.defaultSerperApiKey)
   }
 }
 
@@ -238,28 +304,50 @@ function buildStatusDataUrl(title, subtitle, detail = '') {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
+function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = false } = {}) {
   const esc = (s) =>
     String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const isDe = (meta?.locale || 'de').startsWith('de')
   const heading = hasExisting
     ? isDe
       ? 'Studio-Schlüssel aktualisieren'
-      : 'Update Studio API Key'
+      : 'Update Studio API Keys'
     : isDe
       ? 'Willkommen im Ivory Tower'
       : 'Welcome to Ivory Tower'
   const lead = isDe
-    ? `Dein Profil „${meta.displayName}“ (${meta.assistantDisplayName} + schnelle Kontext-Kompaktierung) ist fertig eingerichtet. Füge einmalig deinen persönlichen Schlüssel ein:`
-    : `Your profile "${meta.displayName}" (${meta.assistantDisplayName} + fast context compaction) is pre-configured. Paste your personal key once to begin:`
-  const btnText = isDe ? 'Studio starten' : 'Start Studio'
+    ? `Dein Profil „${meta.displayName}“ (${meta.assistantDisplayName} + automatische Kontext-Kompaktierung) ist fertig eingerichtet.`
+    : `Your profile "${meta.displayName}" (${meta.assistantDisplayName} + automatic context compaction) is pre-configured.`
+  const keyLabel = isDe ? 'Studio-KI-Schlüssel (Hauptschlüssel)' : 'Studio AI Key (Primary)'
+  const keyPlaceholder = hasExisting
+    ? isDe
+      ? 'Leer lassen, um bestehenden Schlüssel zu behalten…'
+      : 'Leave blank to keep existing key…'
+    : 'sk-...'
+  const serperLabel = isDe
+    ? 'Optional: Web-Suche Schlüssel (Serper.dev — für schnelle Quellen-Suche)'
+    : 'Optional: Web Search Key (Serper.dev — fast web discovery)'
+  const serperPlaceholder = hasSerper
+    ? isDe
+      ? 'Bereits gespeichert (leer lassen zum Behalten)'
+      : 'Already saved (leave blank to keep)'
+    : isDe
+      ? 'Optionaler Serper-Schlüssel…'
+      : 'Optional Serper API key…'
+  const btnText = hasExisting
+    ? isDe
+      ? 'Speichern & Studio öffnen'
+      : 'Save & Open Studio'
+    : isDe
+      ? 'Studio starten'
+      : 'Start Studio'
   const skipText = hasExisting
     ? isDe
       ? 'Abbrechen — zurück zum Studio'
       : 'Cancel — return to Studio'
     : isDe
-      ? 'Überspringen (später in den Einstellungen eintragen)'
-      : 'Skip (configure later in Settings)'
+      ? 'Überspringen (später eintragen)'
+      : 'Skip (configure later)'
 
   const html = `<!doctype html>
 <html lang="${isDe ? 'de' : 'en'}">
@@ -274,7 +362,7 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
     display: flex; align-items: center; justify-content: center;
   }
   .card {
-    width: 520px; max-width: 92vw; padding: 38px 42px; background: #EFE9DF;
+    width: 540px; max-width: 92vw; padding: 36px 40px; background: #EFE9DF;
     border: 1px solid #E3DCD0; border-radius: 14px;
     box-shadow: 0 12px 34px rgba(28, 25, 23, 0.07);
   }
@@ -285,22 +373,23 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
   }
   h1 {
     font-family: Georgia, "Liberation Serif", serif;
-    font-size: 23px; font-weight: 600; margin: 0 0 12px; text-align: center;
+    font-size: 23px; font-weight: 600; margin: 0 0 10px; text-align: center;
   }
-  p.lead { font-size: 14px; color: #57534E; margin: 0 0 22px; line-height: 1.55; text-align: center; }
-  .field-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  p.lead { font-size: 14px; color: #57534E; margin: 0 0 20px; line-height: 1.55; text-align: center; }
+  label.lbl { display: block; font-size: 12.5px; font-weight: 600; color: #44403C; margin: 0 0 6px; }
+  .field-row { display: flex; gap: 8px; margin-bottom: 14px; }
   input {
-    flex: 1; padding: 11px 14px; font-size: 14px; border-radius: 8px;
+    flex: 1; padding: 10px 13px; font-size: 13.5px; border-radius: 8px;
     border: 1px solid #D1C8B8; background: #FAF7F2; color: #1C1917;
     outline: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   input:focus { border-color: #3D6B4F; box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.18); }
   button.toggle {
     padding: 0 12px; border-radius: 8px; border: 1px solid #D1C8B8;
-    background: #FAF7F2; color: #57534E; cursor: pointer; font-size: 13px;
+    background: #FAF7F2; color: #57534E; cursor: pointer; font-size: 12.5px;
   }
   button.primary {
-    width: 100%; padding: 12px 18px; border-radius: 8px; border: none;
+    width: 100%; padding: 12px 18px; border-radius: 8px; border: none; margin-top: 4px;
     background: #3D6B4F; color: #FAF7F2; font-size: 14.5px; font-weight: 600;
     cursor: pointer; transition: opacity 0.15s;
   }
@@ -321,9 +410,14 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
     <div class="brand">IVORY TOWER</div>
     <h1>${esc(heading)}</h1>
     <p class="lead">${esc(lead)}</p>
+    <label class="lbl" for="k">${esc(keyLabel)}</label>
     <div class="field-row">
-      <input id="k" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." autofocus />
+      <input id="k" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(keyPlaceholder)}" autofocus />
       <button type="button" class="toggle" id="tog">Show</button>
+    </div>
+    <label class="lbl" for="sk">${esc(serperLabel)}</label>
+    <div class="field-row">
+      <input id="sk" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(serperPlaceholder)}" />
     </div>
     <button type="submit" class="primary" id="sub">${esc(btnText)}</button>
     <div class="err" id="err"></div>
@@ -331,6 +425,7 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
   </form>
   <script>
     const k = document.getElementById('k');
+    const sk = document.getElementById('sk');
     const tog = document.getElementById('tog');
     const sub = document.getElementById('sub');
     const err = document.getElementById('err');
@@ -338,6 +433,7 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
     tog.onclick = () => {
       const hidden = k.type === 'password';
       k.type = hidden ? 'text' : 'password';
+      sk.type = hidden ? 'text' : 'password';
       tog.textContent = hidden ? 'Hide' : 'Show';
     };
     document.getElementById('f').onsubmit = async (e) => {
@@ -347,7 +443,7 @@ function buildKeyOnboardingDataUrl(meta, hasExisting = false) {
       const prev = sub.textContent;
       sub.textContent = 'Prüfe Verbindung…';
       try {
-        const res = await window.__IVORY_DESKTOP__.submitStudioKey(k.value);
+        const res = await window.__IVORY_DESKTOP__.submitStudioKey(k.value, sk.value);
         if (!res || !res.ok) {
           err.textContent = (res && res.error) || 'Ungültiger Schlüssel.';
           err.style.display = 'block';
@@ -402,7 +498,9 @@ async function verifyKeyAgainstGateway(baseURL, apiKey) {
 
 async function promptForStudioKey(win, dshHome, meta, hasExisting = false) {
   onboardingGateOpen = true
-  await win.loadURL(buildKeyOnboardingDataUrl(meta, hasExisting))
+  const serperEnv = meta?.serperApiKeyEnv || 'SERPER_API_KEY'
+  const hasSerper = hasConfiguredKey(dshHome, serperEnv)
+  await win.loadURL(buildKeyOnboardingDataUrl(meta, { hasExisting, hasSerper }))
   await new Promise((resolveDone) => {
     onboardingDoneResolver = () => {
       onboardingGateOpen = false
@@ -521,13 +619,18 @@ async function stopDshHost() {
   })
 }
 
-function installMenu({ coursesRoot, dshHome, onboardingMeta, onChangeKey, onReload }) {
+function syncWindowTitle() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setTitle(activeCourseTitle ? `${activeCourseTitle} — Ivory Tower` : 'Ivory Tower')
+}
+
+function installMenu({ coursesRoot, dshHome, onboardingMeta, currentZoom, applyZoom, onChangeKey, onReload }) {
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const fileItems = [
     ...(onboardingMeta
       ? [
           {
-            label: 'Studio-Schlüssel ändern… (API Key)',
+            label: 'Studio-Schlüssel ändern… (API Keys)',
             accelerator: 'CmdOrCtrl+Shift+K',
             click: () => {
               void onChangeKey()
@@ -559,6 +662,15 @@ function installMenu({ coursesRoot, dshHome, onboardingMeta, onChangeKey, onRelo
     { type: 'separator' },
     process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' },
   ]
+
+  const zoomScaleItems = ZOOM_PRESETS.map((factor) => ({
+    label: `Text- & UI-Größe: ${Math.round(factor * 100)}%${factor === 1.25 ? ' (HiDPI)' : ''}`,
+    type: 'radio',
+    checked: Math.abs(currentZoom - factor) < 0.03,
+    click: () => {
+      applyZoom(factor)
+    },
+  }))
 
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const template = [
@@ -594,9 +706,23 @@ function installMenu({ coursesRoot, dshHome, onboardingMeta, onChangeKey, onRelo
     {
       label: 'View',
       submenu: [
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        ...zoomScaleItems,
+        { type: 'separator' },
+        {
+          label: 'Standardgröße (100%)',
+          accelerator: 'CmdOrCtrl+0',
+          click: () => applyZoom(1.0),
+        },
+        {
+          label: 'Vergrößern (+10%)',
+          accelerator: 'CmdOrCtrl+=',
+          click: () => applyZoom(currentZoom + 0.1),
+        },
+        {
+          label: 'Verkleinern (-10%)',
+          accelerator: 'CmdOrCtrl+-',
+          click: () => applyZoom(currentZoom - 0.1),
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         { role: 'toggleDevTools' },
@@ -633,6 +759,13 @@ async function runSmokeVerification(readyUrl, win) {
   console.log(`[ivory-desktop-smoke] ALL 5 STUDIO ORGANS VERIFIED LIVE AT ${origin}`)
 }
 
+function cleanSecretInput(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^[A-Z0-9_]+=/i, '')
+    .replace(/^["']|["']$/g, '')
+}
+
 async function bootStudioApp() {
   const resourcesRoot = resolveBundledResourcesRoot()
   const dshBinPath = join(resourcesRoot, 'dsh-cli', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
@@ -640,27 +773,50 @@ async function bootStudioApp() {
   const onboardingMeta = readOnboardingMeta(seedDir)
   const { dshHome, coursesRoot } = resolveUserPaths()
   mkdirSync(coursesRoot, { recursive: true })
+  let prefs = readDesktopPrefs(dshHome)
 
-  // Register guarded onboarding IPC handlers once
-  ipcMain.removeHandler('ivory:submit-studio-key')
-  ipcMain.removeHandler('ivory:skip-studio-key')
+  // Register guarded IPC handlers once
+  for (const ch of [
+    'ivory:submit-studio-key',
+    'ivory:skip-studio-key',
+    'ivory:get-zoom-factor',
+    'ivory:set-zoom-factor',
+    'ivory:set-course-title',
+    'ivory:capture-window-png',
+  ]) {
+    ipcMain.removeHandler(ch)
+  }
 
-  ipcMain.handle('ivory:submit-studio-key', async (_evt, rawKey) => {
+  ipcMain.handle('ivory:submit-studio-key', async (_evt, rawKey, rawSerperKey) => {
     if (!onboardingGateOpen || !onboardingMeta) {
       return { ok: false, error: 'Kein Schlüsseldialog aktiv.' }
     }
-    const trimmed = String(rawKey ?? '')
-      .trim()
-      .replace(/^[A-Z0-9_]+=/i, '')
-      .replace(/^["']|["']$/g, '')
-    if (!trimmed || !/^[\x21-\x7E]+$/.test(trimmed)) {
+    const trimmedKey = cleanSecretInput(rawKey)
+    const trimmedSerper = cleanSecretInput(rawSerperKey)
+    const alreadyHasPrimary = hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)
+
+    if (!trimmedKey && !alreadyHasPrimary) {
+      return { ok: false, error: 'Bitte gib deinen Studio-KI-Schlüssel ein.' }
+    }
+    if (trimmedKey && !/^[\x21-\x7E]+$/.test(trimmedKey)) {
       return { ok: false, error: 'Bitte gib einen gültigen API-Schlüssel ohne Leerzeichen ein.' }
     }
-    const check = await verifyKeyAgainstGateway(onboardingMeta.baseURL, trimmed)
-    if (!check.ok) {
-      return check
+    if (trimmedSerper && !/^[\x21-\x7E]+$/.test(trimmedSerper)) {
+      return { ok: false, error: 'Ungültiges Format beim optionalen Serper-Schlüssel.' }
     }
-    writeDotEnvKey(dshHome, onboardingMeta.apiKeyEnv, trimmed)
+
+    if (trimmedKey) {
+      const check = await verifyKeyAgainstGateway(onboardingMeta.baseURL, trimmedKey)
+      if (!check.ok) {
+        return check
+      }
+      writeDotEnvKey(dshHome, onboardingMeta.apiKeyEnv, trimmedKey)
+    }
+    if (trimmedSerper) {
+      const serperEnv = onboardingMeta.serperApiKeyEnv || 'SERPER_API_KEY'
+      writeDotEnvKey(dshHome, serperEnv, trimmedSerper)
+    }
+
     onboardingDoneResolver?.()
     return { ok: true }
   })
@@ -672,7 +828,59 @@ async function bootStudioApp() {
     return { ok: true }
   })
 
-  const iconCandidate = join(APP_ROOT, 'build', 'icon.png')
+  const applyZoom = (nextFactor) => {
+    prefs = writeDesktopPrefs(dshHome, { zoomFactor: nextFactor })
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.setZoomFactor(prefs.zoomFactor)
+    }
+    refreshMenu()
+    return prefs.zoomFactor
+  }
+
+  ipcMain.handle('ivory:get-zoom-factor', async () => prefs.zoomFactor)
+  ipcMain.handle('ivory:set-zoom-factor', async (_evt, factor) => ({
+    ok: true,
+    zoomFactor: applyZoom(factor),
+  }))
+
+  ipcMain.handle('ivory:set-course-title', async (_evt, rawTitle) => {
+    activeCourseTitle = String(rawTitle ?? '')
+      .replace(/[\x00-\x1F\x7F]/g, '')
+      .trim()
+      .slice(0, 80)
+    syncWindowTitle()
+    return { ok: true }
+  })
+
+  ipcMain.handle('ivory:capture-window-png', async () => {
+    if (!mainWindow || mainWindow.isDestroyed() || IS_SMOKE) {
+      return { ok: false, canceled: true }
+    }
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['Screenshot anhängen', 'Ohne Screenshot fortfahren'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Fehlerbericht — Bildschirmfoto',
+      message: 'Darf Ivory Tower ein aktuelles Foto dieses Programmfensters an den Bericht anhängen?',
+      detail:
+        'Es wird ausschließlich dieses Ivory-Tower-Fenster erfasst (keine anderen Fenster oder Bildschirme) und lokal im Berichtspaket gespeichert.',
+    })
+    if (response !== 0) {
+      return { ok: false, canceled: true }
+    }
+    const image = await mainWindow.webContents.capturePage()
+    const size = image.getSize()
+    const pngBuf = image.toPNG()
+    return {
+      ok: true,
+      pngBase64: pngBuf.toString('base64'),
+      width: size.width,
+      height: size.height,
+    }
+  })
+
+  const appIcon = resolveWindowIcon(resourcesRoot)
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -681,13 +889,31 @@ async function bootStudioApp() {
     title: 'Ivory Tower',
     backgroundColor: PAPER_BG,
     show: !IS_SMOKE,
-    ...(existsSync(iconCandidate) ? { icon: iconCandidate } : {}),
+    ...(appIcon ? { icon: appIcon } : {}),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
+  })
+
+  if (process.platform === 'linux' && appIcon && typeof mainWindow.setIcon === 'function') {
+    try {
+      mainWindow.setIcon(appIcon)
+    } catch {}
+  }
+
+  mainWindow.on('page-title-updated', (event) => {
+    event.preventDefault()
+    syncWindowTitle()
+  })
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.setZoomFactor(prefs.zoomFactor)
+      syncWindowTitle()
+    }
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -713,22 +939,28 @@ async function bootStudioApp() {
     return readyUrl
   }
 
-  installMenu({
-    coursesRoot,
-    dshHome,
-    onboardingMeta,
-    onChangeKey: async () => {
-      if (!mainWindow || mainWindow.isDestroyed() || !onboardingMeta) return
-      await stopDshHost()
-      await promptForStudioKey(mainWindow, dshHome, onboardingMeta, true)
-      await launchOrRestartHost()
-    },
-    onReload: () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.reload()
-      }
-    },
-  })
+  function refreshMenu() {
+    installMenu({
+      coursesRoot,
+      dshHome,
+      onboardingMeta,
+      currentZoom: prefs.zoomFactor,
+      applyZoom,
+      onChangeKey: async () => {
+        if (!mainWindow || mainWindow.isDestroyed() || !onboardingMeta) return
+        await stopDshHost()
+        await promptForStudioKey(mainWindow, dshHome, onboardingMeta, true)
+        await launchOrRestartHost()
+      },
+      onReload: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reload()
+        }
+      },
+    })
+  }
+
+  refreshMenu()
 
   if (!existsSync(dshBinPath) || !existsSync(seedDir)) {
     const msg = `Staged Studio runtime not found under ${resourcesRoot}.\nRun "pnpm run desktop:stage" first.`
@@ -739,7 +971,7 @@ async function bootStudioApp() {
 
   seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta)
 
-  // First-run 1-paste key screen when baked preset exists and key is not yet entered
+  // First-run key screen when baked preset exists and primary key is not yet entered
   if (!IS_SMOKE && onboardingMeta && !hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)) {
     await promptForStudioKey(mainWindow, dshHome, onboardingMeta, false)
   }

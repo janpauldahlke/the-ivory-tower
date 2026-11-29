@@ -226,7 +226,7 @@ describe('host face — tools, galley, http', () => {
         const hj = await health.json()
         assert.equal(hj.ok, true)
         assert.equal(hj.plugin, 'dsh-fundus')
-        assert.equal(hj.version, '0.1.5')
+        assert.equal(hj.version, '0.2.0')
 
         const search = await fetch(
           `http://127.0.0.1:${port}/api/fundus/search?q=spinning&limit=5`,

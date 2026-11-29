@@ -23,6 +23,8 @@ export interface GalleyPrintStrings {
   groupPrefix: string
   namePrefix: string
   taskPrefix: string
+  /** Prefix before a citation when `provenance.mode === 'adapted'`. */
+  adaptedCitationPrefix: string
   defaultColophon: string
   euAiReviewedColophon: string
   euAiDraftColophon: string
@@ -59,6 +61,9 @@ export interface GalleyUiStrings {
   overflowOverTarget: (lines: number, targetPages: number) => string
   overflowGeneric: (lines: number) => string
   overflowHint: string
+  zoomFit: string
+  zoomOut: string
+  zoomIn: string
 }
 
 export interface GalleyLocaleBundle {
@@ -75,6 +80,7 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       groupPrefix: 'Group: ',
       namePrefix: 'Name: ',
       taskPrefix: 'Task',
+      adaptedCitationPrefix: 'Adapted from: ',
       defaultColophon: 'Typeset with dsh-galley',
       euAiReviewedColophon: 'AI-assisted & expert-reviewed',
       euAiDraftColophon: 'AI-assisted draft — pending educator review',
@@ -112,6 +118,9 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       overflowOverTarget: (lines, tp) => `+${lines} lines over ${tp} ${tp === 1 ? 'page' : 'pages'}`,
       overflowGeneric: (lines) => `+${lines} lines overflow`,
       overflowHint: 'Trim text or raise target pages',
+      zoomFit: 'Fit',
+      zoomOut: '−',
+      zoomIn: '+',
     },
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -123,6 +132,7 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       groupPrefix: 'Klasse: ',
       namePrefix: 'Name: ',
       taskPrefix: 'Aufgabe',
+      adaptedCitationPrefix: 'Vereinfacht nach: ',
       defaultColophon: 'Gesetzt mit dsh-galley',
       euAiReviewedColophon: 'KI-gestützt erstellt & fachlich geprüft',
       euAiDraftColophon: 'KI-Entwurf – fachliche Prüfung ausstehend',
@@ -160,8 +170,26 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen über ${tp} ${tp === 1 ? 'Seite' : 'Seiten'}`,
       overflowGeneric: (lines) => `+${lines} Zeilen Überlauf`,
       overflowHint: 'Text kürzen oder Zielseiten erhöhen',
+      zoomFit: 'Fit',
+      zoomOut: '−',
+      zoomIn: '+',
     },
   },
+}
+
+/** Format a provenance citation line (adapted vs verbatim attribution). */
+export function formatProvenanceCitation(
+  provenance: { citation?: string; locator?: string; mode?: 'verbatim' | 'adapted' },
+  locale?: GalleyLocale | string | null,
+): string | null {
+  if (!provenance.citation) return null
+  const attr = provenance.locator
+    ? `${provenance.citation}, ${provenance.locator}`
+    : provenance.citation
+  if (provenance.mode === 'adapted') {
+    return `${getGalleyStrings(locale).print.adaptedCitationPrefix}${attr}`
+  }
+  return `— ${attr}`
 }
 
 export function getGalleyStrings(locale?: GalleyLocale | string | null): GalleyLocaleBundle {

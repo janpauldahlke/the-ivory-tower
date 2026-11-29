@@ -280,7 +280,7 @@ test('M4.1: 5-format multi-sheet export + OOXML structure + unzip CRC + SHA-256 
   assert.match(doc1, /<w:shd w:val="clear" w:color="auto" w:fill="E8F0FE"\/>/, 'callout light fill')
   assert.match(doc1, /<w:lnNumType w:countBy="5" w:start="1"/, 'source_text sets section line numbers')
   assert.match(doc1, /<m:oMath><m:r><m:t xml:space="preserve">sum_\(i=1\)\^n/, 'math emits m:oMath')
-  assert.match(doc1, /<w:numPr><w:ilvl w:val="0"\/><w:numId w:val="1"\/><\/w:numPr>/, 'task uses numbering definition')
+  assert.match(doc1, /Task 1:/, 'task uses bold Task N: prefix (#E4)')
 
   // AI-assistance custom & core properties (`b1` was human-edited, so only agent-origin blocks are listed)
   assert.match(custom1, /name="AIAssistance"><vt:bool>true<\/vt:bool>/)

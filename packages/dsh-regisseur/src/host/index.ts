@@ -44,10 +44,13 @@ import {
 } from '../core/index.ts'
 import {
   LiveActivityTracker,
+  discoverChatAttachments,
   extractAgentSessionContext,
+  formatAttachmentCompassNotice,
   installAgentLifecycleHooks,
   installToolsGuard,
   resolveOrganActivity,
+  FILE_HANDLE_RE,
 } from './hooks.ts'
 import { REGISSEUR_HTTP_ROUTES, createRegisseurHttpHandlers } from './httpDispatch.ts'
 
@@ -56,10 +59,13 @@ export const inject: string[] = []
 
 export {
   API_ROUTES,
+  FILE_HANDLE_RE,
   PLUGIN,
   REGISSEUR_HTTP_ROUTES,
   VERSION,
   createRegisseurHttpHandlers,
+  discoverChatAttachments,
+  formatAttachmentCompassNotice,
   probeHealth,
   resolveOrganActivity,
   resolveRegisseurConfig,

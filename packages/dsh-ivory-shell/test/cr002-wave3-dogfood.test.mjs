@@ -69,7 +69,7 @@ function loadClient(reactShim, jsxRuntimeShim, navLang = 'de-DE') {
 
 describe('CR-002 Wave-3 dogfood polish (dsh-ivory-shell@0.1.2)', () => {
   it('1. disables coder ui-trajectory in cordis.patch.yml while keeping ui-settings-general & ui-settings-models enabled', () => {
-    assert.equal(VERSION, '0.1.2')
+    assert.equal(VERSION, '0.2.0')
     const patchYml = fs.readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8')
     assert.match(patchYml, /- id:\s*ui-trajectory\s*\n\s*disabled:\s*true/)
     assert.doesNotMatch(patchYml, /- id:\s*ui-settings\s*\n\s*disabled:\s*true/)

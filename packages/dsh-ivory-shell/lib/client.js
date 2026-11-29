@@ -23,11 +23,17 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var index_exports = {};
 __export(index_exports, {
   AUTO_FOLLOW_STORAGE_KEY: () => AUTO_FOLLOW_STORAGE_KEY,
+  COURSE_SELECT_REFRESH_THROTTLE_MS: () => COURSE_SELECT_REFRESH_THROTTLE_MS,
+  UI_ZOOM_FACTORS: () => UI_ZOOM_FACTORS,
+  UI_ZOOM_STORAGE_KEY: () => UI_ZOOM_STORAGE_KEY,
   apply: () => apply,
+  applyUiZoomFactor: () => applyUiZoomFactor,
   createIvoryDeskStore: () => createIvoryDeskStore,
   createStatusBar: () => createStatusBar,
   createStudioShelf: () => createStudioShelf,
+  createThrottledFn: () => createThrottledFn,
   formatLiveStagePill: () => formatLiveStagePill,
+  getIvoryDesktopBridge: () => getIvoryDesktopBridge,
   inject: () => inject,
   insertComposerMention: () => insertComposerMention,
   isManualRightbarTabTarget: () => isManualRightbarTabTarget,
@@ -35,21 +41,24 @@ __export(index_exports, {
   openCourseConversation: () => openCourseConversation,
   readAutoFollowPref: () => readAutoFollowPref,
   readCurrentLocale: () => readCurrentLocale,
+  readStoredZoomFactor: () => readStoredZoomFactor,
   restoreMainConversationPanel: () => restoreMainConversationPanel,
   shouldTriggerAutoFollow: () => shouldTriggerAutoFollow,
+  syncCourseTitleToDesktop: () => syncCourseTitleToDesktop,
   writeAutoFollowPref: () => writeAutoFollowPref
 });
 module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.2";
+var VERSION = "0.2.0";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
   DESK: "/api/ivory-shell/desk",
   SELECT_PACKET: "/api/ivory-shell/select-packet",
-  REVEAL: "/api/ivory-shell/reveal"
+  REVEAL: "/api/ivory-shell/reveal",
+  REPORT_ISSUE: "/api/ivory-shell/report-issue"
 });
 
 // src/shared/i18n.ts
@@ -105,7 +114,21 @@ var EN_MESSAGES = Object.freeze({
   stagePlates: '\u{1F4D0} Plates \xB7 "{label}"',
   stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
   followLabel: "\u{1F441}\uFE0F Follow",
-  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)"
+  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)",
+  // Report issue & UI scale
+  reportIssueLabel: "Report issue",
+  reportIssueTooltip: "Write a diagnostic bundle for Jan",
+  reportIssueTitle: "Report an issue",
+  reportIssueTitleField: "Title",
+  reportIssueNoteField: "What happened?",
+  reportIssueStepsField: "Steps to reproduce (optional)",
+  reportIssueAttachScreenshot: "Attach screenshot",
+  reportIssueSubmit: "Send report",
+  reportIssueCancel: "Cancel",
+  reportIssueWorking: "Writing\u2026",
+  reportIssueDone: "Bundle ready \u2014 send the opened folder to Jan.",
+  uiScaleLabel: "Aa",
+  uiScaleTooltip: "Interface scale"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -159,7 +182,21 @@ var DE_MESSAGES = Object.freeze({
   stagePlates: '\u{1F4D0} Bildtafeln \xB7 "{label}"',
   stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
   followLabel: "\u{1F441}\uFE0F Folgen",
-  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)"
+  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)",
+  // Report issue & UI scale
+  reportIssueLabel: "Problem melden",
+  reportIssueTooltip: "Diagnostik-Paket f\xFCr Jan schreiben",
+  reportIssueTitle: "Problem melden",
+  reportIssueTitleField: "Titel",
+  reportIssueNoteField: "Was ist passiert?",
+  reportIssueStepsField: "Schritte zur Reproduktion (optional)",
+  reportIssueAttachScreenshot: "Bildschirmfoto anh\xE4ngen",
+  reportIssueSubmit: "Bericht senden",
+  reportIssueCancel: "Abbrechen",
+  reportIssueWorking: "Schreibt\u2026",
+  reportIssueDone: "Paket bereit \u2014 bitte den ge\xF6ffneten Ordner an Jan schicken.",
+  uiScaleLabel: "Aa",
+  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -750,6 +787,78 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   gap: 8px;
   min-width: 0;
 }
+
+/* \u2500\u2500 Paper Report-Issue Modal (E15) \u2500\u2500 */
+.ivory-report-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-report-modal {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px 18px 14px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  box-shadow: 0 12px 40px rgba(28, 25, 23, 0.14);
+  font-family: var(--ivory-font-sans);
+}
+
+.ivory-report-modal-title {
+  font-family: var(--ivory-font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ivory-report-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-report-textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+
+.ivory-report-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 12.5px;
+  color: var(--ivory-ink);
+  cursor: pointer;
+}
+
+.ivory-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ivory-report-error {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ivory-correction);
+}
+
+.ivory-report-done {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
 `.trim();
 }
 
@@ -807,6 +916,18 @@ var BUILTIN_STARTER_CARDS = Object.freeze([
     })
   })
 ]);
+
+// src/core/reactivity.ts
+var COURSE_SELECT_REFRESH_THROTTLE_MS = 1500;
+function createThrottledFn(fn, throttleMs = COURSE_SELECT_REFRESH_THROTTLE_MS) {
+  let last = 0;
+  return () => {
+    const now = Date.now();
+    if (now - last < throttleMs) return;
+    last = now;
+    fn();
+  };
+}
 
 // src/client/deskClient.ts
 var INITIAL_STATE = Object.freeze({
@@ -1024,6 +1145,98 @@ function useDeskSnapshot(store, cwd, sessionId, isTurnBusy) {
     };
   }, [store, cwd, sessionId, isTurnBusy]);
   return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd);
+}
+var UI_ZOOM_STORAGE_KEY = "ivory-shell:ui-zoom";
+var UI_ZOOM_FACTORS = Object.freeze([1, 1.1, 1.25, 1.4]);
+function getIvoryDesktopBridge() {
+  try {
+    return globalThis.__IVORY_DESKTOP__;
+  } catch {
+    return void 0;
+  }
+}
+function useDeskReactivity(store, activeCwd, activeSessionId, anySessionBusy, isTurnBusy) {
+  const prevBusyRef = (0, import_react.useRef)({
+    any: anySessionBusy,
+    turn: isTurnBusy
+  });
+  const latestRef = (0, import_react.useRef)({ store, activeCwd, activeSessionId });
+  latestRef.current = { store, activeCwd, activeSessionId };
+  const refreshBoth = () => {
+    const cur = latestRef.current;
+    void cur.store.refreshBootstrap();
+    void cur.store.refreshDesk(cur.activeCwd, cur.activeSessionId ?? null);
+  };
+  (0, import_react.useEffect)(() => {
+    refreshBoth();
+  }, [store, activeCwd, activeSessionId]);
+  (0, import_react.useEffect)(() => {
+    const prev = prevBusyRef.current;
+    const anyEnded = prev.any && !anySessionBusy;
+    const turnEnded = prev.turn && !isTurnBusy;
+    prevBusyRef.current = { any: anySessionBusy, turn: isTurnBusy };
+    if (anyEnded || turnEnded) {
+      refreshBoth();
+    }
+  }, [store, anySessionBusy, isTurnBusy, activeCwd, activeSessionId]);
+  (0, import_react.useEffect)(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return void 0;
+    const onFocus = () => {
+      refreshBoth();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshBoth();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [store, activeCwd, activeSessionId]);
+  const onCourseSelectEngage = (0, import_react.useRef)(
+    createThrottledFn(() => {
+      refreshBoth();
+    }, COURSE_SELECT_REFRESH_THROTTLE_MS)
+  ).current;
+  return { onCourseSelectEngage };
+}
+function syncCourseTitleToDesktop(courseTitle) {
+  try {
+    getIvoryDesktopBridge()?.setCourseTitle?.(courseTitle);
+  } catch {
+  }
+}
+function readStoredZoomFactor(storage) {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    const raw = s?.getItem?.(UI_ZOOM_STORAGE_KEY);
+    const n = raw ? Number(raw) : 1;
+    if (UI_ZOOM_FACTORS.includes(n)) return n;
+  } catch {
+  }
+  return 1;
+}
+function applyUiZoomFactor(factor, storage) {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    s?.setItem?.(UI_ZOOM_STORAGE_KEY, String(factor));
+  } catch {
+  }
+  try {
+    const desktop = getIvoryDesktopBridge();
+    if (desktop && typeof desktop.setZoomFactor === "function") {
+      desktop.setZoomFactor(factor);
+      return;
+    }
+  } catch {
+  }
+  try {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.style.zoom = String(factor);
+    }
+  } catch {
+  }
 }
 function safeClientGet(ctx, key) {
   try {
@@ -1315,14 +1528,22 @@ function createStudioShelf(ctx, deskStore) {
     const [newCourseTitle, setNewCourseTitle] = (0, import_react2.useState)("");
     const [submittingCourse, setSubmittingCourse] = (0, import_react2.useState)(false);
     const [conversationsOpen, setConversationsOpen] = (0, import_react2.useState)(true);
-    (0, import_react2.useEffect)(() => {
-      void deskStore.refreshBootstrap();
-    }, []);
+    const { onCourseSelectEngage } = useDeskReactivity(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.anySessionBusy,
+      runtime.isTurnBusy
+    );
     (0, import_react2.useEffect)(() => {
       if (runtime.anySessionBusy && creatingCourse) {
         setCreatingCourse(false);
       }
     }, [runtime.anySessionBusy, creatingCourse]);
+    const activeCourseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+    (0, import_react2.useEffect)(() => {
+      syncCourseTitleToDesktop(activeCourseTitle);
+    }, [activeCourseTitle]);
     const courseOptions = (0, import_react2.useMemo)(() => {
       const options = storeSnap.courses.map((c) => ({
         key: c.path,
@@ -1537,6 +1758,8 @@ function createStudioShelf(ctx, deskStore) {
                 className: "ivory-course-select",
                 "aria-label": translate(locale, "coursesLabel"),
                 value: creatingCourse ? "__new__" : selectedCourseKey,
+                onMouseDown: () => onCourseSelectEngage(),
+                onFocus: () => onCourseSelectEngage(),
                 onChange: (e) => handleCourseSelectChange(String(e?.target?.value ?? "")),
                 children: [
                   courseOptions.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: opt.key, children: opt.label }, opt.key)),
@@ -1711,7 +1934,17 @@ function StartDeskSurface(props) {
     runtime.isTurnBusy
   );
   const [filterQuery, setFilterQuery] = (0, import_react3.useState)("");
+  useDeskReactivity(
+    deskStore,
+    runtime.activeCwd,
+    runtime.activeSessionId,
+    runtime.anySessionBusy,
+    runtime.isTurnBusy
+  );
   const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+  (0, import_react3.useEffect)(() => {
+    syncCourseTitleToDesktop(courseTitle);
+  }, [courseTitle]);
   const normalizedFilter = filterQuery.trim().toLowerCase();
   const filteredCards = (0, import_react3.useMemo)(() => {
     if (!normalizedFilter) return desk.starterCards;
@@ -1992,6 +2225,9 @@ function parseLiveActivity(raw) {
     ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
   };
 }
+function formatZoomPercent(factor) {
+  return `${Math.round(factor * 100)}%`;
+}
 function createStatusBar(ctx, deskStore) {
   return function IvoryStatusBar(props) {
     const locale = useIvoryLocale(ctx);
@@ -2002,10 +2238,29 @@ function createStatusBar(ctx, deskStore) {
       runtime.activeSessionId,
       runtime.isTurnBusy
     );
+    useDeskReactivity(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.anySessionBusy,
+      runtime.isTurnBusy
+    );
     const [liveActivity, setLiveActivity] = (0, import_react5.useState)(null);
     const [autoFollow, setAutoFollow] = (0, import_react5.useState)(() => readAutoFollowPref());
+    const [zoomFactor, setZoomFactor] = (0, import_react5.useState)(() => readStoredZoomFactor());
+    const [reportOpen, setReportOpen] = (0, import_react5.useState)(false);
+    const [reportTitle, setReportTitle] = (0, import_react5.useState)("");
+    const [reportSummary, setReportSummary] = (0, import_react5.useState)("");
+    const [reportSteps, setReportSteps] = (0, import_react5.useState)("");
+    const [attachScreenshot, setAttachScreenshot] = (0, import_react5.useState)(true);
+    const [reportBusy, setReportBusy] = (0, import_react5.useState)(false);
+    const [reportDone, setReportDone] = (0, import_react5.useState)(false);
+    const [reportError, setReportError] = (0, import_react5.useState)(null);
     const prevOrganRef = (0, import_react5.useRef)(null);
     const pausedForTurnRef = (0, import_react5.useRef)(null);
+    (0, import_react5.useEffect)(() => {
+      applyUiZoomFactor(zoomFactor);
+    }, []);
     (0, import_react5.useEffect)(() => {
       if (!runtime.isTurnBusy || !runtime.activeSessionId) {
         pausedForTurnRef.current = null;
@@ -2097,60 +2352,254 @@ function createStatusBar(ctx, deskStore) {
       });
     };
     const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+    (0, import_react5.useEffect)(() => {
+      syncCourseTitleToDesktop(courseTitle);
+    }, [courseTitle]);
     const activeDoc = desk.activePacketId ? desk.documents.find((d) => d.id === desk.activePacketId) : void 0;
     const leftTooltipParts = [];
     if (runtime.activeSessionId) leftTooltipParts.push(runtime.activeSessionId);
     if (runtime.activeCwd) leftTooltipParts.push(runtime.activeCwd);
     const leftTooltip = leftTooltipParts.join(" \xB7 ");
     const showLiveStagePill = Boolean(runtime.isTurnBusy && liveActivity);
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
-        activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
-        ] }) : null
+    const cycleZoom = () => {
+      const idx = UI_ZOOM_FACTORS.indexOf(zoomFactor);
+      const next = UI_ZOOM_FACTORS[(idx + 1) % UI_ZOOM_FACTORS.length] ?? 1;
+      setZoomFactor(next);
+      applyUiZoomFactor(next);
+    };
+    const openReportModal = () => {
+      setReportOpen(true);
+      setReportDone(false);
+      setReportError(null);
+      setReportTitle("");
+      setReportSummary("");
+      setReportSteps("");
+      setAttachScreenshot(true);
+    };
+    const submitReport = async () => {
+      if (reportBusy || typeof globalThis.fetch !== "function") return;
+      const title = reportTitle.trim();
+      const summary = reportSummary.trim();
+      if (!title || !summary) return;
+      setReportBusy(true);
+      setReportError(null);
+      try {
+        let pngBase64;
+        if (attachScreenshot) {
+          const capture = getIvoryDesktopBridge()?.captureWindowScreenshot;
+          if (typeof capture === "function") {
+            const shot = await capture();
+            if (typeof shot === "string" && shot.length > 0) {
+              pngBase64 = shot;
+            }
+          }
+        }
+        const res = await globalThis.fetch(API_ROUTES.REPORT_ISSUE, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            title,
+            summary,
+            ...reportSteps.trim() ? { stepsToReproduce: reportSteps.trim() } : {},
+            ...runtime.activeCwd ? { cwd: runtime.activeCwd } : {},
+            ...pngBase64 ? { pngBase64 } : {}
+          })
+        });
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try {
+            const errBody = await res.json();
+            if (errBody?.message) msg = errBody.message;
+          } catch {
+          }
+          setReportError(msg);
+          return;
+        }
+        setReportDone(true);
+      } catch (err) {
+        setReportError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setReportBusy(false);
+      }
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
+          activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
+          ] }) : null
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-ui-scale-btn",
+              title: `${translate(locale, "uiScaleTooltip")}: ${formatZoomPercent(zoomFactor)}`,
+              onClick: cycleZoom,
+              children: [
+                translate(locale, "uiScaleLabel"),
+                " ",
+                formatZoomPercent(zoomFactor)
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-report-issue-btn",
+              title: translate(locale, "reportIssueTooltip"),
+              onClick: openReportModal,
+              children: translate(locale, "reportIssueLabel")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-auto-follow-btn",
+              "data-active": autoFollow ? "true" : "false",
+              title: translate(locale, "followTooltip"),
+              onClick: toggleAutoFollow,
+              children: translate(locale, "followLabel")
+            }
+          ),
+          showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-live-stage-pill",
+              "data-organ": liveActivity.organ,
+              title: liveActivity.label || liveActivity.tool,
+              onClick: () => openRightTabSafe(ctx, liveActivity.organ),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
+              ]
+            }
+          ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "span",
+            {
+              className: "ivory-status-side",
+              "data-testid": "ivory-turn-status",
+              title: leftTooltip || void 0,
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+              ]
+            }
+          )
+        ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "ivory-status-pill",
-            "data-testid": "ivory-auto-follow-btn",
-            "data-active": autoFollow ? "true" : "false",
-            title: translate(locale, "followTooltip"),
-            onClick: toggleAutoFollow,
-            children: translate(locale, "followLabel")
-          }
-        ),
-        showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-          "button",
-          {
-            type: "button",
-            className: "ivory-status-pill",
-            "data-testid": "ivory-live-stage-pill",
-            "data-organ": liveActivity.organ,
-            title: liveActivity.label || liveActivity.tool,
-            onClick: () => openRightTabSafe(ctx, liveActivity.organ),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
-            ]
-          }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-          "span",
-          {
-            className: "ivory-status-side",
-            "data-testid": "ivory-turn-status",
-            title: leftTooltip || void 0,
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
-            ]
-          }
-        )
-      ] })
+      reportOpen ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "div",
+        {
+          className: "ivory-report-backdrop",
+          "data-testid": "ivory-report-modal",
+          ref: (el) => {
+            if (!el) return;
+            el.style.setProperty("position", "fixed");
+            el.style.setProperty("top", "0");
+            el.style.setProperty("right", "0");
+            el.style.setProperty("bottom", "0");
+            el.style.setProperty("left", "0");
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-report-modal", role: "dialog", "aria-modal": "true", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-report-modal-title", children: translate(locale, "reportIssueTitle") }),
+            reportDone ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ivory-report-done", children: translate(locale, "reportIssueDone") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+                translate(locale, "reportIssueTitleField"),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "input",
+                  {
+                    type: "text",
+                    className: "ivory-input",
+                    "data-testid": "ivory-report-title",
+                    value: reportTitle,
+                    disabled: reportBusy,
+                    onChange: (e) => setReportTitle(String(e?.target?.value ?? ""))
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+                translate(locale, "reportIssueNoteField"),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "textarea",
+                  {
+                    className: "ivory-input ivory-report-textarea",
+                    "data-testid": "ivory-report-summary",
+                    value: reportSummary,
+                    disabled: reportBusy,
+                    rows: 3,
+                    onChange: (e) => setReportSummary(String(e?.target?.value ?? ""))
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+                translate(locale, "reportIssueStepsField"),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "textarea",
+                  {
+                    className: "ivory-input ivory-report-textarea",
+                    "data-testid": "ivory-report-steps",
+                    value: reportSteps,
+                    disabled: reportBusy,
+                    rows: 2,
+                    onChange: (e) => setReportSteps(String(e?.target?.value ?? ""))
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-check", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "input",
+                  {
+                    type: "checkbox",
+                    "data-testid": "ivory-report-screenshot",
+                    checked: attachScreenshot,
+                    disabled: reportBusy,
+                    onChange: (e) => setAttachScreenshot(Boolean(e?.target?.checked))
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: translate(locale, "reportIssueAttachScreenshot") })
+              ] }),
+              reportError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-report-error", "data-testid": "ivory-report-error", children: reportError }) : null
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-report-actions", children: [
+              !reportDone ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn ivory-btn-primary",
+                  "data-testid": "ivory-report-submit",
+                  disabled: reportBusy || reportTitle.trim().length === 0 || reportSummary.trim().length === 0,
+                  onClick: () => {
+                    void submitReport();
+                  },
+                  children: reportBusy ? translate(locale, "reportIssueWorking") : translate(locale, "reportIssueSubmit")
+                }
+              ) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn",
+                  "data-testid": "ivory-report-cancel",
+                  disabled: reportBusy,
+                  onClick: () => setReportOpen(false),
+                  children: translate(locale, "reportIssueCancel")
+                }
+              )
+            ] })
+          ] })
+        }
+      ) : null
     ] });
   };
 }

@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-regisseur'
-export const VERSION = '0.1.2'
+export const VERSION = '0.1.3'
 
 export const API_ROUTES = Object.freeze({
   HEALTH: '/api/regisseur/health',
@@ -297,6 +297,16 @@ export interface GalleyServiceLike {
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
 }
 
+export type FundusSourceKind =
+  | 'markdown'
+  | 'text'
+  | 'json-pack'
+  | 'web-mission'
+  | 'media'
+  | 'docx'
+  | 'odt'
+  | 'pdf'
+
 export interface FundusQuoteVerification {
   readonly ok: boolean
   readonly code:
@@ -312,6 +322,48 @@ export interface FundusQuoteVerification {
   readonly message?: string
 }
 
+export interface FundusAttachmentAdmissionInput {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly attachmentId: string
+  readonly kind: 'file' | 'image'
+  readonly filename: string
+  readonly hostPath: string
+  readonly mediaType?: string
+  readonly bytes?: number
+}
+
+export interface FundusAttachmentAdmissionReceipt {
+  readonly ok: boolean
+  readonly code?: string
+  readonly message?: string
+  readonly attachmentId: string
+  readonly filename: string
+  readonly sourceId?: string
+  readonly sourceKind?: FundusSourceKind
+  readonly sha256?: string
+  readonly passageCount?: number
+  readonly deduplicated?: boolean
+}
+
+export interface IvoryAttachmentAdmittedEvent {
+  readonly timestamp: string
+  readonly cwd: string
+  readonly sessionId?: string
+  readonly actor: 'human'
+  readonly attachmentId: string
+  readonly filename: string
+  readonly kind: 'file' | 'image'
+  readonly ok: boolean
+  readonly sourceId?: string
+  readonly sourceKind?: FundusSourceKind
+  readonly sha256?: string
+  readonly passageCount?: number
+  readonly deduplicated?: boolean
+  readonly errorCode?: string
+  readonly errorMessage?: string
+}
+
 export interface FundusServiceLike extends StudioTailToolProvider {
   getVaultDir(): string
   getStats(): {
@@ -324,6 +376,7 @@ export interface FundusServiceLike extends StudioTailToolProvider {
     readonly text: string
     readonly provenance: SourceProvenanceLike
   }): FundusQuoteVerification
+  admitAttachment?(input: FundusAttachmentAdmissionInput): FundusAttachmentAdmissionReceipt
 }
 
 export interface PlateRecordLike {

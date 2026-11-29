@@ -51,6 +51,50 @@
 - id: web
   disabled: true
 
+# ── DeepSeek Chrome & Sandbox-Decider Diet (`#E11` / `#E11b`) ─────────────────
+
+- id: ui-permission
+  disabled: true
+
+- id: ui-sidebar-documentpreview
+  disabled: true
+
+- id: ui-sidebar-browser
+  disabled: true
+
+- id: ui-account-notifications
+  disabled: true
+
+- id: ui-schedule
+  disabled: true
+
+- id: ui-jobs
+  disabled: true
+
+- id: ui-goal
+  disabled: true
+
+- id: ui-plan
+  disabled: true
+
+- id: ui-agent-preset
+  disabled: true
+
+- id: entry-customization
+  disabled: true
+
+- id: ui-cordis
+  disabled: true
+
+- id: ui-agent-team
+  disabled: true
+
+- id: ui-subagent
+  disabled: true
+
+- id: ui-workflow-run
+  disabled: true
+
 # Enable lazy in-memory SQLite FTS session search on first query.
 - id: session-query-sqlite
   config:
@@ -98,7 +142,10 @@
                 write or edit files inside .dsh/ directly via filesystem tools. Always write all
                 visible intermediate step updates and final replies in the user's prompt language
                 (e.g., stay strictly in German when prompted in German, even after reading English
-                tool outputs).
+                tool outputs). Stay inside the active Course working_directory — never `cd ..`
+                or set working_directory outside the current Course cwd. To create a new Course
+                folder, discover and call studio_create_course via studio_find_tool / studio_call_tool
+                (never invent sibling folders by hand).
               complete: true
               includeRuntimeContext: false
           - id: time-context

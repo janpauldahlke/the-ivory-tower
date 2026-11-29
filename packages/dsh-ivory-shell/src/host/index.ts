@@ -8,11 +8,13 @@
  */
 import path from 'node:path'
 import type { Context, WebServerServiceLike } from '@deepseek-ai/cordis'
+import { spawn } from 'node:child_process'
 import {
   API_ROUTES,
   CourseStore,
   PLUGIN,
   VERSION,
+  createIvoryTailToolProvider,
   probeHealth,
   resolveIvoryShellConfig,
   type CompanionShelfItem,
@@ -20,11 +22,26 @@ import {
   type GalleyServiceLike,
   type IvoryShellConfig,
   type IvoryShellService,
+  type RegisseurServiceLike,
   type StarterTaskCard,
   type WorkspaceEntityLike,
   type WorkspaceRegistryLike,
 } from '../core/index.ts'
 import { createIvoryRouteHandlers } from './httpDispatch.ts'
+
+function defaultOpenDirectoryOnOs(targetDir: string): void {
+  const cmd =
+    process.platform === 'darwin'
+      ? 'open'
+      : process.platform === 'win32'
+        ? 'explorer.exe'
+        : 'xdg-open'
+  const child = spawn(cmd, [targetDir], { detached: true, stdio: 'ignore' })
+  child.on('error', () => {
+    /* non-fatal in headless environments */
+  })
+  child.unref()
+}
 
 export const name = PLUGIN
 export const inject: string[] = []
@@ -224,7 +241,52 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
     ;(ctx as Record<string, unknown>).ivoryShell = service
   }
 
-  // 4. Register HTTP API routes on `ctx.webServer` (with proper `ctx.effect(() => unregister)` teardown)
+  // 4. Optional inward attachment: `regisseur` Studio Tail Tools (never hard-crash if absent)
+  const getOrganStatus = (): Record<string, unknown> => ({
+    galleyMounted: Boolean(getGalley()),
+    workspaceRegistryMounted: Boolean(getWorkspaceRegistry()),
+    coursesRoot: courseStore.coursesRoot,
+    courseCount: courseStore.listCourses().length,
+  })
+
+  const tailProvider = createIvoryTailToolProvider({
+    ensureCourseAndSync,
+    getCoursesRoot: () => courseStore.coursesRoot,
+    resolveActiveCourse: (cwd) => courseStore.resolveCourseByCwd(cwd),
+    getOrganStatus,
+    openDirFn: defaultOpenDirectoryOnOs,
+    dshHome: () => process.env.DSH_HOME,
+  })
+
+  const attachRegisseur = (targetCtx: Context, regisseur: RegisseurServiceLike | undefined): void => {
+    if (!regisseur || typeof regisseur.registerTailProvider !== 'function') return
+    try {
+      const dispose = regisseur.registerTailProvider('ivory-shell', tailProvider)
+      targetCtx.effect?.(
+        () => (typeof dispose === 'function' ? dispose : () => {}),
+        'ivory-shell: regisseur tail tools',
+      )
+    } catch (err) {
+      try {
+        targetCtx.logger?.(PLUGIN)?.warn?.(
+          'ivory-shell: failed to register tail tools on regisseur: %o',
+          err,
+        )
+      } catch {
+        /* never throw from logger */
+      }
+    }
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['regisseur'], (rCtx) => {
+      attachRegisseur(rCtx, safeGet<RegisseurServiceLike>(rCtx, 'regisseur'))
+    })
+  } else {
+    attachRegisseur(ctx, safeGet<RegisseurServiceLike>(ctx, 'regisseur'))
+  }
+
+  // 5. Register HTTP API routes on `ctx.webServer` (with proper `ctx.effect(() => unregister)` teardown)
   if (!config.enabled) {
     return
   }
@@ -238,6 +300,9 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
     getStarterCards: () => [...starterCards.values()],
     ensureCourseAndSync,
     waitForReady: () => syncChain,
+    openDirFn: defaultOpenDirectoryOnOs,
+    getOrganStatus,
+    getDshHome: () => process.env.DSH_HOME,
   })
 
   const mountedServers = new WeakSet<object>()
@@ -252,6 +317,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
       { path: API_ROUTES.DESK, handler: handlers.handleDesk },
       { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket },
       { path: API_ROUTES.REVEAL, handler: handlers.handleReveal },
+      { path: API_ROUTES.REPORT_ISSUE, handler: handlers.handleReportIssue },
     ]
 
     for (const route of routes) {

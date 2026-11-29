@@ -119,6 +119,17 @@ export function verifyQuote(
     expectedBody = canonicalizeQuote(joined)
   }
 
+  // Didactic adaptation: confirm the Fundus source/passage exists, skip verbatim indexOf.
+  if (input.provenance.mode === 'adapted') {
+    return {
+      ok: true,
+      code: 'VERIFIED_ADAPTED',
+      sourceId,
+      canonicalSha256: actualHash,
+      expectedSha256: expectedSha,
+    }
+  }
+
   const reCanonExpectedSha = sourceId.startsWith('pas-') ? computeQuoteSha256(expectedBody) : undefined
   const provHash = input.provenance.quoteSha256
   const hashMismatchMessage =

@@ -27,11 +27,18 @@ type LocaleServiceLike = {
   subscribe?: (fn: () => void) => (() => void) | void
 }
 
+type SessionSnapEntry = {
+  cwd?: string | null
+  busy?: boolean
+  isBusy?: boolean
+  running?: boolean
+}
+
 export interface FundusSlotProps {
   ctx?: { get?: (k: string) => unknown }
   sessionId?: string
   useSessions?: <T>(
-    selector: (snap: { byId?: Record<string, { cwd?: string | null } | undefined> }) => T,
+    selector: (snap: { byId?: Record<string, SessionSnapEntry | undefined> }) => T,
   ) => T
   useWorkspaces?: <T>(
     selector: (snap: {
@@ -41,9 +48,16 @@ export interface FundusSlotProps {
 }
 
 function useNoopSessions<T>(
-  selector: (snap: { byId?: Record<string, { cwd?: string | null } | undefined> }) => T,
+  selector: (snap: { byId?: Record<string, SessionSnapEntry | undefined> }) => T,
 ): T {
   return selector({ byId: {} })
+}
+
+type UnimportedMission = {
+  missionId: string
+  title: string
+  unimportedPageCount: number
+  fullPageCount: number
 }
 
 function useNoopWorkspaces<T>(
@@ -154,6 +168,12 @@ export function FundusPane(props: FundusSlotProps = {}) {
     const c = snap?.byId?.[cleanSessionId]?.cwd
     return typeof c === 'string' && c.trim() && c.trim() !== '/' ? c.trim() : null
   })
+  const sessionBusy = useSessions((snap) => {
+    if (!cleanSessionId) return false
+    const s = snap?.byId?.[cleanSessionId]
+    if (!s) return false
+    return Boolean(s.busy ?? s.isBusy ?? s.running)
+  })
   const workspaceCwd = useWorkspaces((snap) => {
     const items = snap?.items ?? []
     if (cleanSessionId) {
@@ -176,9 +196,15 @@ export function FundusPane(props: FundusSlotProps = {}) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [lightboxItem, setLightboxItem] = useState<(Hit & { attribution?: string }) | null>(null)
+  const [unimportedMissions, setUnimportedMissions] = useState<UnimportedMission[]>([])
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dialogRef = useRef<{ showModal?: () => void; close?: () => void } | null>(null)
+  const prevSessionBusy = useRef(sessionBusy)
+  const queryRef = useRef(query)
+  const filterRef = useRef(filter)
+  queryRef.current = query
+  filterRef.current = filter
 
   const load = useCallback(async (q: string, kind: Filter) => {
     try {
@@ -191,6 +217,35 @@ export function FundusPane(props: FundusSlotProps = {}) {
     }
   }, [])
 
+  const loadUnimportedMissions = useCallback(async (cwd: string | null) => {
+    if (!cwd) {
+      setUnimportedMissions([])
+      return
+    }
+    try {
+      const res = await fetch(
+        `/api/fundus/unimported-missions?cwd=${encodeURIComponent(cwd)}`,
+      )
+      if (!res.ok) {
+        setUnimportedMissions([])
+        return
+      }
+      const json = (await res.json()) as {
+        missions?: UnimportedMission[]
+        stats?: typeof stats
+      }
+      setUnimportedMissions(json.missions ?? [])
+      if (json.stats) setStats(json.stats)
+    } catch {
+      setUnimportedMissions([])
+    }
+  }, [])
+
+  const refreshAll = useCallback(() => {
+    void load(queryRef.current, filterRef.current)
+    void loadUnimportedMissions(resolvedCwd)
+  }, [load, loadUnimportedMissions, resolvedCwd])
+
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => void load(query, filter), 150)
@@ -198,6 +253,45 @@ export function FundusPane(props: FundusSlotProps = {}) {
       if (timer.current) clearTimeout(timer.current)
     }
   }, [query, filter, load])
+
+  // #E10 — refresh on cwd transitions
+  useEffect(() => {
+    void loadUnimportedMissions(resolvedCwd)
+    void load(queryRef.current, filterRef.current)
+  }, [resolvedCwd, load, loadUnimportedMissions])
+
+  // #E10 — turn completion (session busy true → false)
+  useEffect(() => {
+    const wasBusy = prevSessionBusy.current
+    prevSessionBusy.current = sessionBusy
+    if (wasBusy && !sessionBusy) {
+      refreshAll()
+    }
+  }, [sessionBusy, refreshAll])
+
+  // #E10 — window focus / visibilitychange
+  useEffect(() => {
+    const onFocus = () => refreshAll()
+    const onVis = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshAll()
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onFocus)
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis)
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onFocus)
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVis)
+      }
+    }
+  }, [refreshAll])
 
   const openLightbox = async (hit: Hit) => {
     setLightboxItem(hit)
@@ -262,6 +356,7 @@ export function FundusPane(props: FundusSlotProps = {}) {
         if (res.ok) okCount += 1
       }
       await load(query, filter)
+      await loadUnimportedMissions(resolvedCwd)
       setNotice(t(locale, 'importedCount').replace('{count}', String(okCount)))
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Import failed')
@@ -298,7 +393,46 @@ export function FundusPane(props: FundusSlotProps = {}) {
         const count = json.ingestedSources ?? (json.sourceId ? 1 : 0)
         setImportPathDraft('')
         await load(query, filter)
+        await loadUnimportedMissions(resolvedCwd)
         setNotice(t(locale, 'importedCount').replace('{count}', String(count)))
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Import failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleImportWebMission = async (missionId?: string) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/fundus/ingest', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          op: 'import_mission',
+          ...(missionId ? { missionId } : { importAll: true }),
+          ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+          ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+        }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        importedSources?: number
+        message?: string
+      }
+      if (!res.ok || json.ok === false) {
+        setNotice(json.message ?? `HTTP ${res.status}`)
+      } else {
+        await load(query, filter)
+        await loadUnimportedMissions(resolvedCwd)
+        setNotice(
+          t(locale, 'importedMissionCount').replace(
+            '{sources}',
+            String(json.importedSources ?? 0),
+          ),
+        )
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Import failed')
@@ -390,12 +524,38 @@ export function FundusPane(props: FundusSlotProps = {}) {
             type="button"
             className="dsh-fundus-refresh"
             title={t(locale, 'refresh')}
-            onClick={() => void load(query, filter)}
+            onClick={() => refreshAll()}
           >
             ↻
           </button>
         </span>
       </div>
+
+      {unimportedMissions.length > 0 ? (
+        <div className="dsh-fundus-import" data-testid="fundus-unimported-missions">
+          <span style={{ color: 'var(--f-muted)', fontSize: 12 }}>
+            {t(locale, 'unimportedMissionsHint').replace(
+              '{count}',
+              String(unimportedMissions.length),
+            )}
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {unimportedMissions.map((m) => (
+              <button
+                key={m.missionId}
+                type="button"
+                className="dsh-fundus-btn"
+                disabled={busy}
+                data-testid={`fundus-import-mission-${m.missionId}`}
+                title={`${m.title} (${m.unimportedPageCount}/${m.fullPageCount})`}
+                onClick={() => void handleImportWebMission(m.missionId)}
+              >
+                {t(locale, 'importFromWebMission')}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {showImport ? (
         <div className="dsh-fundus-import" data-testid="fundus-import-bar">
@@ -405,7 +565,7 @@ export function FundusPane(props: FundusSlotProps = {}) {
               type="file"
               multiple
               disabled={busy}
-              accept=".md,.txt,.wiki,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg"
+              accept=".md,.txt,.wiki,.csv,.json,.docx,.odt,.pdf,.png,.jpg,.jpeg,.gif,.webp,.svg"
               onChange={(e: { target: { files: FileList | null; value: string } }) => {
                 void handleUploadFiles(e.target.files)
                 e.target.value = ''
@@ -522,8 +682,13 @@ export function FundusPane(props: FundusSlotProps = {}) {
               </div>
               <p style={{ margin: '4px 0' }}>{hit.kind === 'media' ? hit.caption : hit.snippet}</p>
               <footer>
+                {hit.tags?.includes('chat-attachment') ? (
+                  <span className="dsh-fundus-chat-upload-pill">{t(locale, 'chatUpload')}</span>
+                ) : null}
                 {hit.license}
-                {hit.tags?.length ? ` · ${hit.tags.join(', ')}` : ''}
+                {hit.tags?.length
+                  ? ` · ${hit.tags.filter((tag) => tag !== 'chat-attachment').join(', ')}`
+                  : ''}
               </footer>
               {expanded === hit.id && detail ? <pre className="dsh-fundus-detail">{detail}</pre> : null}
             </div>

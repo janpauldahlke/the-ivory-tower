@@ -9,7 +9,7 @@ import type { GalleyLocale } from './i18n.ts'
 export type { GalleyLocale }
 
 export const PLUGIN = 'dsh-galley'
-export const VERSION = '0.2.7'
+export const VERSION = '0.2.8'
 export const HEALTH_ROUTE = '/api/galley/health'
 export const STATE_ROUTE = '/api/galley/state'
 export const EDIT_ROUTE = '/api/galley/edit'
@@ -80,6 +80,8 @@ export interface SourceProvenance {
   quoteSha256?: string
   citation?: string
   locator?: string
+  /** When `adapted`, companions skip strict verbatim quote-body checks; citation renders as "Adapted from:" / "Vereinfacht nach:". */
+  mode?: 'verbatim' | 'adapted'
 }
 
 /** Frozen inline rich-text subset (spec 01 §2). Max depth 3, ≤5 000 nodes. */

@@ -19,7 +19,7 @@ const TINY_WEBP_B64 = 'UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=='
 
 describe('CR-003 Wave-3 dogfood fixes (dsh-fundus@0.1.5)', () => {
   it('1. preprocessWikiText converts MediaWiki headings/indents/links/bold and verifies clean German quotes', () => {
-    assert.equal(VERSION, '0.1.5')
+    assert.equal(VERSION, '0.2.0')
     const wikiRaw = [
       "=== Erster Abschnitt: '''Die Einzelperson''' ===",
       '==== Artikel 109 ====',

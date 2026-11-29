@@ -233,7 +233,8 @@ export class CourseStore {
 
     const records: CourseRecord[] = []
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue
+      // Skip hidden dirs and reserved `_diagnostics` / other `_`-prefixed bundles
+      if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue
       if (!entry.isDirectory()) continue
       const dirPath = path.join(this.coursesRoot, entry.name)
       records.push(this.buildRecordForDir(entry.name, dirPath))

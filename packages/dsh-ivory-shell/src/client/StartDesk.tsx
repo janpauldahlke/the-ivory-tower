@@ -5,7 +5,7 @@
  * (`div.ivory-hero-wrapper` -> child index 1) across `hero === true` and `hero === false`
  * so the composer `<textarea>` never unmounts or loses focus/IME state!
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
 import { STATUS_DOT_GLYPHS, pickLocalized, translate } from '../shared/i18n.ts'
@@ -14,6 +14,8 @@ import {
   type IvoryDeskStore,
   openRightTabSafe,
   startNewCourseSession,
+  syncCourseTitleToDesktop,
+  useDeskReactivity,
   useDeskSnapshot,
   useIvoryLocale,
   useResolvedSlotRuntimeState,
@@ -40,10 +42,22 @@ function StartDeskSurface(props: {
   )
   const [filterQuery, setFilterQuery] = useState('')
 
+  useDeskReactivity(
+    deskStore,
+    runtime.activeCwd,
+    runtime.activeSessionId,
+    runtime.anySessionBusy,
+    runtime.isTurnBusy,
+  )
+
   const courseTitle =
     desk.course?.slug === 'general' && desk.course?.title === 'General'
       ? translate(locale, 'generalCourseTitle')
       : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, 'generalCourseTitle')
+
+  useEffect(() => {
+    syncCourseTitleToDesktop(courseTitle)
+  }, [courseTitle])
 
   const normalizedFilter = filterQuery.trim().toLowerCase()
 

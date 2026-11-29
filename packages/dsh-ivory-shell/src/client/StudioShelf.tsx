@@ -17,6 +17,8 @@ import {
   restoreMainConversationPanel,
   startNewCourseSession,
   switchActiveCourseWorkspace,
+  syncCourseTitleToDesktop,
+  useDeskReactivity,
   useDeskSnapshot,
   useIvoryLocale,
   useIvoryStoreSnapshot,
@@ -61,9 +63,13 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     const [submittingCourse, setSubmittingCourse] = useState(false)
     const [conversationsOpen, setConversationsOpen] = useState(true)
 
-    useEffect(() => {
-      void deskStore.refreshBootstrap()
-    }, [])
+    const { onCourseSelectEngage } = useDeskReactivity(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.anySessionBusy,
+      runtime.isTurnBusy,
+    )
 
     // Collapse course-creation form automatically if any turn starts streaming
     useEffect(() => {
@@ -71,6 +77,15 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
         setCreatingCourse(false)
       }
     }, [runtime.anySessionBusy, creatingCourse])
+
+    const activeCourseTitle =
+      desk.course?.slug === 'general' && desk.course?.title === 'General'
+        ? translate(locale, 'generalCourseTitle')
+        : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, 'generalCourseTitle')
+
+    useEffect(() => {
+      syncCourseTitleToDesktop(activeCourseTitle)
+    }, [activeCourseTitle])
 
     const courseOptions = useMemo(() => {
       const options: Array<{
@@ -318,6 +333,8 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
             className="ivory-course-select"
             aria-label={translate(locale, 'coursesLabel')}
             value={creatingCourse ? '__new__' : selectedCourseKey}
+            onMouseDown={() => onCourseSelectEngage()}
+            onFocus={() => onCourseSelectEngage()}
             onChange={(e: any) => handleCourseSelectChange(String(e?.target?.value ?? ''))}
           >
             {courseOptions.map((opt) => (

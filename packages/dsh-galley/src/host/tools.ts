@@ -39,6 +39,7 @@ import {
   getGalleyStrings,
   GALLEY_I18N,
   DEFAULT_LOCALE,
+  formatProvenanceCitation,
   normalizeColophonInput,
   resolveColophonText,
 } from '../shared/i18n.ts'
@@ -49,6 +50,7 @@ import {
   allocateBlockId,
   hashBlock,
   validateProvenance,
+  isVerbatimProvenance,
 } from './store.ts'
 import {
   compileSheet,
@@ -102,7 +104,6 @@ export {
   probeImageDimensionsOrNull,
   probeSvgDimensions,
   splitInlinesTwoColumn,
-  validateProvenance,
   deriveHitBands,
   deriveReceipt,
   normalizeMathForTypst,
@@ -116,6 +117,7 @@ export {
   defaultGalleyRegistry,
   BUILTIN_TEMPLATES,
   getGalleyStrings,
+  formatProvenanceCitation,
   normalizeColophonInput,
   resolveColophonText,
   GALLEY_I18N,
@@ -155,6 +157,8 @@ export {
   UNDO_DEPTH,
   JOURNAL_KEEP,
   MAX_ASSETS_PER_PACKET,
+  isVerbatimProvenance,
+  validateProvenance,
 } from './store.ts'
 
 // ── Error codes (spec 02 §3 — the complete v1 set, verbatim GALLEY_* names) ──
@@ -2703,10 +2707,10 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
 export interface AnnotateArgs {
   packetId?: string
   blockId: BlockId
-  action: 'add' | 'list' | 'resolve' | 'unresolve'
+  action: 'add' | 'list' | 'edit' | 'remove' | 'resolve' | 'unresolve'
   author?: 'human' | 'agent'
   body?: Inline[] | string
-  provenance?: SourceProvenance
+  provenance?: SourceProvenance | null
   annotationId?: string
 }
 
@@ -2716,10 +2720,11 @@ export async function galleyAnnotate(deps: GalleyToolsDeps, args: AnnotateArgs):
   if (typeof pid !== 'string') return pid
   const packet = store.load(pid)!
   if (!findBlock(packet, args.blockId)) return fail(Err.BLOCK_NOT_FOUND, `block ${args.blockId} not found`)
+  const actor = args.author ?? 'human'
   switch (args.action) {
     case 'add': {
       let prov: SourceProvenance | undefined
-      if (args.provenance !== undefined) {
+      if (args.provenance !== undefined && args.provenance !== null) {
         const provRes = validateProvenance(args.provenance)
         if (provRes.error || provRes.provenance === null) {
           return fail(Err.INVALID_PARAMS, 'invalid provenance (sourceId required)')
@@ -2730,7 +2735,7 @@ export async function galleyAnnotate(deps: GalleyToolsDeps, args: AnnotateArgs):
       const annotation: GalleyAnnotation = {
         id: `ann-${store.listAnnotations(pid).length + 1}`,
         blockId: args.blockId,
-        author: args.author ?? 'human',
+        author: actor,
         body,
         ...(prov ? { provenance: prov } : {}),
         resolved: false,
@@ -2741,10 +2746,34 @@ export async function galleyAnnotate(deps: GalleyToolsDeps, args: AnnotateArgs):
     }
     case 'list':
       return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null }
+    case 'edit': {
+      if (!args.annotationId) return fail(Err.INVALID_PARAMS, 'edit requires annotationId')
+      if (args.body === undefined && args.provenance === undefined) {
+        return fail(Err.INVALID_PARAMS, 'edit requires body and/or provenance')
+      }
+      const patch: { body?: Inline[]; provenance?: SourceProvenance | null } = {}
+      if (args.body !== undefined) patch.body = toInline(args.body)
+      if (args.provenance !== undefined) patch.provenance = args.provenance
+      let updated: GalleyAnnotation | null
+      try {
+        updated = store.updateAnnotation(pid, args.annotationId, patch, actor)
+      } catch (e) {
+        if (e instanceof StoreError) return fail(Err.INVALID_PARAMS, e.message)
+        throw e
+      }
+      if (!updated) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`)
+      return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null }
+    }
+    case 'remove': {
+      if (!args.annotationId) return fail(Err.INVALID_PARAMS, 'remove requires annotationId')
+      const removed = store.removeAnnotation(pid, args.annotationId, actor)
+      if (!removed) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`)
+      return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null }
+    }
     case 'resolve':
     case 'unresolve': {
       if (!args.annotationId) return fail(Err.INVALID_PARAMS, `${args.action} requires annotationId`)
-      const updated = store.setAnnotationResolved(pid, args.annotationId, args.action === 'resolve')
+      const updated = store.setAnnotationResolved(pid, args.annotationId, args.action === 'resolve', actor)
       if (!updated) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`)
       return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null }
     }
@@ -3002,17 +3031,20 @@ function toMarkdown(sheet: GalleySheet, locale?: GalleyLocale): string {
     } else if (b.type === 'source_text') {
       if (b.title) L.push(`### ${b.title}`)
       L.push(inlineToMarkdown(b.body))
-      if (b.provenance?.citation) {
-        const attr = b.provenance.locator
-          ? `${b.provenance.citation}, ${b.provenance.locator}`
-          : b.provenance.citation
-        L.push(`*— ${attr}*`)
+      if (b.provenance) {
+        const cite = formatProvenanceCitation(b.provenance, locale)
+        if (cite) L.push(`*${cite}*`)
       }
     } else if (b.type === 'task') {
       taskNum += 1
       const bodyMd = inlineToMarkdown(b.body)
       const hasPrefix = /^\*{0,2}\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(bodyMd)
-      L.push(hasPrefix ? bodyMd : `**${pStr.taskPrefix} ${taskNum}:** ${bodyMd}`)
+      if (hasPrefix) {
+        L.push(bodyMd)
+      } else {
+        const stripped = bodyMd.replace(/^\s*:\s*/, '')
+        L.push(`**${pStr.taskPrefix} ${taskNum}:** ${stripped}`)
+      }
     } else if (b.type === 'table') {
       const colCount = Math.max(
         b.headers.length,

@@ -233,8 +233,9 @@ describe('M1 — Config & i18n parity', () => {
     assert.equal(normalizeLocale('de_AT'), 'de')
     assert.equal(normalizeLocale('en-US'), 'en')
     assert.equal(normalizeLocale(undefined), 'en')
-    assert.equal(translate('de', 'modeBuild'), 'Werkstatt')
-    assert.equal(translate('en', 'modeBuild'), 'Build')
+    assert.equal(translate('de', 'modeBuild'), 'Schreiben')
+    assert.equal(translate('de', 'modeReview'), 'Prüfen (Lektorat)')
+    assert.equal(translate('en', 'modeBuild'), 'Write')
   })
 })
 

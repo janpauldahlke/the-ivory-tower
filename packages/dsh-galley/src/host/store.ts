@@ -112,7 +112,19 @@ export function validateProvenance(
     const trimmed = val.trim()
     if (trimmed.length > 0) out[key] = trimmed
   }
+  if (obj.mode !== undefined && obj.mode !== null && obj.mode !== '') {
+    if (obj.mode !== 'verbatim' && obj.mode !== 'adapted') {
+      return { provenance: undefined, error: 'invalid_op' }
+    }
+    out.mode = obj.mode
+  }
   return { provenance: out, error: null }
+}
+
+/** True when provenance requires strict verbatim quote-body (default / explicit `verbatim`). */
+export function isVerbatimProvenance(prov: SourceProvenance | null | undefined): boolean {
+  if (!prov) return false
+  return prov.mode !== 'adapted'
 }
 
 /** The content projection of a block: content + structural fields ONLY (spec 01 §5: excludes id, hash, stale, origin, updatedAt). */
@@ -1110,6 +1122,46 @@ export class GalleyStore {
     this.atomicWrite(join(this.dir(id), 'annotations.json'), JSON.stringify(list))
     this.bumpRev(id, `annotation ${annotationId} ${resolved ? 'resolved' : 'unresolved'} (${actor})`, actor)
     return a
+  }
+
+  /**
+   * In-place edit of an annotation's `body` (and optional `provenance`), preserving
+   * `id`, `blockId`, `createdAtRev`, `author`, and `resolved`.
+   */
+  updateAnnotation(
+    id: string,
+    annotationId: string,
+    patch: { body?: GalleyAnnotation['body']; provenance?: SourceProvenance | null },
+    actor: 'human' | 'agent' = 'human',
+  ): GalleyAnnotation | null {
+    const list = this.listAnnotations(id)
+    const a = list.find((x) => x.id === annotationId)
+    if (!a) return null
+    if (patch.body !== undefined) a.body = patch.body
+    if (patch.provenance !== undefined) {
+      if (patch.provenance === null) {
+        delete a.provenance
+      } else {
+        const provRes = validateProvenance(patch.provenance)
+        if (provRes.error || !provRes.provenance) {
+          throw new StoreError('invalid_op', 'invalid annotation provenance')
+        }
+        a.provenance = provRes.provenance
+      }
+    }
+    this.atomicWrite(join(this.dir(id), 'annotations.json'), JSON.stringify(list))
+    this.bumpRev(id, `annotation ${annotationId} edited (${actor})`, actor)
+    return a
+  }
+
+  removeAnnotation(id: string, annotationId: string, actor: 'human' | 'agent' = 'human'): boolean {
+    const list = this.listAnnotations(id)
+    const idx = list.findIndex((x) => x.id === annotationId)
+    if (idx < 0) return false
+    list.splice(idx, 1)
+    this.atomicWrite(join(this.dir(id), 'annotations.json'), JSON.stringify(list))
+    this.bumpRev(id, `annotation ${annotationId} removed (${actor})`, actor)
+    return true
   }
 
   // ── assets (metadata in packet; bytes in assets/ dir) ─────────────────────

@@ -26,11 +26,27 @@ export {
   MIN_SUBSTRING_TOKEN_LEN,
 } from './search.ts'
 export {
+  defaultDshHome,
+  isAttachmentStorePath,
   listMissionIds,
+  listUnimportedMissions,
   loadMissionPages,
+  resolveDshHome,
   resolveMissionsRoot,
+  resolveUserPath,
   shouldIngestPage,
 } from './missions.ts'
+export {
+  decodeXmlEntities,
+  extractDocxMarkdown,
+  extractOdtMarkdown,
+  extractOfficeOrPdfText,
+  extractPdfText,
+  FundusPdfNoTextLayerError,
+  FundusZipGuardError,
+  parseZipEntries,
+  inflateZipEntry,
+} from './officePdfExtract.ts'
 export { FundusVault, openFundusVault } from './vault.ts'
 
 export function probeHealth(): HealthProbe {

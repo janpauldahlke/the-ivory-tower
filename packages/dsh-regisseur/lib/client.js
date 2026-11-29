@@ -31,7 +31,7 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.2";
+var VERSION = "0.1.3";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -46,11 +46,11 @@ var import_react = require("react");
 // src/shared/i18n.ts
 var EN_MESSAGES = Object.freeze({
   modePlan: "Plan",
-  modeBuild: "Build",
-  modeReview: "Review",
+  modeBuild: "Write",
+  modeReview: "Review (Proofread)",
   modePlanHint: "Brainstorm, search & outline (blocks document & plate edits)",
   modeBuildHint: "Free co-authoring across search, document blocks & plates",
-  modeReviewHint: "Read-only review & margin notes without modifying content",
+  modeReviewHint: "Read-only review & margin notes (proofreading) without modifying content",
   lockAuto: "Auto",
   lockAutoHint: "Agent may shift posture automatically when asked",
   lockPinned: "\u{1F512} Pinned",
@@ -69,11 +69,11 @@ var EN_MESSAGES = Object.freeze({
 });
 var DE_MESSAGES = Object.freeze({
   modePlan: "Planen",
-  modeBuild: "Werkstatt",
-  modeReview: "Lektorat",
+  modeBuild: "Schreiben",
+  modeReview: "Pr\xFCfen (Lektorat)",
   modePlanHint: "Ideen sammeln, recherchieren & gliedern (blockiert Dokument- & Tafel-Edits)",
-  modeBuildHint: "Freies Co-Authoring \xFCber Quellen, Bl\xF6cke & Bildtafeln",
-  modeReviewHint: "Lektorat & Randnotizen ohne Inhalts\xE4nderung",
+  modeBuildHint: "Freies Schreiben & Co-Authoring \xFCber Quellen, Bl\xF6cke & Bildtafeln",
+  modeReviewHint: "Pr\xFCfen / Lektorat & Randnotizen ohne Inhalts\xE4nderung",
   lockAuto: "Auto",
   lockAutoHint: "Agent darf Arbeitsmodus bei Bedarf automatisch wechseln",
   lockPinned: "\u{1F512} Fixiert",

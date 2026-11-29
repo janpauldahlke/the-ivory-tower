@@ -198,6 +198,7 @@ var GALLEY_I18N = {
       groupPrefix: "Group: ",
       namePrefix: "Name: ",
       taskPrefix: "Task",
+      adaptedCitationPrefix: "Adapted from: ",
       defaultColophon: "Typeset with dsh-galley",
       euAiReviewedColophon: "AI-assisted & expert-reviewed",
       euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
@@ -231,7 +232,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Save as Template",
       overflowOverTarget: (lines, tp) => `+${lines} lines over ${tp} ${tp === 1 ? "page" : "pages"}`,
       overflowGeneric: (lines) => `+${lines} lines overflow`,
-      overflowHint: "Trim text or raise target pages"
+      overflowHint: "Trim text or raise target pages",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -243,6 +247,7 @@ var GALLEY_I18N = {
       groupPrefix: "Klasse: ",
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
+      adaptedCitationPrefix: "Vereinfacht nach: ",
       defaultColophon: "Gesetzt mit dsh-galley",
       euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
       euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
@@ -276,7 +281,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Als Vorlage speichern",
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen \xFCber ${tp} ${tp === 1 ? "Seite" : "Seiten"}`,
       overflowGeneric: (lines) => `+${lines} Zeilen \xDCberlauf`,
-      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen"
+      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   }
 };
@@ -576,6 +584,25 @@ function hitBandToPercentRect(band, pageHeightPt) {
     topPct: Math.round(rawTop * 100) / 100,
     heightPct: Math.round(Math.max(1.2, rawBottom - rawTop) * 100) / 100
   };
+}
+var PAPER_ZOOM_PRESETS = [75, 100, 125, 150, 175, 200];
+function stepPaperZoom(current, direction) {
+  if (current === "fit") return direction > 0 ? 100 : 75;
+  const idx = PAPER_ZOOM_PRESETS.indexOf(current);
+  if (idx < 0) return current;
+  const next = PAPER_ZOOM_PRESETS[idx + direction];
+  return next ?? current;
+}
+function paperZoomFromWheelDelta(current, deltaY) {
+  if (deltaY === 0) return current;
+  return stepPaperZoom(current, deltaY < 0 ? 1 : -1);
+}
+function paperPageWidthStyle(zoom, baseMaxWidth) {
+  if (zoom === "fit") return { width: "100%", maxWidth: `${baseMaxWidth}px` };
+  return { width: `${Math.round(baseMaxWidth * zoom / 100)}px`, maxWidth: "none" };
+}
+function paperZoomLabel(zoom, fitLabel = "Fit") {
+  return zoom === "fit" ? fitLabel : `${zoom}%`;
 }
 
 // src/client/BlockEditor.tsx
@@ -2097,6 +2124,7 @@ function ProofView(props) {
     selectedSheetId,
     selectedBlockId,
     busy,
+    locale,
     onSelectSheet,
     onSelectBlock,
     onUpdateTargetPages,
@@ -2105,6 +2133,7 @@ function ProofView(props) {
     onRenameSheet,
     onRemoveSheet
   } = props;
+  const ui = getGalleyStrings(locale).ui;
   const [zoom, setZoom] = (0, import_react3.useState)("fit");
   const [renamingSheet, setRenamingSheet] = (0, import_react3.useState)(false);
   const [sheetTitleDraft, setSheetTitleDraft] = (0, import_react3.useState)("");
@@ -2135,6 +2164,11 @@ function ProofView(props) {
   const selectedBlockPage = selectedBlockId && activeProof?.blockToPage && selectedBlockId in activeProof.blockToPage ? activeProof.blockToPage[selectedBlockId] : null;
   const targetPages = activeSheet?.geometry?.targetPages;
   const orientation = activeSheet?.geometry?.orientation ?? "portrait";
+  const onPaperWheel = (0, import_react3.useCallback)((e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY));
+  }, []);
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: toolbarStyle, children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }, children: [
@@ -2178,7 +2212,7 @@ function ProofView(props) {
             disabled: busy,
             onClick: () => onAddSheet(),
             style: pillBtn(false),
-            children: getGalleyStrings("en").ui.addSheet
+            children: ui.addSheet
           }
         ),
         activeSheet && !renamingSheet && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
@@ -2304,21 +2338,68 @@ function ProofView(props) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { display: "inline-flex", gap: 2 }, children: ["fit", 75, 100, 125].map((z) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-          "button",
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          "div",
           {
-            type: "button",
-            onClick: () => setZoom(z),
-            style: pillBtn(zoom === z),
-            children: z === "fit" ? "Fit" : `${z}%`
-          },
-          String(z)
-        )) })
+            "data-testid": "galley-paper-zoom",
+            role: "group",
+            "aria-label": "Paper zoom",
+            style: { display: "inline-flex", gap: 2, alignItems: "center" },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  "data-testid": "galley-zoom-out",
+                  title: "Zoom out",
+                  onClick: () => setZoom((z) => stepPaperZoom(z, -1)),
+                  style: pillBtn(false),
+                  children: ui.zoomOut
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  "data-testid": "galley-zoom-label",
+                  title: "Reset to 100%",
+                  onClick: () => setZoom(100),
+                  style: pillBtn(zoom !== "fit"),
+                  children: paperZoomLabel(zoom, ui.zoomFit)
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  "data-testid": "galley-zoom-in",
+                  title: "Zoom in",
+                  onClick: () => setZoom((z) => stepPaperZoom(z, 1)),
+                  style: pillBtn(false),
+                  children: ui.zoomIn
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  "data-testid": "galley-zoom-fit",
+                  title: "Fit page to pane",
+                  onClick: () => setZoom("fit"),
+                  style: pillBtn(zoom === "fit"),
+                  children: ui.zoomFit
+                }
+              )
+            ]
+          }
+        )
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
       "div",
       {
+        "data-testid": "galley-proof-scroll",
+        onWheel: onPaperWheel,
         style: {
           flex: 1,
           minHeight: 0,
@@ -2329,7 +2410,8 @@ function ProofView(props) {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 14
+          gap: 14,
+          scrollBehavior: "smooth"
         },
         children: [
           activeProof?.compileError && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
@@ -2378,7 +2460,7 @@ function ProofView(props) {
             const isFocusedPage = selectedBlockPage === idx;
             const pageBlocks = blocksByPage.get(idx) ?? [];
             const pageHitBands = (activeProof?.hitBands ?? []).filter((b) => b.pageIndex === idx);
-            const widthStyle = zoom === "fit" ? { width: "100%", maxWidth: baseMaxWidth } : { width: `${Math.round(baseMaxWidth * zoom / 100)}px`, maxWidth: "none" };
+            const widthStyle = paperPageWidthStyle(zoom, baseMaxWidth);
             return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
               "div",
               {
@@ -2549,7 +2631,7 @@ function ProofView(props) {
                           "\u26A0 ",
                           overflowText
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, fontWeight: 400, opacity: 0.9 }, children: getGalleyStrings("en").ui.overflowHint })
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, fontWeight: 400, opacity: 0.9 }, children: ui.overflowHint })
                       ]
                     }
                   )
@@ -3929,6 +4011,7 @@ function GalleyBody(props = {}) {
                     selectedSheetId: activeSheet.id,
                     selectedBlockId,
                     busy,
+                    locale: activeData.locale,
                     onSelectSheet: (sid) => setSelectedSheetId(sid),
                     onSelectBlock: (bid, opts) => {
                       setSelectedBlockId(bid);

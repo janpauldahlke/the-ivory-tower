@@ -51,9 +51,13 @@ var STRINGS = {
     importPathPlaceholder: "Local file or folder path\u2026",
     importPathAction: "Import Path",
     importedCount: "Imported {count} file(s)",
+    importFromWebMission: "Import from Web Mission",
+    unimportedMissionsHint: "{count} web mission(s) with pages ready to import",
+    importedMissionCount: "Imported {sources} source(s) from web mission(s)",
     insertIntoDoc: "+ Insert",
     insertedNotice: "Inserted into document ({assetId})",
     refInChat: "Reference in chat",
+    chatUpload: "Chat upload",
     closeLightbox: "Close"
   },
   de: {
@@ -74,9 +78,13 @@ var STRINGS = {
     importPathPlaceholder: "Lokaler Datei- oder Ordnerpfad\u2026",
     importPathAction: "Pfad importieren",
     importedCount: "{count} Datei(en) importiert",
+    importFromWebMission: "Aus Web-Mission \xFCbernehmen",
+    unimportedMissionsHint: "{count} Web-Mission(en) mit \xFCbernahmef\xE4higen Seiten",
+    importedMissionCount: "{sources} Quelle(n) aus Web-Mission(en) \xFCbernommen",
     insertIntoDoc: "+ Einf\xFCgen",
     insertedNotice: "In Dokument eingef\xFCgt ({assetId})",
     refInChat: "Im Chat referenzieren",
+    chatUpload: "Chat-Upload",
     closeLightbox: "Schlie\xDFen"
   }
 };
@@ -203,6 +211,12 @@ function FundusPane(props = {}) {
     const c = snap?.byId?.[cleanSessionId]?.cwd;
     return typeof c === "string" && c.trim() && c.trim() !== "/" ? c.trim() : null;
   });
+  const sessionBusy = useSessions((snap) => {
+    if (!cleanSessionId) return false;
+    const s = snap?.byId?.[cleanSessionId];
+    if (!s) return false;
+    return Boolean(s.busy ?? s.isBusy ?? s.running);
+  });
   const workspaceCwd = useWorkspaces((snap) => {
     const items = snap?.items ?? [];
     if (cleanSessionId) {
@@ -224,8 +238,14 @@ function FundusPane(props = {}) {
   const [busy, setBusy] = (0, import_react.useState)(false);
   const [notice, setNotice] = (0, import_react.useState)(null);
   const [lightboxItem, setLightboxItem] = (0, import_react.useState)(null);
+  const [unimportedMissions, setUnimportedMissions] = (0, import_react.useState)([]);
   const timer = (0, import_react.useRef)(null);
   const dialogRef = (0, import_react.useRef)(null);
+  const prevSessionBusy = (0, import_react.useRef)(sessionBusy);
+  const queryRef = (0, import_react.useRef)(query);
+  const filterRef = (0, import_react.useRef)(filter);
+  queryRef.current = query;
+  filterRef.current = filter;
   const load = (0, import_react.useCallback)(async (q, kind) => {
     try {
       const res = await fetch(`/api/fundus/search?q=${encodeURIComponent(q || "*")}&kind=${kind}&limit=25`);
@@ -236,6 +256,30 @@ function FundusPane(props = {}) {
       setHits([]);
     }
   }, []);
+  const loadUnimportedMissions = (0, import_react.useCallback)(async (cwd) => {
+    if (!cwd) {
+      setUnimportedMissions([]);
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/fundus/unimported-missions?cwd=${encodeURIComponent(cwd)}`
+      );
+      if (!res.ok) {
+        setUnimportedMissions([]);
+        return;
+      }
+      const json = await res.json();
+      setUnimportedMissions(json.missions ?? []);
+      if (json.stats) setStats(json.stats);
+    } catch {
+      setUnimportedMissions([]);
+    }
+  }, []);
+  const refreshAll = (0, import_react.useCallback)(() => {
+    void load(queryRef.current, filterRef.current);
+    void loadUnimportedMissions(resolvedCwd);
+  }, [load, loadUnimportedMissions, resolvedCwd]);
   (0, import_react.useEffect)(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void load(query, filter), 150);
@@ -243,6 +287,39 @@ function FundusPane(props = {}) {
       if (timer.current) clearTimeout(timer.current);
     };
   }, [query, filter, load]);
+  (0, import_react.useEffect)(() => {
+    void loadUnimportedMissions(resolvedCwd);
+    void load(queryRef.current, filterRef.current);
+  }, [resolvedCwd, load, loadUnimportedMissions]);
+  (0, import_react.useEffect)(() => {
+    const wasBusy = prevSessionBusy.current;
+    prevSessionBusy.current = sessionBusy;
+    if (wasBusy && !sessionBusy) {
+      refreshAll();
+    }
+  }, [sessionBusy, refreshAll]);
+  (0, import_react.useEffect)(() => {
+    const onFocus = () => refreshAll();
+    const onVis = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        refreshAll();
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+    }
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVis);
+      }
+    };
+  }, [refreshAll]);
   const openLightbox = async (hit) => {
     setLightboxItem(hit);
     setTimeout(() => {
@@ -299,6 +376,7 @@ function FundusPane(props = {}) {
         if (res.ok) okCount += 1;
       }
       await load(query, filter);
+      await loadUnimportedMissions(resolvedCwd);
       setNotice(t(locale, "importedCount").replace("{count}", String(okCount)));
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Import failed");
@@ -329,7 +407,41 @@ function FundusPane(props = {}) {
         const count = json.ingestedSources ?? (json.sourceId ? 1 : 0);
         setImportPathDraft("");
         await load(query, filter);
+        await loadUnimportedMissions(resolvedCwd);
         setNotice(t(locale, "importedCount").replace("{count}", String(count)));
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleImportWebMission = async (missionId) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/fundus/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          op: "import_mission",
+          ...missionId ? { missionId } : { importAll: true },
+          ...resolvedCwd ? { cwd: resolvedCwd } : {},
+          ...cleanSessionId ? { sessionId: cleanSessionId } : {}
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        setNotice(json.message ?? `HTTP ${res.status}`);
+      } else {
+        await load(query, filter);
+        await loadUnimportedMissions(resolvedCwd);
+        setNotice(
+          t(locale, "importedMissionCount").replace(
+            "{sources}",
+            String(json.importedSources ?? 0)
+          )
+        );
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Import failed");
@@ -413,12 +525,31 @@ sha256: ${json.quoteSha256 ?? ""}`);
             type: "button",
             className: "dsh-fundus-refresh",
             title: t(locale, "refresh"),
-            onClick: () => void load(query, filter),
+            onClick: () => refreshAll(),
             children: "\u21BB"
           }
         )
       ] })
     ] }),
+    unimportedMissions.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-fundus-import", "data-testid": "fundus-unimported-missions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { color: "var(--f-muted)", fontSize: 12 }, children: t(locale, "unimportedMissionsHint").replace(
+        "{count}",
+        String(unimportedMissions.length)
+      ) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { style: { display: "flex", flexWrap: "wrap", gap: 4 }, children: unimportedMissions.map((m) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dsh-fundus-btn",
+          disabled: busy,
+          "data-testid": `fundus-import-mission-${m.missionId}`,
+          title: `${m.title} (${m.unimportedPageCount}/${m.fullPageCount})`,
+          onClick: () => void handleImportWebMission(m.missionId),
+          children: t(locale, "importFromWebMission")
+        },
+        m.missionId
+      )) })
+    ] }) : null,
     showImport ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsh-fundus-import", "data-testid": "fundus-import-bar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { style: { display: "flex", flexDirection: "column", gap: 3 }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { style: { fontWeight: 600 }, children: t(locale, "importFilesLabel") }),
@@ -428,7 +559,7 @@ sha256: ${json.quoteSha256 ?? ""}`);
             type: "file",
             multiple: true,
             disabled: busy,
-            accept: ".md,.txt,.wiki,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.svg",
+            accept: ".md,.txt,.wiki,.csv,.json,.docx,.odt,.pdf,.png,.jpg,.jpeg,.gif,.webp,.svg",
             onChange: (e) => {
               void handleUploadFiles(e.target.files);
               e.target.value = "";
@@ -539,8 +670,9 @@ sha256: ${json.quoteSha256 ?? ""}`);
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-meta", children: hit.kind === "passage" ? hit.locator : hit.kind === "source" ? `${hit.passageCount ?? 0} passages` : `${hit.widthPx ?? "?"}\xD7${hit.heightPx ?? "?"} \xB7 ${hit.mimeType}` }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { style: { margin: "4px 0" }, children: hit.kind === "media" ? hit.caption : hit.snippet }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("footer", { children: [
+            hit.tags?.includes("chat-attachment") ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dsh-fundus-chat-upload-pill", children: t(locale, "chatUpload") }) : null,
             hit.license,
-            hit.tags?.length ? ` \xB7 ${hit.tags.join(", ")}` : ""
+            hit.tags?.length ? ` \xB7 ${hit.tags.filter((tag) => tag !== "chat-attachment").join(", ")}` : ""
           ] }),
           expanded === hit.id && detail ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("pre", { className: "dsh-fundus-detail", children: detail }) : null
         ] })
@@ -588,7 +720,7 @@ sha256: ${json.quoteSha256 ?? ""}`);
 var import_jsx_runtime3 = require("react/jsx-runtime");
 var name = PLUGIN;
 var inject = ["slots", "sidebarRightTabs"];
-var STYLE = `[data-dsh-fundus],.dsh-fundus-pane{--f-paper:var(--ivory-paper,#FAF7F2);--f-desk:var(--ivory-desk,#EFE9DF);--f-ink:var(--ivory-ink,#1C1917);--f-muted:var(--ivory-ink-muted,#57534E);--f-line:var(--ivory-line,#E3DCD0);--f-ok:var(--ivory-verified,#3D6B4F);color:var(--f-ink);font:13px/1.45 ui-sans-serif,system-ui,sans-serif}.dsh-fundus-pane{display:flex;flex-direction:column;gap:8px;height:100%;padding:8px;background:var(--f-paper);box-sizing:border-box}.dsh-fundus-head{display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--f-muted);font-size:12px}.dsh-fundus-refresh,.dsh-fundus-pills button,.dsh-fundus-id,.dsh-fundus-btn{border:1px solid var(--f-line);background:var(--f-desk);color:var(--f-ink);border-radius:4px;cursor:pointer;padding:2px 8px;font-size:11px}.dsh-fundus-search,.dsh-fundus-path-in{width:100%;box-sizing:border-box;border:1px solid var(--f-line);border-radius:4px;padding:6px 8px;background:#fff;color:var(--f-ink);font-size:12px}.dsh-fundus-import{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--f-line);border-radius:6px;background:var(--f-desk);font-size:12px}.dsh-fundus-pills{display:flex;gap:4px;flex-wrap:wrap}.dsh-fundus-pills button.is-active{background:var(--f-ok);color:#fff;border-color:var(--f-ok)}.dsh-fundus-list{overflow:auto;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}.dsh-fundus-card{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--f-line);padding-top:8px;cursor:pointer}.dsh-fundus-media-preview{max-height:160px;width:100%;object-fit:contain;background:var(--f-desk);border-radius:4px;cursor:zoom-in}.dsh-fundus-card-body{min-width:0;flex:1}.dsh-fundus-card header{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}.dsh-fundus-actions{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}.dsh-fundus-meta,.dsh-fundus-card footer,.dsh-fundus-empty{color:var(--f-muted);font-size:12px}.dsh-fundus-detail{white-space:pre-wrap;background:var(--f-desk);padding:8px;border-radius:4px;font-size:12px}.dsh-fundus-id{font-family:ui-monospace,monospace;font-size:11px}.dsh-fundus-notice{padding:4px 8px;border-radius:4px;border:1px solid var(--f-ok);background:rgba(61,107,79,0.1);color:var(--f-ok);font-size:11px;display:flex;justify-content:space-between;align-items:center}.dsh-fundus-dialog{max-width:90vw;max-height:85vh;border:1px solid var(--f-line);border-radius:8px;padding:12px;background:var(--f-paper);color:var(--f-ink);box-shadow:0 12px 36px rgba(0,0,0,0.28)}.dsh-fundus-dialog::backdrop{background:rgba(28,25,23,0.55)}`;
+var STYLE = `[data-dsh-fundus],.dsh-fundus-pane{--f-paper:var(--ivory-paper,#FAF7F2);--f-desk:var(--ivory-desk,#EFE9DF);--f-ink:var(--ivory-ink,#1C1917);--f-muted:var(--ivory-ink-muted,#57534E);--f-line:var(--ivory-line,#E3DCD0);--f-ok:var(--ivory-verified,#3D6B4F);color:var(--f-ink);font:13px/1.45 ui-sans-serif,system-ui,sans-serif}.dsh-fundus-pane{display:flex;flex-direction:column;gap:8px;height:100%;padding:8px;background:var(--f-paper);box-sizing:border-box}.dsh-fundus-head{display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--f-muted);font-size:12px}.dsh-fundus-refresh,.dsh-fundus-pills button,.dsh-fundus-id,.dsh-fundus-btn{border:1px solid var(--f-line);background:var(--f-desk);color:var(--f-ink);border-radius:4px;cursor:pointer;padding:2px 8px;font-size:11px}.dsh-fundus-search,.dsh-fundus-path-in{width:100%;box-sizing:border-box;border:1px solid var(--f-line);border-radius:4px;padding:6px 8px;background:#fff;color:var(--f-ink);font-size:12px}.dsh-fundus-import{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--f-line);border-radius:6px;background:var(--f-desk);font-size:12px}.dsh-fundus-pills{display:flex;gap:4px;flex-wrap:wrap}.dsh-fundus-pills button.is-active{background:var(--f-ok);color:#fff;border-color:var(--f-ok)}.dsh-fundus-list{overflow:auto;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}.dsh-fundus-card{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--f-line);padding-top:8px;cursor:pointer}.dsh-fundus-media-preview{max-height:160px;width:100%;object-fit:contain;background:var(--f-desk);border-radius:4px;cursor:zoom-in}.dsh-fundus-card-body{min-width:0;flex:1}.dsh-fundus-card header{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}.dsh-fundus-actions{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}.dsh-fundus-meta,.dsh-fundus-card footer,.dsh-fundus-empty{color:var(--f-muted);font-size:12px}.dsh-fundus-chat-upload-pill{display:inline-block;margin-right:6px;padding:1px 6px;border:1px solid var(--f-line);border-radius:999px;background:rgba(61,107,79,0.08);color:var(--f-ok);font-size:10px;letter-spacing:0.02em;vertical-align:middle}.dsh-fundus-detail{white-space:pre-wrap;background:var(--f-desk);padding:8px;border-radius:4px;font-size:12px}.dsh-fundus-id{font-family:ui-monospace,monospace;font-size:11px}.dsh-fundus-notice{padding:4px 8px;border-radius:4px;border:1px solid var(--f-ok);background:rgba(61,107,79,0.1);color:var(--f-ok);font-size:11px;display:flex;justify-content:space-between;align-items:center}.dsh-fundus-dialog{max-width:90vw;max-height:85vh;border:1px solid var(--f-line);border-radius:8px;padding:12px;background:var(--f-paper);color:var(--f-ink);box-shadow:0 12px 36px rgba(0,0,0,0.28)}.dsh-fundus-dialog::backdrop{background:rgba(28,25,23,0.55)}`;
 function resolveLocale(ctx) {
   try {
     const loc = typeof ctx.get === "function" ? ctx.get("locale") : void 0;

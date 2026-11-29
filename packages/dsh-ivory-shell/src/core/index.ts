@@ -23,6 +23,7 @@ export type {
   CourseCreatePayload,
   SelectPacketPayload,
   RevealFolderPayload,
+  ReportIssuePayload,
   LiveStageOrgan,
   LiveStageActivity,
   ApiErrorPayload,
@@ -72,6 +73,40 @@ export {
 } from './desk.ts'
 
 export { IVORY_PALETTE, IVORY_THEME_TOKENS, buildIvoryStylesheet } from './theme.ts'
+
+export {
+  DIAGNOSTICS_DIRNAME,
+  MAX_PNG_BYTES,
+  PNG_MAGIC,
+  MAX_TRAJECTORY_EVENTS,
+  DiagnosticError,
+  redactSecrets,
+  isValidPngBase64,
+  sanitizeTrajectoryTail,
+  collectTrajectoryTail,
+  writeIssueReport,
+  type DiagnosticErrorCode,
+  type TrajectoryTailEvent,
+  type WriteIssueReportInput,
+  type WriteIssueReportResult,
+} from './diagnostics.ts'
+
+export {
+  CREATE_COURSE_SCHEMA,
+  REPORT_ISSUE_SCHEMA,
+  CREATE_COURSE_SEARCH_TERMS,
+  REPORT_ISSUE_SEARCH_TERMS,
+  NEXT_STEP_DE,
+  NEXT_STEP_EN,
+  createIvoryTailToolProvider,
+  type IvoryTailToolDeps,
+  type StudioTailToolProvider,
+  type StudioTailToolDescriptor,
+  type StudioTailToolSchema,
+  type RegisseurServiceLike,
+} from './tailTools.ts'
+
+export { COURSE_SELECT_REFRESH_THROTTLE_MS, createThrottledFn } from './reactivity.ts'
 
 export function probeHealth(): HealthProbe {
   return { ok: true, plugin: PLUGIN, version: VERSION }

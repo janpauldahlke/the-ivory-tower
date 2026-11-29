@@ -144,7 +144,25 @@ export interface BriefPatchInput {
   readonly constraints?: readonly string[]
   readonly decisions?: readonly string[]
   readonly pinnedRefs?: readonly string[]
+  /** Append-only pin merge (preserves existing refs; dedupes). */
+  readonly addPinnedRefs?: readonly string[]
   readonly openQuestions?: readonly string[]
+}
+
+function mergeAddPinnedRefs(
+  existing: readonly string[],
+  add: readonly string[],
+): readonly string[] {
+  const out: string[] = [...existing]
+  const seen = new Set(existing)
+  for (const item of add) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return Object.freeze(out)
 }
 
 export class RegisseurStore {
@@ -363,7 +381,9 @@ export class RegisseurStore {
       pinnedRefs:
         patch.pinnedRefs !== undefined
           ? normalizeStringArray(patch.pinnedRefs)
-          : current.brief.pinnedRefs,
+          : patch.addPinnedRefs !== undefined
+            ? mergeAddPinnedRefs(current.brief.pinnedRefs, patch.addPinnedRefs)
+            : current.brief.pinnedRefs,
       openQuestions:
         patch.openQuestions !== undefined
           ? normalizeStringArray(patch.openQuestions)

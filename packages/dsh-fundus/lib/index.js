@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
-var VERSION = "0.1.5";
+var VERSION = "0.2.0";
 
 // src/core/config.ts
 import { homedir } from "node:os";
@@ -383,8 +383,18 @@ function sniffMedia(buf) {
 import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync as readdirSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join2, resolve as resolve3 } from "node:path";
+function defaultDshHome() {
+  return join2(homedir2(), ".config", "ivory-desktop", "dsh-home");
+}
+function resolveDshHome(env = process.env) {
+  const raw = typeof env.DSH_HOME === "string" ? env.DSH_HOME.trim() : "";
+  return raw || defaultDshHome();
+}
 function resolveUserPath(rawPath, cwd) {
-  const trimmed = rawPath.trim();
+  let trimmed = rawPath.trim();
+  if (!trimmed) return resolve3(cwd || process.cwd(), ".");
+  const dshHome = resolveDshHome();
+  trimmed = trimmed.replace(/\$\{DSH_HOME\}/g, dshHome).replace(/\$DSH_HOME\b/g, dshHome);
   if (trimmed === "~") return homedir2();
   if (trimmed.startsWith("~/")) return resolve3(homedir2(), trimmed.slice(2));
   if (isAbsolute2(trimmed)) return resolve3(trimmed);
@@ -447,6 +457,761 @@ function shouldIngestPage(page, includeThin) {
     return { ingest: true };
   }
   return { ingest: false, skipReason: page.quality };
+}
+function listUnimportedMissions(missionsRoot, isArtifactImported) {
+  if (!existsSync2(missionsRoot)) return [];
+  const indexNotes = /* @__PURE__ */ new Map();
+  const indexPath = join2(missionsRoot, "index.json");
+  if (existsSync2(indexPath)) {
+    try {
+      const idx = JSON.parse(readFileSync2(indexPath, "utf8"));
+      if (Array.isArray(idx)) {
+        for (const e of idx) {
+          if (e?.mission_id && e.note) indexNotes.set(e.mission_id, e.note);
+        }
+      }
+    } catch {
+    }
+  }
+  const out = [];
+  for (const missionId of listMissionIds(missionsRoot)) {
+    const pages = loadMissionPages(missionsRoot, missionId);
+    const fullPages = pages.filter((art) => shouldIngestPage(art.page, false).ingest);
+    if (fullPages.length === 0) continue;
+    const unimported = fullPages.filter((art) => !isArtifactImported(art.page.artifact_id));
+    if (unimported.length === 0) continue;
+    const sampleTitles = unimported.map((a) => (a.page.title || a.page.artifact_id || "").trim()).filter(Boolean).slice(0, 3);
+    const title = indexNotes.get(missionId) || sampleTitles[0] || missionId;
+    out.push({
+      missionId,
+      title,
+      note: indexNotes.get(missionId),
+      fullPageCount: fullPages.length,
+      unimportedPageCount: unimported.length,
+      sampleTitles
+    });
+  }
+  return out;
+}
+
+// src/core/officePdfExtract.ts
+import { inflateRawSync, inflateSync } from "node:zlib";
+var MAX_ZIP_ENTRIES = 500;
+var MAX_UNCOMPRESSED_TOTAL = 64 * 1024 * 1024;
+var FundusZipGuardError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "FundusZipGuardError";
+    this.code = code;
+  }
+};
+var FundusPdfNoTextLayerError = class extends Error {
+  code = "FUNDUS_PDF_NO_TEXT_LAYER";
+  constructor(message = "Scanned PDF without selectable text layer (FUNDUS_PDF_NO_TEXT_LAYER)") {
+    super(message);
+    this.name = "FundusPdfNoTextLayerError";
+  }
+};
+function readU16(buf, off) {
+  return buf[off] | buf[off + 1] << 8;
+}
+function readU32(buf, off) {
+  return (buf[off] | buf[off + 1] << 8 | buf[off + 2] << 16 | buf[off + 3] << 24) >>> 0;
+}
+function findEocdOffset(bytes) {
+  const min = Math.max(0, bytes.length - 22 - 65535);
+  for (let i = bytes.length - 22; i >= min; i -= 1) {
+    if (bytes[i] === 80 && bytes[i + 1] === 75 && bytes[i + 2] === 5 && bytes[i + 3] === 6) {
+      return i;
+    }
+  }
+  throw new FundusZipGuardError("INVALID_ZIP", "ZIP End-of-Central-Directory not found");
+}
+function parseZipEntries(bytes) {
+  if (bytes.length < 22) {
+    throw new FundusZipGuardError("INVALID_ZIP", "ZIP too small");
+  }
+  const eocd = findEocdOffset(bytes);
+  const totalEntries = readU16(bytes, eocd + 10);
+  const cdSize = readU32(bytes, eocd + 12);
+  const cdOffset = readU32(bytes, eocd + 16);
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new FundusZipGuardError(
+      "ZIP_BOMB_ENTRIES",
+      `ZIP has ${totalEntries} entries (max ${MAX_ZIP_ENTRIES})`
+    );
+  }
+  if (cdOffset + cdSize > bytes.length) {
+    throw new FundusZipGuardError("INVALID_ZIP", "Central directory extends past file end");
+  }
+  const entries = [];
+  let totalUncompressed = 0;
+  let cursor = cdOffset;
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (cursor + 46 > bytes.length) {
+      throw new FundusZipGuardError("INVALID_ZIP", "Truncated central directory entry");
+    }
+    if (readU32(bytes, cursor) !== 33639248) {
+      throw new FundusZipGuardError("INVALID_ZIP", "Bad central directory signature");
+    }
+    const method = readU16(bytes, cursor + 10);
+    const compressedSize = readU32(bytes, cursor + 20);
+    const uncompressedSize = readU32(bytes, cursor + 24);
+    const nameLen = readU16(bytes, cursor + 28);
+    const extraLen = readU16(bytes, cursor + 30);
+    const commentLen = readU16(bytes, cursor + 32);
+    const localOffset = readU32(bytes, cursor + 42);
+    const nameStart = cursor + 46;
+    const nameEnd = nameStart + nameLen;
+    if (nameEnd > bytes.length) {
+      throw new FundusZipGuardError("INVALID_ZIP", "Truncated filename in central directory");
+    }
+    const name2 = new TextDecoder("utf-8").decode(bytes.subarray(nameStart, nameEnd));
+    if (name2.includes("..") || name2.startsWith("/") || name2.startsWith("\\")) {
+      throw new FundusZipGuardError("ZIP_TRAVERSAL", `Rejected path traversal entry: ${name2}`);
+    }
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_UNCOMPRESSED_TOTAL) {
+      throw new FundusZipGuardError(
+        "ZIP_BOMB_SIZE",
+        `Uncompressed ZIP payload exceeds ${MAX_UNCOMPRESSED_TOTAL} bytes`
+      );
+    }
+    if (localOffset + 30 > bytes.length) {
+      throw new FundusZipGuardError("INVALID_ZIP", `Local header OOB for ${name2}`);
+    }
+    if (readU32(bytes, localOffset) !== 67324752) {
+      throw new FundusZipGuardError("INVALID_ZIP", `Bad local header for ${name2}`);
+    }
+    const locNameLen = readU16(bytes, localOffset + 26);
+    const locExtraLen = readU16(bytes, localOffset + 28);
+    const dataStart = localOffset + 30 + locNameLen + locExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > bytes.length) {
+      throw new FundusZipGuardError("INVALID_ZIP", `Compressed data OOB for ${name2}`);
+    }
+    entries.push({
+      name: name2,
+      method,
+      compressed: bytes.subarray(dataStart, dataEnd),
+      uncompressedSize
+    });
+    cursor = nameEnd + extraLen + commentLen;
+  }
+  return entries;
+}
+function inflateZipEntry(entry) {
+  if (entry.method === 0) {
+    return entry.compressed;
+  }
+  if (entry.method === 8) {
+    const out = inflateRawSync(Buffer.from(entry.compressed));
+    if (out.length > entry.uncompressedSize && entry.uncompressedSize > 0) {
+    }
+    if (out.length > MAX_UNCOMPRESSED_TOTAL) {
+      throw new FundusZipGuardError("ZIP_BOMB_SIZE", "Inflated entry exceeds size cap");
+    }
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  }
+  throw new FundusZipGuardError(
+    "UNSUPPORTED_COMPRESSION",
+    `Unsupported ZIP method ${entry.method} for ${entry.name}`
+  );
+}
+function entryText(entries, path) {
+  const hit = entries.find((e) => e.name === path || e.name.endsWith(`/${path}`));
+  if (!hit) {
+    throw new FundusZipGuardError("MISSING_ENTRY", `Missing ZIP entry: ${path}`);
+  }
+  return new TextDecoder("utf-8").decode(inflateZipEntry(hit));
+}
+function decodeXmlEntities(raw) {
+  return raw.replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+    const cp = Number.parseInt(hex, 16);
+    return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+  }).replace(/&#([0-9]+);/g, (_m, dec) => {
+    const cp = Number.parseInt(dec, 10);
+    return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+  }).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+}
+function headingLevelFromStyle(styleVal) {
+  const s = styleVal.trim();
+  if (/^Title$/i.test(s)) return 1;
+  const m = /^(?:Heading|berschrift|Überschrift|Heading\s*)([1-6])$/i.exec(s) || /^(?:Heading|berschrift)([1-6])$/i.exec(s);
+  if (m) return Number(m[1]);
+  const m2 = /^berschrift([1-6])$/i.exec(s);
+  if (m2) return Number(m2[1]);
+  return null;
+}
+function extractDocxInlineText(xmlFragment) {
+  let out = "";
+  const tokenRe = /<w:tab\s*\/>|<w:br\b[^>]*?\/>|<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi;
+  let m;
+  while ((m = tokenRe.exec(xmlFragment)) !== null) {
+    const full = m[0];
+    if (/^<w:tab/i.test(full)) {
+      out += "	";
+    } else if (/^<w:br/i.test(full)) {
+      out += "\n";
+    } else {
+      out += decodeXmlEntities(m[1] ?? "");
+    }
+  }
+  return out;
+}
+function docxParagraphToMarkdown(pXml) {
+  const styleMatch = /<w:pStyle\b[^>]*\bw:val="([^"]+)"/i.exec(pXml);
+  const level = styleMatch ? headingLevelFromStyle(styleMatch[1]) : null;
+  const text = extractDocxInlineText(pXml).replace(/[ \t]+\n/g, "\n").trim();
+  if (!text) return "";
+  if (level !== null) {
+    return `${"#".repeat(Math.min(6, Math.max(1, level)))} ${text}`;
+  }
+  return text;
+}
+function docxTableToMarkdown(tblXml) {
+  const rows = [];
+  const rowRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/gi;
+  let rowMatch;
+  while ((rowMatch = rowRe.exec(tblXml)) !== null) {
+    const cells = [];
+    const cellRe = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/gi;
+    let cellMatch;
+    while ((cellMatch = cellRe.exec(rowMatch[1])) !== null) {
+      const cellText = extractDocxInlineText(cellMatch[1]).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
+      cells.push(cellText);
+    }
+    if (cells.length) rows.push(cells);
+  }
+  if (!rows.length) return "";
+  const width = Math.max(...rows.map((r) => r.length));
+  const pad = (r) => {
+    const copy = r.slice();
+    while (copy.length < width) copy.push("");
+    return copy;
+  };
+  const lines = [];
+  rows.forEach((r, idx) => {
+    const cells = pad(r);
+    lines.push(`| ${cells.join(" | ")} |`);
+    if (idx === 0) {
+      lines.push(`| ${cells.map(() => "---").join(" | ")} |`);
+    }
+  });
+  return lines.join("\n");
+}
+function extractDocxMarkdown(bytes) {
+  const entries = parseZipEntries(bytes);
+  const xml = entryText(entries, "word/document.xml");
+  const bodyMatch = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/i.exec(xml);
+  const body = bodyMatch ? bodyMatch[1] : xml;
+  const blocks = [];
+  const topRe = /<(w:tbl|w:p)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m;
+  while ((m = topRe.exec(body)) !== null) {
+    const tag = m[1].toLowerCase();
+    const inner = m[0];
+    if (tag === "w:tbl") {
+      const md = docxTableToMarkdown(inner);
+      if (md) blocks.push(md);
+    } else {
+      const before = body.slice(0, m.index);
+      const openTbl = (before.match(/<w:tbl\b/gi) || []).length;
+      const closeTbl = (before.match(/<\/w:tbl>/gi) || []).length;
+      if (openTbl > closeTbl) continue;
+      const md = docxParagraphToMarkdown(inner);
+      if (md) blocks.push(md);
+    }
+  }
+  return blocks.join("\n\n").trim();
+}
+function extractOdtInline(xmlFragment) {
+  let s = xmlFragment;
+  s = s.replace(
+    /<text:s\b[^>]*\bc="(\d+)"[^/]*\/>/gi,
+    (_m, n) => " ".repeat(Number(n) || 1)
+  );
+  s = s.replace(/<text:s\b[^/]*\/>/gi, " ");
+  s = s.replace(/<text:tab\s*\/>/gi, "	");
+  s = s.replace(/<text:line-break\s*\/>/gi, "\n");
+  s = s.replace(/<[^>]+>/g, "");
+  return decodeXmlEntities(s);
+}
+function odtTableToMarkdown(tableXml) {
+  const rows = [];
+  const rowRe = /<table:table-row\b[^>]*>([\s\S]*?)<\/table:table-row>/gi;
+  let rowMatch;
+  while ((rowMatch = rowRe.exec(tableXml)) !== null) {
+    const cells = [];
+    const cellRe = /<table:table-cell\b[^>]*>([\s\S]*?)<\/table:table-cell>/gi;
+    let cellMatch;
+    while ((cellMatch = cellRe.exec(rowMatch[1])) !== null) {
+      const paras = [];
+      const pRe = /<text:p\b[^>]*>([\s\S]*?)<\/text:p>/gi;
+      let pMatch;
+      while ((pMatch = pRe.exec(cellMatch[1])) !== null) {
+        const t = extractOdtInline(pMatch[1]).replace(/\s+/g, " ").trim();
+        if (t) paras.push(t);
+      }
+      cells.push(paras.join(" ").replace(/\|/g, "\\|"));
+    }
+    if (cells.length) rows.push(cells);
+  }
+  if (!rows.length) return "";
+  const width = Math.max(...rows.map((r) => r.length));
+  const pad = (r) => {
+    const copy = r.slice();
+    while (copy.length < width) copy.push("");
+    return copy;
+  };
+  const lines = [];
+  rows.forEach((r, idx) => {
+    const cells = pad(r);
+    lines.push(`| ${cells.join(" | ")} |`);
+    if (idx === 0) lines.push(`| ${cells.map(() => "---").join(" | ")} |`);
+  });
+  return lines.join("\n");
+}
+function extractOdtMarkdown(bytes) {
+  const entries = parseZipEntries(bytes);
+  const xml = entryText(entries, "content.xml");
+  const blocks = [];
+  const topRe = /<(text:h|text:p|table:table)\b([^>]*)>([\s\S]*?)<\/\1>|<text:h\b([^>]*)\/>|<text:p\b([^>]*)\/>/gi;
+  let m;
+  while ((m = topRe.exec(xml)) !== null) {
+    const tag = (m[1] || "").toLowerCase();
+    if (!tag) continue;
+    const before = xml.slice(0, m.index);
+    const openTbl = (before.match(/<table:table\b/gi) || []).length;
+    const closeTbl = (before.match(/<\/table:table>/gi) || []).length;
+    if (openTbl > closeTbl && tag !== "table:table") continue;
+    if (tag === "table:table") {
+      const md = odtTableToMarkdown(m[0]);
+      if (md) blocks.push(md);
+      continue;
+    }
+    if (tag === "text:h") {
+      const attrs = m[2] || "";
+      const levelMatch = /text:outline-level="(\d+)"/i.exec(attrs);
+      const level = Math.min(6, Math.max(1, Number(levelMatch?.[1] || 1)));
+      const text = extractOdtInline(m[3] || "").replace(/\s+/g, " ").trim();
+      if (text) blocks.push(`${"#".repeat(level)} ${text}`);
+      continue;
+    }
+    if (tag === "text:p") {
+      const text = extractOdtInline(m[3] || "").trim();
+      if (text) blocks.push(text);
+    }
+  }
+  return blocks.join("\n\n").trim();
+}
+function inflatePdfStream(data) {
+  try {
+    const out = inflateSync(Buffer.from(data));
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  } catch {
+    const out = inflateRawSync(Buffer.from(data));
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  }
+}
+function decodeUtf16BeHex(hex) {
+  const clean = hex.replace(/[\s\n\r\t]/g, "");
+  const units = [];
+  for (let i = 0; i + 3 < clean.length; i += 4) {
+    units.push(Number.parseInt(clean.slice(i, i + 4), 16));
+  }
+  if (units.length === 0 && clean.length === 2) {
+    return String.fromCharCode(Number.parseInt(clean, 16));
+  }
+  return String.fromCharCode(...units);
+}
+function parsePdfToUnicodeCMap(cmapSrc) {
+  let codeByteWidth = 2;
+  const csMatch = /begincodespacerange[\s\S]*?<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>[\s\S]*?endcodespacerange/i.exec(
+    cmapSrc
+  );
+  if (csMatch && csMatch[1].length <= 2 && csMatch[2].length <= 2) {
+    codeByteWidth = 1;
+  }
+  const map = /* @__PURE__ */ new Map();
+  const bfCharRe = /beginbfchar([\s\S]*?)endbfchar/gi;
+  let cm;
+  while ((cm = bfCharRe.exec(cmapSrc)) !== null) {
+    const pairRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+    let pm;
+    while ((pm = pairRe.exec(cm[1])) !== null) {
+      if (pm[1].length <= 2) codeByteWidth = 1;
+      const cid = Number.parseInt(pm[1], 16);
+      if (Number.isFinite(cid)) {
+        map.set(cid, decodeUtf16BeHex(pm[2]));
+      }
+    }
+  }
+  const bfRangeRe = /beginbfrange([\s\S]*?)endbfrange/gi;
+  let rm;
+  while ((rm = bfRangeRe.exec(cmapSrc)) !== null) {
+    const rangeLineRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([\s\S]*?)\])/g;
+    let lm;
+    while ((lm = rangeLineRe.exec(rm[1])) !== null) {
+      if (lm[1].length <= 2) codeByteWidth = 1;
+      const lo = Number.parseInt(lm[1], 16);
+      const hi = Number.parseInt(lm[2], 16);
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo || hi - lo > 65535) continue;
+      if (lm[3] !== void 0) {
+        let dst = Number.parseInt(lm[3], 16);
+        for (let cid = lo; cid <= hi; cid += 1, dst += 1) {
+          map.set(cid, String.fromCodePoint(dst));
+        }
+      } else if (lm[4] !== void 0) {
+        const targets = [];
+        const tgtRe = /<([0-9A-Fa-f]+)>/g;
+        let tm;
+        while ((tm = tgtRe.exec(lm[4])) !== null) {
+          targets.push(decodeUtf16BeHex(tm[1]));
+        }
+        for (let idx = 0; idx < targets.length && lo + idx <= hi; idx += 1) {
+          map.set(lo + idx, targets[idx]);
+        }
+      }
+    }
+  }
+  return { codeByteWidth, map };
+}
+function decodePdfLiteralBytes(raw) {
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i);
+    if (ch !== 92) {
+      out.push(ch & 255);
+      continue;
+    }
+    const next = raw[i + 1];
+    if (next === void 0) break;
+    if (next >= "0" && next <= "7") {
+      let oct = next;
+      i += 1;
+      for (let k = 0; k < 2; k += 1) {
+        const peek = raw[i + 1];
+        if (peek !== void 0 && peek >= "0" && peek <= "7") {
+          oct += peek;
+          i += 1;
+        } else break;
+      }
+      out.push(Number.parseInt(oct, 8) & 255);
+      continue;
+    }
+    i += 1;
+    if (next === "\r" && raw[i + 1] === "\n") {
+      i += 1;
+      continue;
+    }
+    if (next === "\r" || next === "\n") continue;
+    switch (next) {
+      case "n":
+        out.push(10);
+        break;
+      case "r":
+        out.push(13);
+        break;
+      case "t":
+        out.push(9);
+        break;
+      case "b":
+        out.push(8);
+        break;
+      case "f":
+        out.push(12);
+        break;
+      default:
+        out.push(next.charCodeAt(0) & 255);
+        break;
+    }
+  }
+  return Uint8Array.from(out);
+}
+function decodePdfHexBytes(hex) {
+  let clean = hex.replace(/[\s\n\r\t]/g, "");
+  if (clean.length % 2 === 1) clean += "0";
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16) & 255;
+  }
+  return out;
+}
+function decodePdfBytesWithCMap(rawBytes, cmap) {
+  if (cmap && cmap.map.size > 0) {
+    let out2 = "";
+    if (cmap.codeByteWidth === 2 && rawBytes.length >= 2) {
+      for (let i = 0; i + 1 < rawBytes.length; i += 2) {
+        const cid = rawBytes[i] << 8 | rawBytes[i + 1];
+        const mapped = cmap.map.get(cid);
+        if (mapped !== void 0) out2 += mapped;
+      }
+      return out2;
+    }
+    for (let i = 0; i < rawBytes.length; i += 1) {
+      const cid = rawBytes[i];
+      const mapped = cmap.map.get(cid);
+      out2 += mapped !== void 0 ? mapped : String.fromCharCode(cid);
+    }
+    return out2;
+  }
+  if (rawBytes.length >= 2 && rawBytes[0] === 254 && rawBytes[1] === 255) {
+    let s = "";
+    for (let i = 2; i + 1 < rawBytes.length; i += 2) {
+      s += String.fromCharCode(rawBytes[i] << 8 | rawBytes[i + 1]);
+    }
+    return s;
+  }
+  let out = "";
+  for (let i = 0; i < rawBytes.length; i += 1) {
+    const b = rawBytes[i];
+    if (b >= 32 || b === 9 || b === 10 || b === 13) {
+      out += String.fromCharCode(b);
+    }
+  }
+  return out;
+}
+function extractTextFromPdfContent(content, fontCMaps) {
+  const spans = [];
+  let currentY = null;
+  let activeFont = null;
+  const chunkRe = /(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+cm\b|\bBT\b([\s\S]*?)\bET\b/g;
+  let chMatch;
+  while ((chMatch = chunkRe.exec(content)) !== null) {
+    if (chMatch[7] === void 0) {
+      const ty = Number(chMatch[6]);
+      if (Number.isFinite(ty)) currentY = ty;
+      continue;
+    }
+    const body = chMatch[7];
+    let line = "";
+    let spanY = currentY;
+    const flush = () => {
+      const t = line.replace(/[ \t]+/g, " ").trim();
+      if (t) spans.push({ y: spanY, text: t });
+      line = "";
+    };
+    const tokenRe = /\/([A-Za-z0-9_.+-]+)\s+-?\d*\.?\d+\s+Tf\b|(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Td\b|(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+TD\b|(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Tm\b|\((?:\\.|[^\\)])*\)|<([0-9A-Fa-f \t\r\n]+)>|\[([\s\S]*?)\]|Tj|TJ|T\*|'|"/g;
+    let tm;
+    let pendingText = null;
+    while ((tm = tokenRe.exec(body)) !== null) {
+      const tok = tm[0];
+      if (tm[1] !== void 0) {
+        activeFont = tm[1];
+        continue;
+      }
+      if (tm[2] !== void 0 || tm[4] !== void 0) {
+        const dy = Number(tm[3] ?? tm[5] ?? 0);
+        if (Math.abs(dy) > 1.5) {
+          flush();
+          if (spanY !== null && Number.isFinite(dy)) spanY += dy;
+        }
+        continue;
+      }
+      if (tm[6] !== void 0) {
+        const nextY = Number(tm[11]);
+        if (Number.isFinite(nextY) && nextY !== 0) {
+          if (spanY !== null && Math.abs(nextY - spanY) > 2.5) flush();
+          spanY = nextY;
+        }
+        continue;
+      }
+      const cmap = activeFont ? fontCMaps?.get(activeFont) : void 0;
+      if (tok.startsWith("(") && tok.endsWith(")")) {
+        pendingText = decodePdfBytesWithCMap(decodePdfLiteralBytes(tok.slice(1, -1)), cmap);
+        continue;
+      }
+      if (tok.startsWith("<") && tok.endsWith(">") && tm[12] !== void 0) {
+        pendingText = decodePdfBytesWithCMap(decodePdfHexBytes(tm[12]), cmap);
+        continue;
+      }
+      if (tok.startsWith("[") && tm[13] !== void 0) {
+        const arr = tm[13];
+        const parts = [];
+        const innerRe = /\((?:\\.|[^\\)])*\)|<([0-9A-Fa-f \t\r\n]+)>|(-?\d*\.?\d+)/g;
+        let im;
+        while ((im = innerRe.exec(arr)) !== null) {
+          if (im[0].startsWith("(")) {
+            parts.push(decodePdfBytesWithCMap(decodePdfLiteralBytes(im[0].slice(1, -1)), cmap));
+          } else if (im[1] !== void 0) {
+            parts.push(decodePdfBytesWithCMap(decodePdfHexBytes(im[1]), cmap));
+          } else if (im[2] !== void 0) {
+            const kern = Number(im[2]);
+            if (kern <= -180 && parts.length > 0 && !parts[parts.length - 1].endsWith(" ")) {
+              parts.push(" ");
+            }
+          }
+        }
+        pendingText = parts.join("");
+        continue;
+      }
+      if (tok === "Tj" || tok === "TJ" || tok === "'" || tok === '"') {
+        if (tok === "'" || tok === '"') flush();
+        if (pendingText !== null) {
+          if (line && !line.endsWith(" ") && !pendingText.startsWith(" ")) {
+            line += pendingText;
+          } else {
+            line += pendingText;
+          }
+          pendingText = null;
+        }
+        continue;
+      }
+      if (tok === "T*") {
+        flush();
+        continue;
+      }
+    }
+    flush();
+  }
+  const lines = [];
+  let prevY = null;
+  for (const sp of spans) {
+    if (lines.length > 0 && sp.y !== null && prevY !== null && Math.abs(sp.y - prevY) <= 2.5) {
+      const prev = lines[lines.length - 1];
+      const sep2 = prev.endsWith(" ") || sp.text.startsWith(" ") || /^[,.;:!?)}\]]/.test(sp.text) ? "" : " ";
+      lines[lines.length - 1] = `${prev}${sep2}${sp.text}`;
+    } else {
+      lines.push(sp.text);
+    }
+    if (sp.y !== null) prevY = sp.y;
+  }
+  return lines.join("\n").trim();
+}
+function parsePdfObjects(bytes) {
+  const ascii = Buffer.from(bytes).toString("latin1");
+  const objs = /* @__PURE__ */ new Map();
+  const objRe = /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g;
+  let m;
+  while ((m = objRe.exec(ascii)) !== null) {
+    const id = Number(m[1]);
+    const body = m[2] || "";
+    let streamText = null;
+    const sm = /([\s\S]*?)stream\r?\n([\s\S]*?)endstream/.exec(body);
+    if (sm) {
+      const dict = sm[1] || "";
+      let data = Buffer.from(sm[2] || "", "latin1");
+      const lenMatch = /\/Length\s+(\d+)\b/.exec(dict);
+      if (lenMatch) {
+        const len = Number(lenMatch[1]);
+        if (Number.isFinite(len) && len >= 0 && len <= data.length) {
+          data = data.subarray(0, len);
+        }
+      } else if (data.length >= 1 && data[data.length - 1] === 10) {
+        data = data.subarray(
+          0,
+          data.length - (data.length >= 2 && data[data.length - 2] === 13 ? 2 : 1)
+        );
+      }
+      if (/\/FlateDecode\b/.test(dict)) {
+        try {
+          const inflated = inflatePdfStream(new Uint8Array(data));
+          streamText = Buffer.from(inflated).toString("latin1");
+        } catch {
+          streamText = null;
+        }
+      } else {
+        streamText = data.toString("latin1");
+      }
+    }
+    objs.set(id, { id, body, streamText });
+  }
+  return objs;
+}
+function resolveFontCMapsForDict(dictSource, objs, cmapByFontObj) {
+  const result = /* @__PURE__ */ new Map();
+  let fontSection = dictSource;
+  const resRef = /\/Resources\s+(\d+)\s+\d+\s+R\b/.exec(dictSource);
+  if (resRef) {
+    const resObj = objs.get(Number(resRef[1]));
+    if (resObj) fontSection += `
+${resObj.body}`;
+  }
+  const fontDictRef = /\/Font\s+(\d+)\s+\d+\s+R\b/.exec(fontSection);
+  if (fontDictRef) {
+    const fObj = objs.get(Number(fontDictRef[1]));
+    if (fObj) fontSection += `
+${fObj.body}`;
+  }
+  const fontEntryRe = /\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+\d+\s+R\b/g;
+  let fm;
+  while ((fm = fontEntryRe.exec(fontSection)) !== null) {
+    const alias = fm[1];
+    const targetId = Number(fm[2]);
+    const cmap = cmapByFontObj.get(targetId);
+    if (cmap) result.set(alias, cmap);
+  }
+  return result;
+}
+function extractPdfText(bytes) {
+  const objs = parsePdfObjects(bytes);
+  const cmapByFontObj = /* @__PURE__ */ new Map();
+  const globalFontAliases = /* @__PURE__ */ new Map();
+  for (const obj of objs.values()) {
+    if (!/\/Type\s*\/Font\b/.test(obj.body) && !/\/ToUnicode\b/.test(obj.body)) continue;
+    const tuRef = /\/ToUnicode\s+(\d+)\s+\d+\s+R\b/.exec(obj.body);
+    if (!tuRef) continue;
+    const cmapObj = objs.get(Number(tuRef[1]));
+    if (!cmapObj?.streamText || !/begincmap|beginbf/i.test(cmapObj.streamText)) continue;
+    cmapByFontObj.set(obj.id, parsePdfToUnicodeCMap(cmapObj.streamText));
+  }
+  for (const obj of objs.values()) {
+    if (!obj.body.includes("/Font")) continue;
+    for (const [k, v] of resolveFontCMapsForDict(obj.body, objs, cmapByFontObj)) {
+      if (!globalFontAliases.has(k)) globalFontAliases.set(k, v);
+    }
+  }
+  const pageTexts = [];
+  const visitedStreamIds = /* @__PURE__ */ new Set();
+  for (const obj of objs.values()) {
+    if (!/\/Type\s*\/Page\b(?!s)/.test(obj.body)) continue;
+    const pageFontMap = resolveFontCMapsForDict(obj.body, objs, cmapByFontObj);
+    for (const [k, v] of globalFontAliases) {
+      if (!pageFontMap.has(k)) pageFontMap.set(k, v);
+    }
+    const contentIds = [];
+    const arrMatch = /\/Contents\s*\[([\s\S]*?)\]/.exec(obj.body);
+    if (arrMatch) {
+      const refRe = /(\d+)\s+\d+\s+R\b/g;
+      let rm;
+      while ((rm = refRe.exec(arrMatch[1])) !== null) contentIds.push(Number(rm[1]));
+    } else {
+      const singleMatch = /\/Contents\s+(\d+)\s+\d+\s+R\b/.exec(obj.body);
+      if (singleMatch) contentIds.push(Number(singleMatch[1]));
+    }
+    const chunks = [];
+    for (const cid of contentIds) {
+      visitedStreamIds.add(cid);
+      const cObj = objs.get(cid);
+      if (cObj?.streamText && /\bBT\b[\s\S]*?\bET\b/.test(cObj.streamText)) {
+        const extracted = extractTextFromPdfContent(cObj.streamText, pageFontMap);
+        if (extracted) chunks.push(extracted);
+      }
+    }
+    if (chunks.length > 0) pageTexts.push(chunks.join("\n"));
+  }
+  if (pageTexts.length === 0) {
+    for (const obj of objs.values()) {
+      if (visitedStreamIds.has(obj.id) || !obj.streamText) continue;
+      if (/begincmap|beginbf/i.test(obj.streamText)) continue;
+      if (!/\bBT\b[\s\S]*?\bET\b/.test(obj.streamText)) continue;
+      const extracted = extractTextFromPdfContent(obj.streamText, globalFontAliases);
+      if (extracted) pageTexts.push(extracted);
+    }
+  }
+  const text = pageTexts.join("\n\n").replace(/\s*\u00ad\s*\r?\n\s*/g, "").replace(/\u00ad/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
+  const nonWs = text.replace(/\s+/g, "").length;
+  if (nonWs < 20) {
+    throw new FundusPdfNoTextLayerError();
+  }
+  return text;
+}
+function extractOfficeOrPdfText(kind, bytes) {
+  if (kind === "docx") return extractDocxMarkdown(bytes);
+  if (kind === "odt") return extractOdtMarkdown(bytes);
+  return extractPdfText(bytes);
 }
 
 // src/core/quotes.ts
@@ -536,6 +1301,15 @@ function verifyQuote(input, lookup) {
       };
     }
     expectedBody = canonicalizeQuote(joined);
+  }
+  if (input.provenance.mode === "adapted") {
+    return {
+      ok: true,
+      code: "VERIFIED_ADAPTED",
+      sourceId,
+      canonicalSha256: actualHash,
+      expectedSha256: expectedSha
+    };
   }
   const reCanonExpectedSha = sourceId.startsWith("pas-") ? computeQuoteSha256(expectedBody) : void 0;
   const provHash = input.provenance.quoteSha256;
@@ -702,8 +1476,37 @@ function kindFromExt(ext) {
   if (ext === "md") return "markdown";
   if (ext === "txt" || ext === "wiki" || ext === "csv") return "text";
   if (ext === "json") return "json-pack";
+  if (ext === "docx") return "docx";
+  if (ext === "odt") return "odt";
+  if (ext === "pdf") return "pdf";
   if (["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(ext)) return "media-file";
   return null;
+}
+function isOfficeOrPdfKind(kind) {
+  return kind === "docx" || kind === "odt" || kind === "pdf";
+}
+var IMAGE_EXTS = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
+function extFromMediaType(mediaType) {
+  if (!mediaType) return null;
+  const mt = mediaType.trim().toLowerCase().split(";")[0].trim();
+  if (mt === "image/png") return "png";
+  if (mt === "image/jpeg" || mt === "image/jpg") return "jpg";
+  if (mt === "image/webp") return "webp";
+  if (mt === "image/gif") return "gif";
+  if (mt === "image/svg+xml") return "svg";
+  return null;
+}
+function ensureImageFilename(filename, mediaType, bytes) {
+  const clean = basename(filename || "attachment");
+  const ext = extOf(clean);
+  if (IMAGE_EXTS.has(ext)) return clean;
+  const inferred = extFromMediaType(mediaType) ?? (() => {
+    const sniff = sniffMedia(bytes);
+    return sniff.ok ? sniff.ext : null;
+  })();
+  if (!inferred) return clean;
+  if (!ext) return `${clean}.${inferred}`;
+  return `${clean}.${inferred}`;
 }
 var SKIPPED_DIR_NAMES = /* @__PURE__ */ new Set(["node_modules", "galley-exports", "almanac", "dist", "out"]);
 var SKIPPED_FILE_NAMES = /* @__PURE__ */ new Set([
@@ -1171,6 +1974,76 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       sha256: blob.sha256
     };
   }
+  /**
+   * Ingest .docx / .odt / text-layer .pdf bytes: store original blob, index extracted Markdown/text.
+   */
+  ingestOfficeOrPdf(bytes, kind, meta) {
+    let extracted;
+    try {
+      extracted = extractOfficeOrPdfText(kind, new Uint8Array(bytes));
+    } catch (err) {
+      if (err instanceof FundusPdfNoTextLayerError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message
+        };
+      }
+      if (err instanceof FundusZipGuardError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message
+        };
+      }
+      return {
+        ok: false,
+        code: "EXTRACT_FAILED",
+        message: err instanceof Error ? err.message : String(err)
+      };
+    }
+    if (!extracted.trim()) {
+      return {
+        ok: false,
+        code: "EMPTY_CONTENT",
+        message: `No extractable text from ${kind} file`
+      };
+    }
+    const blob = this.blobs.putBlob(bytes, kind);
+    const sourceId = sourceIdFor(kind, blob.sha256, meta.originUrl);
+    const chunks = chunkTextIntoPassages(extracted, {
+      maxPassageChars: this.maxPassageChars,
+      locatorPrefix: meta.artifactId || void 0
+    });
+    const result = this.upsertSourcePassages({
+      sourceId,
+      kind,
+      title: meta.title,
+      meta,
+      blob,
+      tags: normalizeTags(meta.tags),
+      passages: chunks.map((c) => ({
+        sectionHeading: c.sectionHeading,
+        locator: c.locator,
+        body: c.body
+      }))
+    });
+    return {
+      ok: true,
+      sourceId,
+      kind,
+      passageCount: result.passageCount,
+      deduplicated: blob.deduplicated,
+      sha256: blob.sha256
+    };
+  }
+  listUnimportedWebMissions(cwd, missionsDir) {
+    const root = resolveMissionsRoot(cwd, missionsDir);
+    return listUnimportedMissions(root, (artifactId) => {
+      const row = this.db.prepare("SELECT 1 AS ok FROM sources WHERE artifact_id = ? LIMIT 1").get(artifactId);
+      return Boolean(row?.ok);
+    });
+  }
   ingestJsonPack(raw, meta = {}) {
     let parsed;
     try {
@@ -1254,6 +2127,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         license: effectiveMeta.license,
         originUrl: effectiveMeta.originUrl,
         language: effectiveMeta.language
+      });
+    }
+    if (isOfficeOrPdfKind(kind)) {
+      const bytes = readFileSync3(abs);
+      if (!bytes.length) {
+        return {
+          ok: false,
+          code: "EMPTY_CONTENT",
+          message: `File is empty: ${basename(abs)}`
+        };
+      }
+      return this.ingestOfficeOrPdf(bytes, kind, {
+        ...effectiveMeta,
+        title: effectiveMeta.title || basename(abs, extname(abs)),
+        originPath: abs
       });
     }
     const raw = readFileSync3(abs, "utf8");
@@ -1340,6 +2228,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         message: `Unsupported extension .${ext || "?"}`
       };
     }
+    if (isOfficeOrPdfKind(kind)) {
+      return this.ingestOfficeOrPdf(input.bytes, kind, {
+        ...effectiveMeta,
+        title: effectiveMeta.title || basename(cleanName, extname(cleanName)) || cleanName,
+        originPath: cleanName
+      });
+    }
     const raw = input.bytes.toString("utf8");
     if (!raw.trim()) {
       return { ok: false, code: "EMPTY_CONTENT", message: `File is empty: ${cleanName}` };
@@ -1365,6 +2260,116 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       },
       kind
     );
+  }
+  /**
+   * First-class chat attachment admission: read a host-side verbatim copy and
+   * ingest with human-origin provenance (`dsh-attachment://…` + `chat-attachment` tag).
+   * Never throws — office/PDF extract failures become `{ ok: false, code }`.
+   */
+  admitAttachment(input) {
+    const attachmentId = typeof input?.attachmentId === "string" && input.attachmentId.trim() ? input.attachmentId.trim() : "";
+    const filename = typeof input?.filename === "string" && input.filename.trim() ? input.filename.trim() : "attachment";
+    if (!attachmentId) {
+      return {
+        ok: false,
+        code: "INVALID_ATTACHMENT",
+        message: "attachmentId is required",
+        attachmentId: "",
+        filename
+      };
+    }
+    if (typeof input?.hostPath !== "string" || !input.hostPath.trim()) {
+      return {
+        ok: false,
+        code: "INVALID_ATTACHMENT",
+        message: "hostPath is required",
+        attachmentId,
+        filename
+      };
+    }
+    try {
+      const abs = resolveUserPath(input.hostPath, input.cwd);
+      if (!existsSync3(abs)) {
+        return {
+          ok: false,
+          code: "FILE_NOT_FOUND",
+          message: `Attachment file not found: ${input.hostPath}`,
+          attachmentId,
+          filename
+        };
+      }
+      const st = statSync(abs);
+      if (!st.isFile()) {
+        return {
+          ok: false,
+          code: "NOT_A_FILE",
+          message: `Attachment path is not a regular file: ${input.hostPath}`,
+          attachmentId,
+          filename
+        };
+      }
+      const bytes = readFileSync3(abs);
+      if (!bytes.length) {
+        return {
+          ok: false,
+          code: "EMPTY_CONTENT",
+          message: `Attachment is empty: ${filename}`,
+          attachmentId,
+          filename
+        };
+      }
+      const kind = input.kind === "image" ? "image" : "file";
+      const cleanFilename = kind === "image" ? ensureImageFilename(filename, input.mediaType, bytes) : basename(filename);
+      const originUrl = `dsh-attachment://${attachmentId}/${encodeURIComponent(cleanFilename)}`;
+      const res = this.ingestBuffer({
+        bytes,
+        filename: cleanFilename,
+        cwd: input.cwd,
+        meta: {
+          title: basename(cleanFilename, extname(cleanFilename)) || cleanFilename,
+          originUrl,
+          originPath: abs,
+          tags: ["chat-attachment"]
+        }
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          code: typeof res.code === "string" ? res.code : "INGEST_FAILED",
+          message: typeof res.message === "string" ? res.message : "Fundus ingest failed",
+          attachmentId,
+          filename
+        };
+      }
+      const sourceKind = typeof res.kind === "string" ? res.kind : void 0;
+      return {
+        ok: true,
+        attachmentId,
+        filename,
+        sourceId: typeof res.sourceId === "string" ? res.sourceId : void 0,
+        sourceKind,
+        sha256: typeof res.sha256 === "string" ? res.sha256 : void 0,
+        passageCount: typeof res.passageCount === "number" && Number.isFinite(res.passageCount) ? res.passageCount : sourceKind === "media" ? 0 : void 0,
+        deduplicated: Boolean(res.deduplicated)
+      };
+    } catch (err) {
+      if (err instanceof FundusPdfNoTextLayerError || err instanceof FundusZipGuardError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message,
+          attachmentId,
+          filename
+        };
+      }
+      return {
+        ok: false,
+        code: "ADMIT_FAILED",
+        message: err instanceof Error ? err.message : String(err),
+        attachmentId,
+        filename
+      };
+    }
   }
   ingestDirectory(dirPath, meta = {}) {
     const sourceIds = [];
@@ -2169,14 +3174,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         name: "fundus_ingest",
         owner: PLUGIN,
         category: "archive-intake",
-        description: "Ingest a local file, directory, JSON source pack, or inline text into Fundus.",
-        searchTerms: ["ingest", "import", "archive", "markdown", "source pack"],
+        description: "Ingest a local file, directory, JSON source pack, office/PDF document (.docx/.odt/.pdf), or inline text into Fundus.",
+        searchTerms: ["ingest", "import", "archive", "markdown", "docx", "odt", "pdf", "source pack"],
         parametersSchema: {
           type: "object",
           additionalProperties: false,
           required: [],
           properties: {
-            filePath: { type: "string", description: "Local .md/.txt/.json/media path or directory" },
+            filePath: {
+              type: "string",
+              description: "Local .md/.txt/.json/.docx/.odt/.pdf/media path or directory"
+            },
             content: { type: "string", description: "Inline text content" },
             title: { type: "string", description: "Title for inline content" },
             citation: { type: "string", description: "Bibliographic citation" },
@@ -2413,7 +3421,7 @@ function sendJson(res, status, body) {
   });
   res.end(payload);
 }
-function readBody(req, limit = 8 * 1024 * 1024) {
+function readBody(req, limit = 16 * 1024 * 1024) {
   return new Promise((resolve4, reject) => {
     const chunks = [];
     let size = 0;
@@ -2474,6 +3482,14 @@ function createFundusHttpHandler(vault, opts) {
         sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
+      if (method === "GET" && path === "/api/fundus/unimported-missions") {
+        const q = parseQuery(rawUrl);
+        const cwd = q.get("cwd") || void 0;
+        const missionsDir = q.get("missionsDir") || void 0;
+        const missions = vault.listUnimportedWebMissions(cwd, missionsDir);
+        sendJson(res, 200, { ok: true, missions, stats: vault.getStats() });
+        return;
+      }
       if (method === "GET" && path === "/api/fundus/blob") {
         const q = parseQuery(rawUrl);
         const sourceId = q.get("sourceId") || "";
@@ -2512,7 +3528,7 @@ function createFundusHttpHandler(vault, opts) {
           const raw = await readBody(req);
           body = JSON.parse(raw.toString("utf8") || "{}");
         } catch (err) {
-          const msg = err instanceof Error && err.message === "BODY_TOO_LARGE" ? "Body exceeds 8 MiB" : "Invalid JSON";
+          const msg = err instanceof Error && err.message === "BODY_TOO_LARGE" ? "Body exceeds 16 MiB" : "Invalid JSON";
           sendJson(res, 400, { ok: false, code: "BAD_REQUEST", message: msg });
           return;
         }
@@ -2587,6 +3603,7 @@ function attachFundusRoutes(register, vault, opts) {
     "/api/fundus/search",
     "/api/fundus/item",
     "/api/fundus/blob",
+    "/api/fundus/unimported-missions",
     "/api/fundus/ingest"
   ];
   const disposers = paths.map(
@@ -2640,6 +3657,11 @@ function createFundusService(vault, onMutate) {
     search: (input) => vault.search(input),
     read: (input) => vault.read(input),
     verifyQuote: (input) => vault.verifyQuote(input),
+    admitAttachment: (input) => {
+      const res = vault.admitAttachment(input);
+      if (res.ok && !res.deduplicated) onMutate();
+      return res;
+    },
     listTailTools: () => vault.listTailTools(),
     executeTailTool: async (toolName, args, exec) => {
       const res = await vault.executeTailTool(toolName, args, exec);

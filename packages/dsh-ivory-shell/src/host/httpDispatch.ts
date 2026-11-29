@@ -10,15 +10,18 @@ import path from 'node:path'
 import {
   API_ROUTES,
   CourseStoreError,
+  DiagnosticError,
   PLUGIN,
   VERSION,
   buildDeskSnapshot,
+  writeIssueReport,
   type ApiErrorPayload,
   type CompanionShelfItem,
   type CourseCreatePayload,
   type CourseRecord,
   type CoursesListPayload,
   type GalleyServiceLike,
+  type ReportIssuePayload,
   type RevealFolderPayload,
   type SelectPacketPayload,
   type StarterTaskCard,
@@ -28,6 +31,8 @@ import {
 } from '../core/index.ts'
 
 export const MAX_JSON_BODY_BYTES = 64 * 1024
+/** Report-issue may include an optional PNG (<= 8 MiB) as base64 (~10.7 MiB JSON). */
+export const MAX_REPORT_ISSUE_BODY_BYTES = 12 * 1024 * 1024
 
 class RequestBodyError extends Error {
   readonly statusCode: number
@@ -60,18 +65,21 @@ export function sendApiError(
   sendJson(res, statusCode, payload)
 }
 
-export async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes: number = MAX_JSON_BODY_BYTES,
+): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let totalBytes = 0
 
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
     totalBytes += buf.length
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
+    if (totalBytes > maxBytes) {
       throw new RequestBodyError(
         413,
         'PAYLOAD_TOO_LARGE',
-        `Request body exceeds ${MAX_JSON_BODY_BYTES} bytes`,
+        `Request body exceeds ${maxBytes} bytes`,
       )
     }
     chunks.push(buf)
@@ -109,6 +117,8 @@ export interface IvoryHttpDispatcherDeps {
   }) => Promise<{ course: CourseRecord; workspaceId?: string; created: boolean }>
   readonly waitForReady?: () => Promise<void>
   readonly openDirFn?: (targetDir: string) => void | Promise<void>
+  readonly getOrganStatus?: () => Record<string, unknown>
+  readonly getDshHome?: () => string | undefined
 }
 
 function defaultOpenDirectoryOnOs(targetDir: string): void {
@@ -152,6 +162,7 @@ export interface IvoryRouteHandlers {
   readonly handleDesk: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleSelectPacket: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleReveal: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleReportIssue: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly dispatchByUrl: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>
 }
 
@@ -397,6 +408,83 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     }
   }
 
+  const handleReportIssue = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'POST') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only POST is supported on /report-issue')
+        return
+      }
+      const body = await readJsonBody(req, MAX_REPORT_ISSUE_BODY_BYTES)
+      if (typeof body.title !== 'string' || body.title.trim().length === 0) {
+        sendApiError(res, 400, 'INVALID_TITLE', 'Field "title" (non-empty string) is required')
+        return
+      }
+      if (typeof body.summary !== 'string' || body.summary.trim().length === 0) {
+        sendApiError(res, 400, 'INVALID_SUMMARY', 'Field "summary" (non-empty string) is required')
+        return
+      }
+      if (body.stepsToReproduce !== undefined && typeof body.stepsToReproduce !== 'string') {
+        sendApiError(
+          res,
+          400,
+          'INVALID_STEPS',
+          'Field "stepsToReproduce" must be a string when provided',
+        )
+        return
+      }
+      if (body.pngBase64 !== undefined && typeof body.pngBase64 !== 'string') {
+        sendApiError(res, 400, 'INVALID_PNG', 'Field "pngBase64" must be a string when provided')
+        return
+      }
+
+      const cwd = typeof body.cwd === 'string' ? body.cwd.trim() : ''
+      const activeCourse =
+        cwd.length > 0 ? deps.courseStore.resolveCourseByCwd(cwd) : deps.courseStore.listCourses()[0] ?? null
+
+      const opener = deps.openDirFn ?? defaultOpenDirectoryOnOs
+      const result = await writeIssueReport(deps.courseStore.coursesRoot, {
+        title: body.title,
+        summary: body.summary,
+        stepsToReproduce:
+          typeof body.stepsToReproduce === 'string' ? body.stepsToReproduce : undefined,
+        pngBase64: typeof body.pngBase64 === 'string' ? body.pngBase64 : undefined,
+        activeCourse,
+        organStatus: deps.getOrganStatus?.() ?? {
+          galleyMounted: Boolean(deps.getGalley()),
+          workspaceRegistryMounted: Boolean(deps.getWorkspaceRegistry()),
+        },
+        dshHome: deps.getDshHome?.(),
+        openDirFn: opener,
+      })
+
+      const payload: ReportIssuePayload = {
+        ok: true,
+        bundleDir: result.bundleDir,
+        ticketPath: result.ticketPath,
+        trajectoryPath: result.trajectoryPath,
+        windowPngPath: result.windowPngPath,
+        revealed: result.revealed,
+      }
+      sendJson(res, 201, payload)
+    } catch (err) {
+      if (err instanceof RequestBodyError) {
+        sendApiError(res, err.statusCode, err.code, err.message)
+        return
+      }
+      if (err instanceof DiagnosticError) {
+        const status = err.code === 'PNG_TOO_LARGE' ? 413 : 400
+        sendApiError(res, status, err.code, err.message)
+        return
+      }
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected report-issue failure',
+      )
+    }
+  }
+
   const dispatchByUrl = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
     switch (pathname) {
@@ -415,6 +503,9 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
       case API_ROUTES.REVEAL:
         await handleReveal(req, res)
         return true
+      case API_ROUTES.REPORT_ISSUE:
+        await handleReportIssue(req, res)
+        return true
       default:
         return false
     }
@@ -426,6 +517,7 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     handleDesk,
     handleSelectPacket,
     handleReveal,
+    handleReportIssue,
     dispatchByUrl,
   }
 }

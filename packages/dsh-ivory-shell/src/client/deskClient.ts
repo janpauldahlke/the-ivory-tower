@@ -4,7 +4,7 @@
  *
  * Strictly zero `node:*` imports; only `react` and type-only `@deepseek-ai/*` contracts.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   ClientLayoutServiceLike,
   ClientSidebarRightServiceLike,
@@ -31,7 +31,13 @@ import {
   type StatusPayload,
 } from '../shared/types.ts'
 import { BUILTIN_STARTER_CARDS } from '../core/desk.ts'
+import {
+  COURSE_SELECT_REFRESH_THROTTLE_MS,
+  createThrottledFn,
+} from '../core/reactivity.ts'
 import { normalizeLocale, type IvoryLocale } from '../shared/i18n.ts'
+
+export { COURSE_SELECT_REFRESH_THROTTLE_MS, createThrottledFn }
 
 export type ClientCourseItem = CourseRecord & { readonly workspaceId: string | null }
 
@@ -316,6 +322,141 @@ export function useDeskSnapshot(
   }, [store, cwd, sessionId, isTurnBusy])
 
   return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd)
+}
+
+export const UI_ZOOM_STORAGE_KEY = 'ivory-shell:ui-zoom'
+export const UI_ZOOM_FACTORS = Object.freeze([1, 1.1, 1.25, 1.4] as const)
+export type UiZoomFactor = (typeof UI_ZOOM_FACTORS)[number]
+
+export interface IvoryDesktopBridge {
+  setCourseTitle?(title: string): void
+  setZoomFactor?(factor: number): void
+  captureWindowScreenshot?(): Promise<string | null | undefined> | string | null | undefined
+}
+
+export function getIvoryDesktopBridge(): IvoryDesktopBridge | undefined {
+  try {
+    return (globalThis as { __IVORY_DESKTOP__?: IvoryDesktopBridge }).__IVORY_DESKTOP__
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Full UI reactivity sweep (`#E10`): refresh bootstrap + desk on turn-end, window/document
+ * focus/visibility, active cwd/session transitions, and (via returned handler) Course select
+ * focus/mousedown (throttled ~1500 ms).
+ */
+export function useDeskReactivity(
+  store: IvoryDeskStore,
+  activeCwd: string | null,
+  activeSessionId: string | undefined,
+  anySessionBusy: boolean,
+  isTurnBusy: boolean,
+): { readonly onCourseSelectEngage: () => void } {
+  const prevBusyRef = useRef<{ any: boolean; turn: boolean }>({
+    any: anySessionBusy,
+    turn: isTurnBusy,
+  })
+  const latestRef = useRef({ store, activeCwd, activeSessionId })
+  latestRef.current = { store, activeCwd, activeSessionId }
+
+  const refreshBoth = (): void => {
+    const cur = latestRef.current
+    void cur.store.refreshBootstrap()
+    void cur.store.refreshDesk(cur.activeCwd, cur.activeSessionId ?? null)
+  }
+
+  // activeCwd / activeSessionId transitions
+  useEffect(() => {
+    refreshBoth()
+  }, [store, activeCwd, activeSessionId])
+
+  // Turn end: anySessionBusy or isTurnBusy transitioning true → false
+  useEffect(() => {
+    const prev = prevBusyRef.current
+    const anyEnded = prev.any && !anySessionBusy
+    const turnEnded = prev.turn && !isTurnBusy
+    prevBusyRef.current = { any: anySessionBusy, turn: isTurnBusy }
+    if (anyEnded || turnEnded) {
+      refreshBoth()
+    }
+  }, [store, anySessionBusy, isTurnBusy, activeCwd, activeSessionId])
+
+  // Window focus & document visibilitychange
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined
+    const onFocus = (): void => {
+      refreshBoth()
+    }
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') refreshBoth()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [store, activeCwd, activeSessionId])
+
+  const onCourseSelectEngage = useRef(
+    createThrottledFn(() => {
+      refreshBoth()
+    }, COURSE_SELECT_REFRESH_THROTTLE_MS),
+  ).current
+
+  return { onCourseSelectEngage }
+}
+
+export function syncCourseTitleToDesktop(courseTitle: string): void {
+  try {
+    getIvoryDesktopBridge()?.setCourseTitle?.(courseTitle)
+  } catch {
+    /* Electron bridge optional */
+  }
+}
+
+export function readStoredZoomFactor(
+  storage?: { getItem?(key: string): string | null } | null,
+): UiZoomFactor {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null)
+    const raw = s?.getItem?.(UI_ZOOM_STORAGE_KEY)
+    const n = raw ? Number(raw) : 1
+    if (UI_ZOOM_FACTORS.includes(n as UiZoomFactor)) return n as UiZoomFactor
+  } catch {
+    /* ignore */
+  }
+  return 1
+}
+
+export function applyUiZoomFactor(
+  factor: UiZoomFactor,
+  storage?: { setItem?(key: string, value: string): void } | null,
+): void {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null)
+    s?.setItem?.(UI_ZOOM_STORAGE_KEY, String(factor))
+  } catch {
+    /* ignore restricted storage */
+  }
+  try {
+    const desktop = getIvoryDesktopBridge()
+    if (desktop && typeof desktop.setZoomFactor === 'function') {
+      desktop.setZoomFactor(factor)
+      return
+    }
+  } catch {
+    /* fall through to CSS zoom */
+  }
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.style.zoom = String(factor)
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 export function safeClientGet<T>(ctx: Context, key: string): T | undefined {

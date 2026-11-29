@@ -32,5 +32,12 @@ describe('client bundle', () => {
     for (const r of reqs) {
       assert.ok(PLATFORM_EXTERNALS.has(r), `unexpected require(${r})`)
     }
+    assert.equal(
+      /from\s+["']node:|require\(["']node:/.test(src),
+      false,
+      'client.js must not import node:* modules',
+    )
+    assert.match(src, /\.docx/)
+    assert.match(src, /unimported-missions|importFromWebMission|Aus Web-Mission/)
   })
 })

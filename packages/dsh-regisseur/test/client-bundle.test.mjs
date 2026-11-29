@@ -138,7 +138,7 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       pluginExports.apply(ctx)
 
       assert.equal(appendedStyles.length, 1)
-      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.2')
+      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.3')
       assert.doesNotMatch(appendedStyles[0].textContent, /position\s*:\s*fixed/i)
       assert.equal(registeredSlots.length, 1)
       assert.deepEqual({ ...registeredSlots[0].options }, {
@@ -205,7 +205,7 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       assert.equal(busyRuntime.cwd, '/courses/geschichte-9b')
       assert.equal(busyRuntime.isTurnBusy, true)
 
-      // Render ModePillBar in DE locale while busy -> renders Planen / Werkstatt / Lektorat with data-busy="true"
+      // Render ModePillBar in DE locale while busy -> Planen · Schreiben · Prüfen (Lektorat)
       const ModePillBar = registeredSlots[0].component
       const tree = ModePillBar({
         sessionId: 'sess-1',
@@ -217,8 +217,8 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       assert.equal(tree.props['data-busy'], 'true')
       const text = collectText(tree)
       assert.match(text, /Planen/)
-      assert.match(text, /Werkstatt/)
-      assert.match(text, /Lektorat/)
+      assert.match(text, /Schreiben/)
+      assert.match(text, /Prüfen \(Lektorat\)/)
 
       // Verify clickable 📝 Brief inline card when briefRev > 0 and briefOpen === true
       const statefulCells = [

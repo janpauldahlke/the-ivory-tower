@@ -559,5 +559,77 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   gap: 8px;
   min-width: 0;
 }
+
+/* ── Paper Report-Issue Modal (E15) ── */
+.ivory-report-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-report-modal {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px 18px 14px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  box-shadow: 0 12px 40px rgba(28, 25, 23, 0.14);
+  font-family: var(--ivory-font-sans);
+}
+
+.ivory-report-modal-title {
+  font-family: var(--ivory-font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ivory-report-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-report-textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+
+.ivory-report-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 12.5px;
+  color: var(--ivory-ink);
+  cursor: pointer;
+}
+
+.ivory-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ivory-report-error {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ivory-correction);
+}
+
+.ivory-report-done {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
 `.trim()
 }

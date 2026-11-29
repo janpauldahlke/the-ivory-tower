@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { resolveFundusConfig, openFundusVault, type FundusVault } from '../core/index.ts'
 import { PLUGIN, VERSION, probeHealth } from '../core/index.ts'
 import type {
+  FundusAttachmentAdmissionInput,
   FundusServiceLike,
   FundusVisionAdapter,
   GalleyPacketLike,
@@ -79,6 +80,11 @@ function createFundusService(vault: FundusVault, onMutate: () => void): FundusSe
     read: (input) => vault.read(input),
     verifyQuote: (input: { text: string; provenance: SourceProvenanceLike }) =>
       vault.verifyQuote(input),
+    admitAttachment: (input: FundusAttachmentAdmissionInput) => {
+      const res = vault.admitAttachment(input)
+      if (res.ok && !res.deduplicated) onMutate()
+      return res
+    },
     listTailTools: () => vault.listTailTools(),
     executeTailTool: async (toolName, args, exec?: StudioTailToolExecContext) => {
       const res = await vault.executeTailTool(toolName, args, exec)

@@ -98,6 +98,7 @@ export interface SourceProvenanceLike {
   readonly quoteSha256?: string
   readonly citation?: string
   readonly locator?: string
+  readonly mode?: 'verbatim' | 'adapted'
 }
 
 export type GalleyInlineLike =
@@ -316,7 +317,7 @@ export interface IvoryShellServiceLike {
 // ═══════════════════════════════════════════════════════════════════════════
 
 export type FundusSearchKind = 'all' | 'passage' | 'source' | 'media'
-export type FundusSourceKind = 'markdown' | 'text' | 'json-pack' | 'web-mission' | 'media'
+export type FundusSourceKind = 'markdown' | 'text' | 'json-pack' | 'web-mission' | 'media' | 'docx' | 'odt' | 'pdf'
 export type FundusVisionStatus = 'none' | 'pending' | 'done' | 'failed'
 
 export interface FundusQuoteVerification {
@@ -324,6 +325,7 @@ export interface FundusQuoteVerification {
   readonly code:
     | 'VERIFIED_EXACT'
     | 'VERIFIED_EXCERPT'
+    | 'VERIFIED_ADAPTED'
     | 'NON_FUNDUS_ID'
     | 'FUNDUS_UNKNOWN_SOURCE'
     | 'FUNDUS_QUOTE_DRIFT'
@@ -350,6 +352,48 @@ export interface FundusVisionAdapter {
   }>
 }
 
+export interface FundusAttachmentAdmissionInput {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly attachmentId: string
+  readonly kind: 'file' | 'image'
+  readonly filename: string
+  readonly hostPath: string
+  readonly mediaType?: string
+  readonly bytes?: number
+}
+
+export interface FundusAttachmentAdmissionReceipt {
+  readonly ok: boolean
+  readonly code?: string
+  readonly message?: string
+  readonly attachmentId: string
+  readonly filename: string
+  readonly sourceId?: string
+  readonly sourceKind?: FundusSourceKind
+  readonly sha256?: string
+  readonly passageCount?: number
+  readonly deduplicated?: boolean
+}
+
+export interface IvoryAttachmentAdmittedEvent {
+  readonly timestamp: string
+  readonly cwd: string
+  readonly sessionId?: string
+  readonly actor: 'human'
+  readonly attachmentId: string
+  readonly filename: string
+  readonly kind: 'file' | 'image'
+  readonly ok: boolean
+  readonly sourceId?: string
+  readonly sourceKind?: FundusSourceKind
+  readonly sha256?: string
+  readonly passageCount?: number
+  readonly deduplicated?: boolean
+  readonly errorCode?: string
+  readonly errorMessage?: string
+}
+
 export interface FundusServiceLike extends StudioTailToolProvider {
   getVaultDir(): string
   getStats(): {
@@ -373,6 +417,7 @@ export interface FundusServiceLike extends StudioTailToolProvider {
     readonly text: string
     readonly provenance: SourceProvenanceLike
   }): FundusQuoteVerification
+  admitAttachment?(input: FundusAttachmentAdmissionInput): FundusAttachmentAdmissionReceipt
   registerVisionAdapter?(adapter: FundusVisionAdapter): () => void
 }
 

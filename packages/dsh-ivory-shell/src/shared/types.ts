@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-ivory-shell' as const
-export const VERSION = '0.1.2' as const
+export const VERSION = '0.2.0' as const
 
 export const API_ROUTES = Object.freeze({
   STATUS: '/api/ivory-shell/status',
@@ -12,6 +12,7 @@ export const API_ROUTES = Object.freeze({
   DESK: '/api/ivory-shell/desk',
   SELECT_PACKET: '/api/ivory-shell/select-packet',
   REVEAL: '/api/ivory-shell/reveal',
+  REPORT_ISSUE: '/api/ivory-shell/report-issue',
 } as const)
 
 export interface HealthProbe {
@@ -143,6 +144,15 @@ export interface SelectPacketPayload {
 export interface RevealFolderPayload {
   readonly ok: true
   readonly openedPath: string
+}
+
+export interface ReportIssuePayload {
+  readonly ok: true
+  readonly bundleDir: string
+  readonly ticketPath: string
+  readonly trajectoryPath: string
+  readonly windowPngPath: string | null
+  readonly revealed: boolean
 }
 
 export type LiveStageOrgan = 'web-missions' | 'fundus' | 'plates' | 'galley'

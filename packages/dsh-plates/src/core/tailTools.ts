@@ -172,7 +172,9 @@ export function createPlatesService(opts?: {
           },
           events: {
             type: 'array',
-            description: 'Events as "DATE | TITLE | DETAIL? | TONE?" (2..16).',
+            description:
+              'Events as "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?" (2..16). ' +
+              '4th segment may be a tone (accent/verified/info/muted) or a highlight flag (highlight|hint|accent|focus|true|*).',
             items: { type: 'string' },
           },
           eraBands: {

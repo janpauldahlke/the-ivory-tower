@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, readdirSync, statSync, existsSync } from 'node
 import { basename, dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type {
+  FundusAttachmentAdmissionInput,
+  FundusAttachmentAdmissionReceipt,
   FundusQuoteVerification,
   FundusSearchKind,
   FundusSourceKind,
@@ -21,11 +23,19 @@ import type { ResolvedFundusConfig } from './config.ts'
 import { sniffMedia } from './media.ts'
 import {
   listMissionIds,
+  listUnimportedMissions,
   loadMissionPages,
   resolveMissionsRoot,
   resolveUserPath,
   shouldIngestPage,
+  type UnimportedMissionSummary,
 } from './missions.ts'
+import {
+  extractOfficeOrPdfText,
+  FundusPdfNoTextLayerError,
+  FundusZipGuardError,
+  type OfficeKind,
+} from './officePdfExtract.ts'
 import { canonicalizeQuote, computeQuoteSha256, galleyInlinesToText, verifyQuote } from './quotes.ts'
 import {
   isBrowseQuery,
@@ -76,8 +86,50 @@ function kindFromExt(ext: string): FundusSourceKind | 'media-file' | null {
   if (ext === 'md') return 'markdown'
   if (ext === 'txt' || ext === 'wiki' || ext === 'csv') return 'text'
   if (ext === 'json') return 'json-pack'
+  if (ext === 'docx') return 'docx'
+  if (ext === 'odt') return 'odt'
+  if (ext === 'pdf') return 'pdf'
   if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return 'media-file'
   return null
+}
+
+function isOfficeOrPdfKind(kind: FundusSourceKind | 'media-file'): kind is OfficeKind {
+  return kind === 'docx' || kind === 'odt' || kind === 'pdf'
+}
+
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'])
+
+function extFromMediaType(mediaType: string | undefined): string | null {
+  if (!mediaType) return null
+  const mt = mediaType.trim().toLowerCase().split(';')[0]!.trim()
+  if (mt === 'image/png') return 'png'
+  if (mt === 'image/jpeg' || mt === 'image/jpg') return 'jpg'
+  if (mt === 'image/webp') return 'webp'
+  if (mt === 'image/gif') return 'gif'
+  if (mt === 'image/svg+xml') return 'svg'
+  return null
+}
+
+/**
+ * Ensure chat-attachment image filenames carry a real extension so ingestBuffer
+ * archives them as `src-*` media (dsh-attachment-local stores normalized objects
+ * at `objects/<aa>/<sha256>` without an extension).
+ */
+function ensureImageFilename(
+  filename: string,
+  mediaType: string | undefined,
+  bytes: Buffer,
+): string {
+  const clean = basename(filename || 'attachment')
+  const ext = extOf(clean)
+  if (IMAGE_EXTS.has(ext)) return clean
+  const inferred = extFromMediaType(mediaType) ?? (() => {
+    const sniff = sniffMedia(bytes)
+    return sniff.ok ? sniff.ext : null
+  })()
+  if (!inferred) return clean
+  if (!ext) return `${clean}.${inferred}`
+  return `${clean}.${inferred}`
 }
 
 const SKIPPED_DIR_NAMES = new Set(['node_modules', 'galley-exports', 'almanac', 'dist', 'out'])
@@ -683,6 +735,84 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     }
   }
 
+  /**
+   * Ingest .docx / .odt / text-layer .pdf bytes: store original blob, index extracted Markdown/text.
+   */
+  ingestOfficeOrPdf(
+    bytes: Buffer,
+    kind: OfficeKind,
+    meta: IngestMeta & { title: string },
+  ): Record<string, unknown> {
+    let extracted: string
+    try {
+      extracted = extractOfficeOrPdfText(kind, new Uint8Array(bytes))
+    } catch (err) {
+      if (err instanceof FundusPdfNoTextLayerError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message,
+        }
+      }
+      if (err instanceof FundusZipGuardError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message,
+        }
+      }
+      return {
+        ok: false,
+        code: 'EXTRACT_FAILED',
+        message: err instanceof Error ? err.message : String(err),
+      }
+    }
+    if (!extracted.trim()) {
+      return {
+        ok: false,
+        code: 'EMPTY_CONTENT',
+        message: `No extractable text from ${kind} file`,
+      }
+    }
+    const blob = this.blobs.putBlob(bytes, kind)
+    const sourceId = sourceIdFor(kind, blob.sha256, meta.originUrl)
+    const chunks = chunkTextIntoPassages(extracted, {
+      maxPassageChars: this.maxPassageChars,
+      locatorPrefix: meta.artifactId || undefined,
+    })
+    const result = this.upsertSourcePassages({
+      sourceId,
+      kind,
+      title: meta.title,
+      meta,
+      blob,
+      tags: normalizeTags(meta.tags),
+      passages: chunks.map((c) => ({
+        sectionHeading: c.sectionHeading,
+        locator: c.locator,
+        body: c.body,
+      })),
+    })
+    return {
+      ok: true,
+      sourceId,
+      kind,
+      passageCount: result.passageCount,
+      deduplicated: blob.deduplicated,
+      sha256: blob.sha256,
+    }
+  }
+
+  listUnimportedWebMissions(cwd?: string, missionsDir?: string): UnimportedMissionSummary[] {
+    const root = resolveMissionsRoot(cwd, missionsDir)
+    return listUnimportedMissions(root, (artifactId) => {
+      const row = this.db
+        .prepare('SELECT 1 AS ok FROM sources WHERE artifact_id = ? LIMIT 1')
+        .get(artifactId) as { ok?: number } | undefined
+      return Boolean(row?.ok)
+    })
+  }
+
   ingestJsonPack(raw: string, meta: IngestMeta = {}): Record<string, unknown> {
     let parsed: unknown
     try {
@@ -769,6 +899,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         license: effectiveMeta.license,
         originUrl: effectiveMeta.originUrl,
         language: effectiveMeta.language,
+      })
+    }
+    if (isOfficeOrPdfKind(kind)) {
+      const bytes = readFileSync(abs)
+      if (!bytes.length) {
+        return {
+          ok: false,
+          code: 'EMPTY_CONTENT',
+          message: `File is empty: ${basename(abs)}`,
+        }
+      }
+      return this.ingestOfficeOrPdf(bytes, kind, {
+        ...effectiveMeta,
+        title: effectiveMeta.title || basename(abs, extname(abs)),
+        originPath: abs,
       })
     }
     const raw = readFileSync(abs, 'utf8')
@@ -868,6 +1013,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
     }
 
+    if (isOfficeOrPdfKind(kind)) {
+      return this.ingestOfficeOrPdf(input.bytes, kind, {
+        ...effectiveMeta,
+        title: effectiveMeta.title || basename(cleanName, extname(cleanName)) || cleanName,
+        originPath: cleanName,
+      })
+    }
+
     const raw = input.bytes.toString('utf8')
     if (!raw.trim()) {
       return { ok: false, code: 'EMPTY_CONTENT', message: `File is empty: ${cleanName}` }
@@ -893,6 +1046,138 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       },
       kind,
     )
+  }
+
+  /**
+   * First-class chat attachment admission: read a host-side verbatim copy and
+   * ingest with human-origin provenance (`dsh-attachment://…` + `chat-attachment` tag).
+   * Never throws — office/PDF extract failures become `{ ok: false, code }`.
+   */
+  admitAttachment(input: FundusAttachmentAdmissionInput): FundusAttachmentAdmissionReceipt {
+    const attachmentId =
+      typeof input?.attachmentId === 'string' && input.attachmentId.trim()
+        ? input.attachmentId.trim()
+        : ''
+    const filename =
+      typeof input?.filename === 'string' && input.filename.trim()
+        ? input.filename.trim()
+        : 'attachment'
+    if (!attachmentId) {
+      return {
+        ok: false,
+        code: 'INVALID_ATTACHMENT',
+        message: 'attachmentId is required',
+        attachmentId: '',
+        filename,
+      }
+    }
+    if (typeof input?.hostPath !== 'string' || !input.hostPath.trim()) {
+      return {
+        ok: false,
+        code: 'INVALID_ATTACHMENT',
+        message: 'hostPath is required',
+        attachmentId,
+        filename,
+      }
+    }
+
+    try {
+      const abs = resolveUserPath(input.hostPath, input.cwd)
+      if (!existsSync(abs)) {
+        return {
+          ok: false,
+          code: 'FILE_NOT_FOUND',
+          message: `Attachment file not found: ${input.hostPath}`,
+          attachmentId,
+          filename,
+        }
+      }
+      const st = statSync(abs)
+      if (!st.isFile()) {
+        return {
+          ok: false,
+          code: 'NOT_A_FILE',
+          message: `Attachment path is not a regular file: ${input.hostPath}`,
+          attachmentId,
+          filename,
+        }
+      }
+
+      const bytes = readFileSync(abs)
+      if (!bytes.length) {
+        return {
+          ok: false,
+          code: 'EMPTY_CONTENT',
+          message: `Attachment is empty: ${filename}`,
+          attachmentId,
+          filename,
+        }
+      }
+
+      const kind = input.kind === 'image' ? 'image' : 'file'
+      const cleanFilename =
+        kind === 'image'
+          ? ensureImageFilename(filename, input.mediaType, bytes)
+          : basename(filename)
+
+      const originUrl = `dsh-attachment://${attachmentId}/${encodeURIComponent(cleanFilename)}`
+      const res = this.ingestBuffer({
+        bytes,
+        filename: cleanFilename,
+        cwd: input.cwd,
+        meta: {
+          title: basename(cleanFilename, extname(cleanFilename)) || cleanFilename,
+          originUrl,
+          originPath: abs,
+          tags: ['chat-attachment'],
+        },
+      })
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          code: typeof res.code === 'string' ? res.code : 'INGEST_FAILED',
+          message: typeof res.message === 'string' ? res.message : 'Fundus ingest failed',
+          attachmentId,
+          filename,
+        }
+      }
+
+      const sourceKind =
+        typeof res.kind === 'string' ? (res.kind as FundusSourceKind) : undefined
+      return {
+        ok: true,
+        attachmentId,
+        filename,
+        sourceId: typeof res.sourceId === 'string' ? res.sourceId : undefined,
+        sourceKind,
+        sha256: typeof res.sha256 === 'string' ? res.sha256 : undefined,
+        passageCount:
+          typeof res.passageCount === 'number' && Number.isFinite(res.passageCount)
+            ? res.passageCount
+            : sourceKind === 'media'
+              ? 0
+              : undefined,
+        deduplicated: Boolean(res.deduplicated),
+      }
+    } catch (err) {
+      if (err instanceof FundusPdfNoTextLayerError || err instanceof FundusZipGuardError) {
+        return {
+          ok: false,
+          code: err.code,
+          message: err.message,
+          attachmentId,
+          filename,
+        }
+      }
+      return {
+        ok: false,
+        code: 'ADMIT_FAILED',
+        message: err instanceof Error ? err.message : String(err),
+        attachmentId,
+        filename,
+      }
+    }
   }
 
   ingestDirectory(dirPath: string, meta: IngestMeta = {}): Record<string, unknown> {
@@ -1849,14 +2134,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         name: 'fundus_ingest',
         owner: PLUGIN,
         category: 'archive-intake',
-        description: 'Ingest a local file, directory, JSON source pack, or inline text into Fundus.',
-        searchTerms: ['ingest', 'import', 'archive', 'markdown', 'source pack'],
+        description:
+          'Ingest a local file, directory, JSON source pack, office/PDF document (.docx/.odt/.pdf), or inline text into Fundus.',
+        searchTerms: ['ingest', 'import', 'archive', 'markdown', 'docx', 'odt', 'pdf', 'source pack'],
         parametersSchema: {
           type: 'object',
           additionalProperties: false,
           required: [],
           properties: {
-            filePath: { type: 'string', description: 'Local .md/.txt/.json/media path or directory' },
+            filePath: {
+              type: 'string',
+              description: 'Local .md/.txt/.json/.docx/.odt/.pdf/media path or directory',
+            },
             content: { type: 'string', description: 'Inline text content' },
             title: { type: 'string', description: 'Title for inline content' },
             citation: { type: 'string', description: 'Bibliographic citation' },

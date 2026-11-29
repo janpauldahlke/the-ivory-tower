@@ -28,4 +28,11 @@ export default async function afterPack(context) {
     console.log(`[after-pack] copying ${sub} -> ${dst}`)
     cpSync(src, dst, { recursive: true, dereference: true })
   }
+
+  const iconSrc = join(appRoot, 'build', 'icon.png')
+  if (existsSync(iconSrc)) {
+    const iconDst = join(resourcesDir, 'icon.png')
+    console.log(`[after-pack] copying build/icon.png -> ${iconDst}`)
+    cpSync(iconSrc, iconDst)
+  }
 }

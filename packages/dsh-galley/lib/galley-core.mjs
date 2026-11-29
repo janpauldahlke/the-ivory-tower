@@ -14,6 +14,7 @@ var GALLEY_I18N = {
       groupPrefix: "Group: ",
       namePrefix: "Name: ",
       taskPrefix: "Task",
+      adaptedCitationPrefix: "Adapted from: ",
       defaultColophon: "Typeset with dsh-galley",
       euAiReviewedColophon: "AI-assisted & expert-reviewed",
       euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
@@ -47,7 +48,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Save as Template",
       overflowOverTarget: (lines, tp) => `+${lines} lines over ${tp} ${tp === 1 ? "page" : "pages"}`,
       overflowGeneric: (lines) => `+${lines} lines overflow`,
-      overflowHint: "Trim text or raise target pages"
+      overflowHint: "Trim text or raise target pages",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -59,6 +63,7 @@ var GALLEY_I18N = {
       groupPrefix: "Klasse: ",
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
+      adaptedCitationPrefix: "Vereinfacht nach: ",
       defaultColophon: "Gesetzt mit dsh-galley",
       euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
       euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
@@ -92,10 +97,21 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Als Vorlage speichern",
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen \xFCber ${tp} ${tp === 1 ? "Seite" : "Seiten"}`,
       overflowGeneric: (lines) => `+${lines} Zeilen \xDCberlauf`,
-      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen"
+      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   }
 };
+function formatProvenanceCitation(provenance, locale) {
+  if (!provenance.citation) return null;
+  const attr = provenance.locator ? `${provenance.citation}, ${provenance.locator}` : provenance.citation;
+  if (provenance.mode === "adapted") {
+    return `${getGalleyStrings(locale).print.adaptedCitationPrefix}${attr}`;
+  }
+  return `\u2014 ${attr}`;
+}
 function getGalleyStrings(locale) {
   if (locale === "de") return GALLEY_I18N.de;
   return GALLEY_I18N.en;
@@ -334,7 +350,17 @@ function validateProvenance(raw) {
     const trimmed = val.trim();
     if (trimmed.length > 0) out[key] = trimmed;
   }
+  if (obj.mode !== void 0 && obj.mode !== null && obj.mode !== "") {
+    if (obj.mode !== "verbatim" && obj.mode !== "adapted") {
+      return { provenance: void 0, error: "invalid_op" };
+    }
+    out.mode = obj.mode;
+  }
   return { provenance: out, error: null };
+}
+function isVerbatimProvenance(prov) {
+  if (!prov) return false;
+  return prov.mode !== "adapted";
 }
 function blockContentProjection(block) {
   const b = block;
@@ -1170,6 +1196,39 @@ var GalleyStore = class {
     this.bumpRev(id, `annotation ${annotationId} ${resolved ? "resolved" : "unresolved"} (${actor})`, actor);
     return a;
   }
+  /**
+   * In-place edit of an annotation's `body` (and optional `provenance`), preserving
+   * `id`, `blockId`, `createdAtRev`, `author`, and `resolved`.
+   */
+  updateAnnotation(id, annotationId, patch, actor = "human") {
+    const list = this.listAnnotations(id);
+    const a = list.find((x) => x.id === annotationId);
+    if (!a) return null;
+    if (patch.body !== void 0) a.body = patch.body;
+    if (patch.provenance !== void 0) {
+      if (patch.provenance === null) {
+        delete a.provenance;
+      } else {
+        const provRes = validateProvenance(patch.provenance);
+        if (provRes.error || !provRes.provenance) {
+          throw new StoreError("invalid_op", "invalid annotation provenance");
+        }
+        a.provenance = provRes.provenance;
+      }
+    }
+    this.atomicWrite(join(this.dir(id), "annotations.json"), JSON.stringify(list));
+    this.bumpRev(id, `annotation ${annotationId} edited (${actor})`, actor);
+    return a;
+  }
+  removeAnnotation(id, annotationId, actor = "human") {
+    const list = this.listAnnotations(id);
+    const idx = list.findIndex((x) => x.id === annotationId);
+    if (idx < 0) return false;
+    list.splice(idx, 1);
+    this.atomicWrite(join(this.dir(id), "annotations.json"), JSON.stringify(list));
+    this.bumpRev(id, `annotation ${annotationId} removed (${actor})`, actor);
+    return true;
+  }
   // ── assets (metadata in packet; bytes in assets/ dir) ─────────────────────
   addAsset(id, meta, bytes, opts) {
     const packet = this.load(id);
@@ -1793,9 +1852,11 @@ function blockTypst(block, index, assets, taskNum, locale) {
       } else {
         lines.push(paragraphs.map((p) => p.join("\\ ")).join("\n#v(0.35em)\n"));
       }
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
-        lines.push("", `#emph[#text(size: 8.5pt, fill: luma(100), ${typString("\u2014 " + attr)})]`);
+      if (block.provenance) {
+        const cite = formatProvenanceCitation(block.provenance, locale);
+        if (cite) {
+          lines.push("", `#emph[#text(size: 8.5pt, fill: luma(100), ${typString(cite)})]`);
+        }
       }
       break;
     }
@@ -1805,22 +1866,36 @@ function blockTypst(block, index, assets, taskNum, locale) {
       if (/^\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(leadingText)) {
         lines.push(inlineToContent(block.body));
       } else {
-        const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}` : pStr.taskPrefix;
+        const bodyStartsWithColon = /^\s*:/.test(leadingText);
+        const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}${bodyStartsWithColon ? "" : ":"}` : `${pStr.taskPrefix}${bodyStartsWithColon ? "" : ":"}`;
         lines.push(`#text(weight: "bold", ${typString(prefixLabel)}) ${inlineToContent(block.body)}`);
       }
       break;
     }
     case "table": {
-      const cell = (cells) => `[${inlineToContent(cells)}]`;
+      const isEmptyFillIn = (cells) => {
+        const plain = serializeInlines(cells).trim();
+        return plain.length === 0;
+      };
+      const cell = (cells, handwriting = false) => {
+        if (handwriting && isEmptyFillIn(cells)) {
+          return `[#table.cell(inset: (x: 6pt, y: 9.5pt))[${inlineToContent(cells)}]]`;
+        }
+        return `[${inlineToContent(cells)}]`;
+      };
       const headerCell = (cells) => `[#strong[${inlineToContent(cells)}]]`;
       const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length));
-      const pad = (cells, padFn) => {
+      const pad = (cells) => {
         const out = [...cells];
         while (out.length < cols) out.push([]);
-        return out.map(padFn);
+        return out;
       };
-      const hdr = pad(block.headers, headerCell);
-      const bodyCells = block.rows.flatMap((r) => pad(r, cell));
+      const hdr = pad(block.headers).map(headerCell);
+      const bodyCells = block.rows.flatMap((r) => {
+        const padded = pad(r);
+        const rowHasEmpty = padded.some((c) => isEmptyFillIn(c));
+        return padded.map((c) => cell(c, rowHasEmpty));
+      });
       let columnsSpec = String(cols);
       if (Array.isArray(block.colWidths) && block.colWidths.length > 0) {
         const safeSpecs = [];
@@ -1852,10 +1927,10 @@ function blockTypst(block, index, assets, taskNum, locale) {
       const t = CALLOUT_TONES[tone];
       const toneLabel = pStr.calloutLabels[tone] ?? tone;
       const calloutTitle = typeof block.title === "string" && block.title.trim() ? block.title.trim() : null;
+      const headerLines = calloutTitle ? [`#strong[#text(${typString(calloutTitle)})]`] : [`#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`];
       lines.push(
         `#block(width: 100%, inset: 8pt, fill: ${t.fill}, stroke: (left: 3pt + ${t.accent}))[`,
-        `#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`,
-        ...calloutTitle ? [`#linebreak()`, `#strong[#text(${typString(calloutTitle)})]`] : [],
+        ...headerLines,
         `#linebreak()`,
         inlineToContent(block.body),
         `]`
@@ -2906,11 +2981,13 @@ function renderBlockCoreXml(ctx, block, availTwips) {
         );
       }
       parts.push(`<w:p>${inlineToOoxml(block.body)}</w:p>`);
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
-        parts.push(
-          `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(`\u2014 ${attr}`, { italic: true, colorHex: "666666", sizeHalfPt: 17 })}</w:p>`
-        );
+      if (block.provenance) {
+        const cite = formatProvenanceCitation(block.provenance, ctx.locale);
+        if (cite) {
+          parts.push(
+            `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(cite, { italic: true, colorHex: "666666", sizeHalfPt: 17 })}</w:p>`
+          );
+        }
       }
       return parts.join("");
     }
@@ -2921,12 +2998,16 @@ function renderBlockCoreXml(ctx, block, availTwips) {
       if (alreadyNumbered) {
         return `<w:p>${inlineToOoxml(block.body)}</w:p>`;
       }
-      return `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${inlineToOoxml(block.body)}</w:p>`;
+      const taskNum = ctx.taskIndexByBlockId.get(block.id);
+      const bodyStartsWithColon = /^\s*:/.test(leadingText);
+      const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}${bodyStartsWithColon ? "" : ":"}` : `${pStr.taskPrefix}${bodyStartsWithColon ? "" : ":"}`;
+      return `<w:p>${renderTextRun(`${prefixLabel} `, { bold: true })}${inlineToOoxml(block.body)}</w:p>`;
     }
     case "table": {
       const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length));
       const colTwips = computeColTwips(cols, availTwips, block.colWidths);
       const gridXml = `<w:tblGrid>${colTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
+      const isEmptyFillIn = (cells) => serializeInlines(cells).trim().length === 0;
       const hdrCells = [];
       for (let ci = 0; ci < cols; ci++) {
         const cellInlines = block.headers[ci] ?? [];
@@ -2940,18 +3021,26 @@ function renderBlockCoreXml(ctx, block, availTwips) {
         );
       }
       const headerRowXml = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${hdrCells.join("")}</w:tr>`;
+      const HANDWRITING_ROW_TWIPS = 480;
       const bodyRowsXml = block.rows.map((row) => {
         const rowCells = [];
+        let rowHasEmpty = false;
+        for (let ci = 0; ci < cols; ci++) {
+          if (isEmptyFillIn(row[ci] ?? [])) rowHasEmpty = true;
+        }
         for (let ci = 0; ci < cols; ci++) {
           const cellInlines = row[ci] ?? [];
+          const before = rowHasEmpty ? 80 : 40;
+          const after = rowHasEmpty ? 80 : 40;
           rowCells.push(
             wrapTableCell(
               colTwips[ci],
-              `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`
+              `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`
             )
           );
         }
-        return `<w:tr>${rowCells.join("")}</w:tr>`;
+        const trPr = rowHasEmpty ? `<w:trPr><w:trHeight w:val="${HANDWRITING_ROW_TWIPS}" w:hRule="atLeast"/></w:trPr>` : "";
+        return `<w:tr>${trPr}${rowCells.join("")}</w:tr>`;
       });
       return `<w:tbl><w:tblPr><w:tblW w:w="${availTwips}" w:type="dxa"/>${singleBordersXml("B4B4B4", 4)}<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>` + gridXml + headerRowXml + bodyRowsXml.join("") + "</w:tbl>";
     }
@@ -2960,8 +3049,8 @@ function renderBlockCoreXml(ctx, block, availTwips) {
       const colors = CALLOUT_HEX[tone];
       const label = pStr.calloutLabels[tone] ?? tone;
       const calloutTitle = typeof block.title === "string" && block.title.trim() ? block.title.trim() : null;
-      const titleRunXml = calloutTitle ? `${renderTextRun(calloutTitle, { bold: true })}<w:r><w:br/></w:r>` : "";
-      return `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${colors.accent}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${colors.fill}"/><w:ind w:left="160" w:right="160"/><w:spacing w:before="100" w:after="100"/></w:pPr>` + renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 }) + "<w:r><w:br/></w:r>" + titleRunXml + inlineToOoxml(block.body) + "</w:p>";
+      const headerXml = calloutTitle ? `${renderTextRun(calloutTitle, { bold: true })}<w:r><w:br/></w:r>` : `${renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 })}<w:r><w:br/></w:r>`;
+      return `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${colors.accent}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${colors.fill}"/><w:ind w:left="160" w:right="160"/><w:spacing w:before="100" w:after="100"/></w:pPr>` + headerXml + inlineToOoxml(block.body) + "</w:p>";
     }
     case "answer": {
       const firstNode = block.body?.[0];
@@ -3458,15 +3547,16 @@ var GalleyServiceRegistry = class {
     if (packet.sheetOrder.length >= 2) {
       const answeredTaskIds = /* @__PURE__ */ new Set();
       let hasAnyAnswerBlock = false;
+      const coveringTypes = /* @__PURE__ */ new Set(["answer", "table", "prose", "callout"]);
       for (const sid of packet.sheetOrder) {
         for (const b of packet.sheets[sid]?.blocks ?? []) {
-          if (b.type === "answer") {
-            hasAnyAnswerBlock = true;
+          if (b.type === "answer") hasAnyAnswerBlock = true;
+          if (coveringTypes.has(b.type)) {
             for (const dep of b.dependsOn ?? []) answeredTaskIds.add(dep.id);
           }
         }
       }
-      const sheetsToScan = hasAnyAnswerBlock ? packet.sheetOrder : [packet.sheetOrder[0]];
+      const sheetsToScan = hasAnyAnswerBlock || answeredTaskIds.size > 0 ? packet.sheetOrder : [packet.sheetOrder[0]];
       for (const sid of sheetsToScan) {
         for (const b of packet.sheets[sid]?.blocks ?? []) {
           if (b.type === "task" && !answeredTaskIds.has(b.id)) {
@@ -4228,14 +4318,14 @@ function createGalleyHttpDispatcher(hostDeps) {
         });
         return;
       }
-      if (op === "annotate-add" || op === "annotate-resolve" || op === "annotate-unresolve") {
-        const action = op === "annotate-add" ? "add" : op === "annotate-resolve" ? "resolve" : "unresolve";
+      if (op === "annotate-add" || op === "annotate-edit" || op === "annotate-remove" || op === "annotate-resolve" || op === "annotate-unresolve") {
+        const action = op === "annotate-add" ? "add" : op === "annotate-edit" ? "edit" : op === "annotate-remove" ? "remove" : op === "annotate-resolve" ? "resolve" : "unresolve";
         const annRes = await galleyAnnotate(deps, {
           packetId: pid,
           blockId: String(body.blockId ?? ""),
           action,
           author: source,
-          body: body.body ?? "",
+          ...body.body !== void 0 ? { body: body.body } : op === "annotate-add" ? { body: "" } : {},
           ...body.provenance !== void 0 ? { provenance: body.provenance } : {},
           annotationId: typeof body.annotationId === "string" ? body.annotationId : void 0
         });
@@ -6701,10 +6791,11 @@ async function galleyAnnotate(deps, args) {
   if (typeof pid !== "string") return pid;
   const packet = store.load(pid);
   if (!findBlock(packet, args.blockId)) return fail(Err.BLOCK_NOT_FOUND, `block ${args.blockId} not found`);
+  const actor = args.author ?? "human";
   switch (args.action) {
     case "add": {
       let prov;
-      if (args.provenance !== void 0) {
+      if (args.provenance !== void 0 && args.provenance !== null) {
         const provRes = validateProvenance(args.provenance);
         if (provRes.error || provRes.provenance === null) {
           return fail(Err.INVALID_PARAMS, "invalid provenance (sourceId required)");
@@ -6715,7 +6806,7 @@ async function galleyAnnotate(deps, args) {
       const annotation = {
         id: `ann-${store.listAnnotations(pid).length + 1}`,
         blockId: args.blockId,
-        author: args.author ?? "human",
+        author: actor,
         body,
         ...prov ? { provenance: prov } : {},
         resolved: false,
@@ -6726,10 +6817,34 @@ async function galleyAnnotate(deps, args) {
     }
     case "list":
       return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null };
+    case "edit": {
+      if (!args.annotationId) return fail(Err.INVALID_PARAMS, "edit requires annotationId");
+      if (args.body === void 0 && args.provenance === void 0) {
+        return fail(Err.INVALID_PARAMS, "edit requires body and/or provenance");
+      }
+      const patch = {};
+      if (args.body !== void 0) patch.body = toInline(args.body);
+      if (args.provenance !== void 0) patch.provenance = args.provenance;
+      let updated;
+      try {
+        updated = store.updateAnnotation(pid, args.annotationId, patch, actor);
+      } catch (e) {
+        if (e instanceof StoreError) return fail(Err.INVALID_PARAMS, e.message);
+        throw e;
+      }
+      if (!updated) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`);
+      return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null };
+    }
+    case "remove": {
+      if (!args.annotationId) return fail(Err.INVALID_PARAMS, "remove requires annotationId");
+      const removed = store.removeAnnotation(pid, args.annotationId, actor);
+      if (!removed) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`);
+      return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null };
+    }
     case "resolve":
     case "unresolve": {
       if (!args.annotationId) return fail(Err.INVALID_PARAMS, `${args.action} requires annotationId`);
-      const updated = store.setAnnotationResolved(pid, args.annotationId, args.action === "resolve");
+      const updated = store.setAnnotationResolved(pid, args.annotationId, args.action === "resolve", actor);
       if (!updated) return fail(Err.ANNOTATION_NOT_FOUND, `annotation ${args.annotationId} not found`);
       return { ok: true, annotations: store.listAnnotations(pid, args.blockId), created: null };
     }
@@ -6926,15 +7041,20 @@ function toMarkdown(sheet, locale) {
     } else if (b.type === "source_text") {
       if (b.title) L.push(`### ${b.title}`);
       L.push(inlineToMarkdown(b.body));
-      if (b.provenance?.citation) {
-        const attr = b.provenance.locator ? `${b.provenance.citation}, ${b.provenance.locator}` : b.provenance.citation;
-        L.push(`*\u2014 ${attr}*`);
+      if (b.provenance) {
+        const cite = formatProvenanceCitation(b.provenance, locale);
+        if (cite) L.push(`*${cite}*`);
       }
     } else if (b.type === "task") {
       taskNum += 1;
       const bodyMd = inlineToMarkdown(b.body);
       const hasPrefix = /^\*{0,2}\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(bodyMd);
-      L.push(hasPrefix ? bodyMd : `**${pStr.taskPrefix} ${taskNum}:** ${bodyMd}`);
+      if (hasPrefix) {
+        L.push(bodyMd);
+      } else {
+        const stripped = bodyMd.replace(/^\s*:\s*/, "");
+        L.push(`**${pStr.taskPrefix} ${taskNum}:** ${stripped}`);
+      }
     } else if (b.type === "table") {
       const colCount = Math.max(
         b.headers.length,
@@ -7052,6 +7172,7 @@ export {
   exportSheetDocx,
   exportSlug,
   findBlock,
+  formatProvenanceCitation,
   galleyAnnotate,
   galleyEditBlock,
   galleyExport,
@@ -7065,6 +7186,7 @@ export {
   hashContent,
   httpStatusForCode,
   inlineText,
+  isVerbatimProvenance,
   isWebpBuffer,
   makeDepEdge,
   mapError,

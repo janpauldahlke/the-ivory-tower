@@ -40,7 +40,8 @@ import type {
   ProofHitBand,
   RenderDiagnostic,
 } from '../shared/types.ts'
-import { getGalleyStrings, resolveColophonText } from '../shared/i18n.ts'
+import { formatProvenanceCitation, getGalleyStrings, resolveColophonText } from '../shared/i18n.ts'
+import { serializeInlines } from '../shared/inlineMarkup.ts'
 
 // ── M0 legacy API (kept so the 11-test baseline + health probe stay green) ──
 
@@ -770,11 +771,11 @@ export function blockTypst(
       } else {
         lines.push(paragraphs.map((p) => p.join('\\ ')).join('\n#v(0.35em)\n'))
       }
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator
-          ? `${block.provenance.citation}, ${block.provenance.locator}`
-          : block.provenance.citation
-        lines.push('', `#emph[#text(size: 8.5pt, fill: luma(100), ${typString('— ' + attr)})]`)
+      if (block.provenance) {
+        const cite = formatProvenanceCitation(block.provenance, locale)
+        if (cite) {
+          lines.push('', `#emph[#text(size: 8.5pt, fill: luma(100), ${typString(cite)})]`)
+        }
       }
       break
     }
@@ -790,22 +791,40 @@ export function blockTypst(
       if (/^\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(leadingText)) {
         lines.push(inlineToContent(block.body))
       } else {
-        const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}` : pStr.taskPrefix
+        // Clean `Task N:` / `Aufgabe N:` — strip a leading body colon to avoid `::`.
+        const bodyStartsWithColon = /^\s*:/.test(leadingText)
+        const prefixLabel = taskNum
+          ? `${pStr.taskPrefix} ${taskNum}${bodyStartsWithColon ? '' : ':'}`
+          : `${pStr.taskPrefix}${bodyStartsWithColon ? '' : ':'}`
         lines.push(`#text(weight: "bold", ${typString(prefixLabel)}) ${inlineToContent(block.body)}`)
       }
       break
     }
     case 'table': {
-      const cell = (cells: Inline[]): string => `[${inlineToContent(cells)}]`
+      const isEmptyFillIn = (cells: Inline[]): boolean => {
+        const plain = serializeInlines(cells).trim()
+        return plain.length === 0
+      }
+      const cell = (cells: Inline[], handwriting = false): string => {
+        if (handwriting && isEmptyFillIn(cells)) {
+          // ~8.5 mm writable student row height (inset y ≈ 9.5pt).
+          return `[#table.cell(inset: (x: 6pt, y: 9.5pt))[${inlineToContent(cells)}]]`
+        }
+        return `[${inlineToContent(cells)}]`
+      }
       const headerCell = (cells: Inline[]): string => `[#strong[${inlineToContent(cells)}]]`
       const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length))
-      const pad = (cells: Inline[][], padFn: (c: Inline[]) => string): string[] => {
+      const pad = (cells: Inline[][]): Inline[][] => {
         const out: Inline[][] = [...cells]
         while (out.length < cols) out.push([])
-        return out.map(padFn)
+        return out
       }
-      const hdr = pad(block.headers, headerCell)
-      const bodyCells = block.rows.flatMap((r) => pad(r, cell))
+      const hdr = pad(block.headers).map(headerCell)
+      const bodyCells = block.rows.flatMap((r) => {
+        const padded = pad(r)
+        const rowHasEmpty = padded.some((c) => isEmptyFillIn(c))
+        return padded.map((c) => cell(c, rowHasEmpty))
+      })
       let columnsSpec = String(cols)
       if (Array.isArray(block.colWidths) && block.colWidths.length > 0) {
         const safeSpecs: string[] = []
@@ -837,10 +856,13 @@ export function blockTypst(
       const t = CALLOUT_TONES[tone]
       const toneLabel = pStr.calloutLabels[tone] ?? tone
       const calloutTitle = typeof block.title === 'string' && block.title.trim() ? block.title.trim() : null
+      // When an explicit title is set, suppress the redundant tone eyebrow (Tipp + "Tipp").
+      const headerLines = calloutTitle
+        ? [`#strong[#text(${typString(calloutTitle)})]`]
+        : [`#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`]
       lines.push(
         `#block(width: 100%, inset: 8pt, fill: ${t.fill}, stroke: (left: 3pt + ${t.accent}))[`,
-        `#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`,
-        ...(calloutTitle ? [`#linebreak()`, `#strong[#text(${typString(calloutTitle)})]`] : []),
+        ...headerLines,
         `#linebreak()`,
         inlineToContent(block.body),
         `]`,

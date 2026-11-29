@@ -1,19 +1,30 @@
 /**
  * Fahnenabzug (Proof View) — renders host-compiled Typst SVGs inline per page
  * with sheet CRUD (+ Bogen, Rename, Remove, Portrait/Landscape orientation),
- * target-page budget controls, block-to-page jump chips, and the Spec 04 §3
- * amber overflow strip. Zero client Typst compiler imports.
+ * target-page budget controls, block-to-page jump chips, the Spec 04 §3
+ * amber overflow strip, and HiDPI Paper Zoom (`#E12b`: Fit / 75–200% + Ctrl/Cmd+wheel).
+ * Zero client Typst compiler imports.
  */
-import { useMemo, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import type { CSSProperties, ReactNode, WheelEvent } from 'react'
 import type {
   BlockId,
+  GalleyLocale,
   SheetId,
   StateProofView,
   StateSheetView,
 } from '../shared/types.ts'
 import { getGalleyStrings } from '../shared/i18n.ts'
-import { decodeSvgDataUri, formatOverflowBanner, hitBandToPercentRect } from './paneModel.ts'
+import {
+  decodeSvgDataUri,
+  formatOverflowBanner,
+  hitBandToPercentRect,
+  paperPageWidthStyle,
+  paperZoomFromWheelDelta,
+  paperZoomLabel,
+  stepPaperZoom,
+  type PaperZoomLevel,
+} from './paneModel.ts'
 
 export interface ProofViewProps {
   sheets: StateSheetView[]
@@ -21,6 +32,7 @@ export interface ProofViewProps {
   selectedSheetId: SheetId
   selectedBlockId: BlockId | null
   busy?: boolean
+  locale?: GalleyLocale | string | null
   onSelectSheet: (sheetId: SheetId) => void
   onSelectBlock: (blockId: BlockId, opts?: { focusEditor?: boolean }) => void
   onUpdateTargetPages: (sheetId: SheetId, targetPages: number | null) => void
@@ -29,8 +41,6 @@ export interface ProofViewProps {
   onRenameSheet: (sheetId: SheetId, title: string) => void
   onRemoveSheet: (sheetId: SheetId) => void
 }
-
-type ZoomLevel = 'fit' | 75 | 100 | 125
 
 const toolbarStyle: CSSProperties = {
   display: 'flex',
@@ -62,6 +72,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
     selectedSheetId,
     selectedBlockId,
     busy,
+    locale,
     onSelectSheet,
     onSelectBlock,
     onUpdateTargetPages,
@@ -71,7 +82,8 @@ export function ProofView(props: ProofViewProps): ReactNode {
     onRemoveSheet,
   } = props
 
-  const [zoom, setZoom] = useState<ZoomLevel>('fit')
+  const ui = getGalleyStrings(locale).ui
+  const [zoom, setZoom] = useState<PaperZoomLevel>('fit')
   const [renamingSheet, setRenamingSheet] = useState(false)
   const [sheetTitleDraft, setSheetTitleDraft] = useState('')
   const [hoveredBlockId, setHoveredBlockId] = useState<BlockId | null>(null)
@@ -111,6 +123,12 @@ export function ProofView(props: ProofViewProps): ReactNode {
   const targetPages = activeSheet?.geometry?.targetPages
   const orientation = activeSheet?.geometry?.orientation ?? 'portrait'
 
+  const onPaperWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
+    if (!(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY))
+  }, [])
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Sheet switcher + Sheet CRUD + Orientation + Target pages + Zoom */}
@@ -148,7 +166,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
             onClick={() => onAddSheet()}
             style={pillBtn(false)}
           >
-            {getGalleyStrings('en').ui.addSheet}
+            {ui.addSheet}
           </button>
 
           {activeSheet && !renamingSheet && (
@@ -269,23 +287,57 @@ export function ProofView(props: ProofViewProps): ReactNode {
             </>
           )}
 
-          <div style={{ display: 'inline-flex', gap: 2 }}>
-            {(['fit', 75, 100, 125] as ZoomLevel[]).map((z) => (
-              <button
-                key={String(z)}
-                type="button"
-                onClick={() => setZoom(z)}
-                style={pillBtn(zoom === z)}
-              >
-                {z === 'fit' ? 'Fit' : `${z}%`}
-              </button>
-            ))}
+          {/* Compact Paper zoom bar: [ − | 100% | + | Fit ] */}
+          <div
+            data-testid="galley-paper-zoom"
+            role="group"
+            aria-label="Paper zoom"
+            style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}
+          >
+            <button
+              type="button"
+              data-testid="galley-zoom-out"
+              title="Zoom out"
+              onClick={() => setZoom((z) => stepPaperZoom(z, -1))}
+              style={pillBtn(false)}
+            >
+              {ui.zoomOut}
+            </button>
+            <button
+              type="button"
+              data-testid="galley-zoom-label"
+              title="Reset to 100%"
+              onClick={() => setZoom(100)}
+              style={pillBtn(zoom !== 'fit')}
+            >
+              {paperZoomLabel(zoom, ui.zoomFit)}
+            </button>
+            <button
+              type="button"
+              data-testid="galley-zoom-in"
+              title="Zoom in"
+              onClick={() => setZoom((z) => stepPaperZoom(z, 1))}
+              style={pillBtn(false)}
+            >
+              {ui.zoomIn}
+            </button>
+            <button
+              type="button"
+              data-testid="galley-zoom-fit"
+              title="Fit page to pane"
+              onClick={() => setZoom('fit')}
+              style={pillBtn(zoom === 'fit')}
+            >
+              {ui.zoomFit}
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Scrollable proof canvas */}
+      {/* Scrollable proof canvas — Ctrl/Cmd+wheel zooms paper only (not chat text) */}
       <div
+        data-testid="galley-proof-scroll"
+        onWheel={onPaperWheel}
         style={{
           flex: 1,
           minHeight: 0,
@@ -297,6 +349,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
           flexDirection: 'column',
           alignItems: 'center',
           gap: 14,
+          scrollBehavior: 'smooth',
         }}
       >
         {activeProof?.compileError && (
@@ -350,10 +403,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
           const pageBlocks = blocksByPage.get(idx) ?? []
           const pageHitBands = (activeProof?.hitBands ?? []).filter((b) => b.pageIndex === idx)
 
-          const widthStyle: CSSProperties =
-            zoom === 'fit'
-              ? { width: '100%', maxWidth: baseMaxWidth }
-              : { width: `${Math.round((baseMaxWidth * zoom) / 100)}px`, maxWidth: 'none' }
+          const widthStyle: CSSProperties = paperPageWidthStyle(zoom, baseMaxWidth)
 
           return (
             <div
@@ -525,7 +575,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
                 >
                   <span>⚠ {overflowText}</span>
                   <span style={{ fontSize: 11, fontWeight: 400, opacity: 0.9 }}>
-                    {getGalleyStrings('en').ui.overflowHint}
+                    {ui.overflowHint}
                   </span>
                 </div>
               )}

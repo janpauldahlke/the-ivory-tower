@@ -1,12 +1,13 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.1.2";
+var VERSION = "0.2.0";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
   DESK: "/api/ivory-shell/desk",
   SELECT_PACKET: "/api/ivory-shell/select-packet",
-  REVEAL: "/api/ivory-shell/reveal"
+  REVEAL: "/api/ivory-shell/reveal",
+  REPORT_ISSUE: "/api/ivory-shell/report-issue"
 });
 
 // src/shared/i18n.ts
@@ -62,7 +63,21 @@ var EN_MESSAGES = Object.freeze({
   stagePlates: '\u{1F4D0} Plates \xB7 "{label}"',
   stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
   followLabel: "\u{1F441}\uFE0F Follow",
-  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)"
+  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)",
+  // Report issue & UI scale
+  reportIssueLabel: "Report issue",
+  reportIssueTooltip: "Write a diagnostic bundle for Jan",
+  reportIssueTitle: "Report an issue",
+  reportIssueTitleField: "Title",
+  reportIssueNoteField: "What happened?",
+  reportIssueStepsField: "Steps to reproduce (optional)",
+  reportIssueAttachScreenshot: "Attach screenshot",
+  reportIssueSubmit: "Send report",
+  reportIssueCancel: "Cancel",
+  reportIssueWorking: "Writing\u2026",
+  reportIssueDone: "Bundle ready \u2014 send the opened folder to Jan.",
+  uiScaleLabel: "Aa",
+  uiScaleTooltip: "Interface scale"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -116,7 +131,21 @@ var DE_MESSAGES = Object.freeze({
   stagePlates: '\u{1F4D0} Bildtafeln \xB7 "{label}"',
   stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
   followLabel: "\u{1F441}\uFE0F Folgen",
-  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)"
+  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)",
+  // Report issue & UI scale
+  reportIssueLabel: "Problem melden",
+  reportIssueTooltip: "Diagnostik-Paket f\xFCr Jan schreiben",
+  reportIssueTitle: "Problem melden",
+  reportIssueTitleField: "Titel",
+  reportIssueNoteField: "Was ist passiert?",
+  reportIssueStepsField: "Schritte zur Reproduktion (optional)",
+  reportIssueAttachScreenshot: "Bildschirmfoto anh\xE4ngen",
+  reportIssueSubmit: "Bericht senden",
+  reportIssueCancel: "Abbrechen",
+  reportIssueWorking: "Schreibt\u2026",
+  reportIssueDone: "Paket bereit \u2014 bitte den ge\xF6ffneten Ordner an Jan schicken.",
+  uiScaleLabel: "Aa",
+  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -405,7 +434,7 @@ var CourseStore = class {
     }
     const records = [];
     for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
       if (!entry.isDirectory()) continue;
       const dirPath = path2.join(this.coursesRoot, entry.name);
       records.push(this.buildRecordForDir(entry.name, dirPath));
@@ -1271,7 +1300,566 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   gap: 8px;
   min-width: 0;
 }
+
+/* \u2500\u2500 Paper Report-Issue Modal (E15) \u2500\u2500 */
+.ivory-report-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-report-modal {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px 18px 14px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  box-shadow: 0 12px 40px rgba(28, 25, 23, 0.14);
+  font-family: var(--ivory-font-sans);
+}
+
+.ivory-report-modal-title {
+  font-family: var(--ivory-font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ivory-report-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-report-textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+
+.ivory-report-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 12.5px;
+  color: var(--ivory-ink);
+  cursor: pointer;
+}
+
+.ivory-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ivory-report-error {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ivory-correction);
+}
+
+.ivory-report-done {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
 `.trim();
+}
+
+// src/core/diagnostics.ts
+import fs2 from "node:fs";
+import os2 from "node:os";
+import path3 from "node:path";
+import { zstdDecompressSync } from "node:zlib";
+var DIAGNOSTICS_DIRNAME = "_diagnostics";
+var MAX_PNG_BYTES = 8 * 1024 * 1024;
+var PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var MAX_TRAJECTORY_EVENTS = 80;
+var DiagnosticError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "DiagnosticError";
+    this.code = code;
+  }
+};
+var SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\bBearer\s+[A-Za-z0-9._\-+=/]{8,}/gi,
+  /\b(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi,
+  /(?:^|[\s"'])(?:\.env|\.credentials\.ya?ml)(?:$|[\s"'])/gim,
+  /(?:OPENAI|ANTHROPIC|DEEPSEEK|HF|HUGGINGFACE|AWS|GOOGLE|PAULINE|SERPER)[_A-Z0-9]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi
+];
+function sanitizeFileHandleMarkers(text) {
+  return text.replace(
+    /\[File "([^"]+)"(\s*\([^)]*\):\s*verbatim read-only copy saved at ")([^"]+)("\.\])/g,
+    (_m, name, mid, absPath, end) => `[File "${name}"${mid}${path3.basename(absPath)}${end}`
+  );
+}
+function redactSecrets(input) {
+  if (typeof input !== "string" || input.length === 0) return input;
+  let out = input;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  return out;
+}
+function isValidPngBase64(pngBase64) {
+  if (typeof pngBase64 !== "string" || pngBase64.trim().length === 0) {
+    return { ok: false, code: "INVALID_PNG", message: "pngBase64 must be a non-empty base64 string" };
+  }
+  let bytes;
+  try {
+    const cleaned = pngBase64.replace(/^data:image\/png;base64,/i, "").replace(/\s+/g, "");
+    bytes = Buffer.from(cleaned, "base64");
+  } catch {
+    return { ok: false, code: "INVALID_PNG", message: "pngBase64 is not valid base64" };
+  }
+  if (bytes.length === 0) {
+    return { ok: false, code: "INVALID_PNG", message: "Decoded PNG is empty" };
+  }
+  if (bytes.length > MAX_PNG_BYTES) {
+    return {
+      ok: false,
+      code: "PNG_TOO_LARGE",
+      message: `PNG exceeds ${MAX_PNG_BYTES} bytes`
+    };
+  }
+  if (bytes.length < PNG_MAGIC.length || !bytes.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+    return { ok: false, code: "INVALID_PNG", message: "Decoded bytes are not a PNG (magic-byte mismatch)" };
+  }
+  return { ok: true, bytes };
+}
+function safeSlugFromTitle(title) {
+  try {
+    return slugifyCourseTitle(title).slice(0, 32);
+  } catch {
+    return "issue";
+  }
+}
+function filesystemSafeIso(date = /* @__PURE__ */ new Date()) {
+  return date.toISOString().replace(/[:.]/g, "-");
+}
+function encodeCoursePathHint(coursePath) {
+  if (!coursePath || !coursePath.trim()) return null;
+  const slug = coursePath.replace(/[/\\]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug ? `--${slug}--` : null;
+}
+function pickNewestSessionFile(sessionsDir, preferredCoursePath) {
+  if (!fs2.existsSync(sessionsDir)) return null;
+  const preferredDirName = encodeCoursePathHint(preferredCoursePath);
+  let bestPreferred = null;
+  let bestAny = null;
+  const visit = (dir, depth, inPreferred) => {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = fs2.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path3.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const nextPreferred = inPreferred || preferredDirName !== null && entry.name === preferredDirName;
+        visit(full, depth + 1, nextPreferred);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!entry.name.endsWith(".jsonl") && !entry.name.endsWith(".jsonl.zstd")) continue;
+      try {
+        const st = fs2.statSync(full);
+        if (!bestAny || st.mtimeMs > bestAny.mtimeMs) {
+          bestAny = { path: full, mtimeMs: st.mtimeMs };
+        }
+        if (inPreferred && (!bestPreferred || st.mtimeMs > bestPreferred.mtimeMs)) {
+          bestPreferred = { path: full, mtimeMs: st.mtimeMs };
+        }
+      } catch {
+      }
+    }
+  };
+  visit(sessionsDir, 0, false);
+  const chosen = bestPreferred ?? bestAny;
+  return chosen?.path ?? null;
+}
+function readTrajectoryRaw(filePath) {
+  try {
+    const buf = fs2.readFileSync(filePath);
+    if (filePath.endsWith(".zstd")) {
+      return zstdDecompressSync(buf).toString("utf8");
+    }
+    return buf.toString("utf8");
+  } catch {
+    return null;
+  }
+}
+function sanitizeTrajectoryTail(rawJsonl, limit = MAX_TRAJECTORY_EVENTS) {
+  const lines = rawJsonl.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const events = [];
+  for (const line of lines) {
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const obj = parsed;
+    const type = typeof obj.type === "string" ? obj.type : typeof obj.event === "string" ? obj.event : "";
+    const data = obj.data && typeof obj.data === "object" && !Array.isArray(obj.data) ? obj.data : obj;
+    const isCompaction = type.startsWith("compaction/") || typeof type === "string" && type.includes("compaction") || data.kind === "compaction";
+    const isToolish = type === "tools/result" || type === "tool/result" || type === "tools/execute" || type === "tool_call" || type === "tool_result" || typeof data.name === "string" || typeof data.tool === "string" || typeof data.toolName === "string";
+    const isAttachmentIntake = type === "ivory:attachment-admitted" || type === "attachment-admitted" || type.includes("attachment") || data.actor === "human" && (typeof data.attachmentId === "string" || typeof data.sourceId === "string");
+    let fileHandleMessage;
+    if (typeof data.message === "string" && /\[File "/.test(data.message)) {
+      fileHandleMessage = data.message;
+    } else if (typeof data.text === "string" && /\[File "/.test(data.text)) {
+      fileHandleMessage = data.text;
+    } else if (typeof obj.message === "string" && /\[File "/.test(obj.message)) {
+      fileHandleMessage = obj.message;
+    }
+    if (!isCompaction && !isToolish && !isAttachmentIntake && !fileHandleMessage) continue;
+    const toolName = typeof data.name === "string" && data.name || typeof data.tool === "string" && data.tool || typeof data.toolName === "string" && data.toolName || (isAttachmentIntake ? "admit_attachment" : void 0) || void 0;
+    const durationRaw = data.durationMs ?? data.duration_ms ?? data.elapsedMs ?? data.elapsed_ms;
+    const durationMs = typeof durationRaw === "number" && Number.isFinite(durationRaw) ? Math.round(durationRaw) : void 0;
+    const isError = data.isError === true || data.error === true || typeof data.error === "string" || data.ok === false || typeof data.errorCode === "string";
+    let message;
+    if (isAttachmentIntake) {
+      const filename = typeof data.filename === "string" ? data.filename : "attachment";
+      const code = typeof data.errorCode === "string" ? data.errorCode : void 0;
+      const sourceId = typeof data.sourceId === "string" ? data.sourceId : void 0;
+      const detail = typeof data.errorMessage === "string" && data.errorMessage || typeof data.message === "string" && data.message || "";
+      message = code ? `attachment "${filename}" rejected (${code}${detail ? `: ${detail}` : ""})` : sourceId ? `attachment "${filename}" \u2192 ${sourceId}` : detail || `attachment "${filename}"`;
+    } else if (typeof data.message === "string") message = data.message;
+    else if (typeof data.error === "string") message = data.error;
+    else if (data.error && typeof data.error === "object") {
+      const errObj = data.error;
+      if (typeof errObj.message === "string") message = errObj.message;
+    } else if (fileHandleMessage) {
+      message = fileHandleMessage;
+    }
+    const scrubbedMessage = message ? redactSecrets(sanitizeFileHandleMarkers(message)).slice(0, 400) : void 0;
+    events.push({
+      type: type || (isAttachmentIntake ? "ivory:attachment-admitted" : isCompaction ? "compaction/*" : "tool"),
+      ...toolName ? { tool: redactSecrets(toolName) } : {},
+      ...durationMs !== void 0 ? { durationMs } : {},
+      ...isError ? { isError: true } : {},
+      ...scrubbedMessage ? { message: scrubbedMessage } : {},
+      ...isCompaction ? { compaction: true } : {}
+    });
+  }
+  return events.slice(-Math.max(1, limit));
+}
+function collectTrajectoryTail(dshHome, preferredCoursePath) {
+  const home = (typeof dshHome === "string" && dshHome.trim() ? dshHome.trim() : process.env.DSH_HOME?.trim()) || "";
+  if (!home) {
+    return { source: null, events: [] };
+  }
+  const sessionsDir = path3.join(home, "sessions");
+  const newest = pickNewestSessionFile(sessionsDir, preferredCoursePath);
+  if (!newest) return { source: null, events: [] };
+  const raw = readTrajectoryRaw(newest);
+  if (!raw) return { source: newest, events: [] };
+  return { source: path3.basename(path3.dirname(newest)) + "/" + path3.basename(newest), events: sanitizeTrajectoryTail(raw) };
+}
+function writeJsonAtomic2(filePath, payload) {
+  const dir = path3.dirname(filePath);
+  const tmpPath = path3.join(
+    dir,
+    `${path3.basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`
+  );
+  fs2.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}
+`, "utf8");
+  fs2.renameSync(tmpPath, filePath);
+}
+async function writeIssueReport(coursesRoot, input) {
+  if (!input || typeof input.title !== "string" || input.title.trim().length === 0) {
+    throw new DiagnosticError("INVALID_TITLE", 'Field "title" (non-empty string) is required');
+  }
+  if (!input || typeof input.summary !== "string" || input.summary.trim().length === 0) {
+    throw new DiagnosticError("INVALID_SUMMARY", 'Field "summary" (non-empty string) is required');
+  }
+  const now = input.now ?? /* @__PURE__ */ new Date();
+  const title = input.title.trim();
+  const summary = input.summary.trim();
+  const steps = typeof input.stepsToReproduce === "string" && input.stepsToReproduce.trim() ? input.stepsToReproduce.trim() : "";
+  let pngBytes = null;
+  if (input.pngBase64 !== void 0) {
+    const checked = isValidPngBase64(input.pngBase64);
+    if (!checked.ok) {
+      throw new DiagnosticError(checked.code, checked.message);
+    }
+    pngBytes = checked.bytes;
+  }
+  const root = path3.resolve(coursesRoot);
+  const diagnosticsRoot = path3.join(root, DIAGNOSTICS_DIRNAME);
+  const folderName = `issue-${filesystemSafeIso(now)}-${safeSlugFromTitle(title)}`;
+  const bundleDir = path3.join(diagnosticsRoot, folderName);
+  try {
+    fs2.mkdirSync(bundleDir, { recursive: true });
+  } catch (err) {
+    throw new DiagnosticError(
+      "DIAGNOSTIC_IO_ERROR",
+      err instanceof Error ? err.message : "Failed to create diagnostics bundle directory"
+    );
+  }
+  const organStatus = input.organStatus ?? {};
+  const activeCourse = input.activeCourse ?? null;
+  const ticketBody = [
+    `# ${redactSecrets(title)}`,
+    "",
+    `**Timestamp:** ${now.toISOString()}`,
+    `**Plugin:** ${PLUGIN}@${VERSION}`,
+    `**OS:** ${os2.platform()} ${os2.release()} (${os2.arch()})`,
+    `**Node:** ${process.version}`,
+    `**Active course:** ${activeCourse?.title ?? "\u2014"} (${activeCourse?.slug ?? "\u2014"})`,
+    `**Course path:** ${activeCourse?.path ?? "\u2014"}`,
+    "",
+    "## Summary",
+    "",
+    redactSecrets(summary),
+    "",
+    "## Steps to reproduce",
+    "",
+    steps ? redactSecrets(steps) : "_None provided._",
+    "",
+    "## Organ status",
+    "",
+    "```json",
+    redactSecrets(JSON.stringify(organStatus, null, 2)),
+    "```",
+    ""
+  ].join("\n");
+  const ticketPath = path3.join(bundleDir, "ticket.md");
+  fs2.writeFileSync(ticketPath, ticketBody, "utf8");
+  const traj = collectTrajectoryTail(input.dshHome, activeCourse?.path);
+  const trajectoryPath = path3.join(bundleDir, "trajectory-tail.json");
+  writeJsonAtomic2(trajectoryPath, {
+    source: traj.source,
+    capturedAt: now.toISOString(),
+    events: traj.events
+  });
+  let windowPngPath = null;
+  if (pngBytes) {
+    windowPngPath = path3.join(bundleDir, "window.png");
+    fs2.writeFileSync(windowPngPath, pngBytes);
+  }
+  let revealed = false;
+  if (typeof input.openDirFn === "function") {
+    try {
+      await input.openDirFn(bundleDir);
+      revealed = true;
+    } catch {
+      revealed = false;
+    }
+  }
+  return {
+    ok: true,
+    bundleDir,
+    ticketPath,
+    trajectoryPath,
+    windowPngPath,
+    revealed
+  };
+}
+
+// src/core/tailTools.ts
+var CREATE_COURSE_SCHEMA = Object.freeze({
+  type: "object",
+  properties: {
+    title: {
+      type: "string",
+      description: 'Human course title (e.g. "Geschichte 9b", "Biology Grade 10")'
+    },
+    slug: {
+      type: "string",
+      description: "Optional URL-safe slug (lowercase kebab-case). Auto-derived from title when omitted."
+    }
+  },
+  required: ["title"],
+  additionalProperties: false
+});
+var REPORT_ISSUE_SCHEMA = Object.freeze({
+  type: "object",
+  properties: {
+    title: {
+      type: "string",
+      description: "Short issue title for the diagnostic ticket"
+    },
+    summary: {
+      type: "string",
+      description: "What went wrong / what you expected"
+    },
+    stepsToReproduce: {
+      type: "string",
+      description: "Optional steps to reproduce the problem"
+    }
+  },
+  required: ["title", "summary"],
+  additionalProperties: false
+});
+var CREATE_COURSE_SEARCH_TERMS = Object.freeze([
+  "kurs",
+  "kursordner",
+  "ordner",
+  "neu",
+  "anlegen",
+  "course",
+  "create",
+  "folder",
+  "fach",
+  "klasse"
+]);
+var REPORT_ISSUE_SEARCH_TERMS = Object.freeze([
+  "fehler",
+  "bug",
+  "problem",
+  "melden",
+  "report",
+  "error",
+  "ticket",
+  "jan"
+]);
+var NEXT_STEP_DE = "Kursordner angelegt. Bitte w\xE4hle links oben im Kurs-Auswahlmen\xFC diesen Kurs aus, bevor wir dort Material erstellen.";
+var NEXT_STEP_EN = "Course folder created. Please select this course from the top-left course menu before we create material there.";
+function createIvoryTailToolProvider(deps) {
+  const createCourse = Object.freeze({
+    name: "studio_create_course",
+    owner: PLUGIN,
+    category: "planning",
+    description: "Create a new Course folder under the Ivory courses root and register it as a workspace (no sandbox denial popups).",
+    searchTerms: CREATE_COURSE_SEARCH_TERMS,
+    parametersSchema: CREATE_COURSE_SCHEMA,
+    async execute(args) {
+      if (typeof args.title !== "string" || args.title.trim().length === 0) {
+        return {
+          ok: false,
+          code: "INVALID_COURSE_TITLE",
+          message: 'Field "title" (non-empty string) is required.'
+        };
+      }
+      if (args.slug !== void 0 && typeof args.slug !== "string") {
+        return {
+          ok: false,
+          code: "INVALID_COURSE_SLUG",
+          message: 'Field "slug" must be a string when provided.'
+        };
+      }
+      try {
+        const result = await deps.ensureCourseAndSync({
+          title: args.title,
+          slug: typeof args.slug === "string" ? args.slug : void 0
+        });
+        return {
+          ok: true,
+          created: result.created,
+          course: result.course,
+          workspaceId: result.workspaceId ?? null,
+          nextStepDe: NEXT_STEP_DE,
+          nextStepEn: NEXT_STEP_EN
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          code: "COURSE_CREATE_FAILED",
+          message: err instanceof Error ? err.message : String(err)
+        };
+      }
+    }
+  });
+  const reportIssue = Object.freeze({
+    name: "studio_report_issue",
+    owner: PLUGIN,
+    category: "review",
+    description: "Write a sanitized diagnostic ticket bundle under Courses/_diagnostics and reveal it so the user can send it to Jan.",
+    searchTerms: REPORT_ISSUE_SEARCH_TERMS,
+    parametersSchema: REPORT_ISSUE_SCHEMA,
+    async execute(args, exec) {
+      if (typeof args.title !== "string" || args.title.trim().length === 0) {
+        return {
+          ok: false,
+          code: "INVALID_TITLE",
+          message: 'Field "title" (non-empty string) is required.'
+        };
+      }
+      if (typeof args.summary !== "string" || args.summary.trim().length === 0) {
+        return {
+          ok: false,
+          code: "INVALID_SUMMARY",
+          message: 'Field "summary" (non-empty string) is required.'
+        };
+      }
+      try {
+        const result = await writeIssueReport(deps.getCoursesRoot(), {
+          title: args.title,
+          summary: args.summary,
+          stepsToReproduce: typeof args.stepsToReproduce === "string" ? args.stepsToReproduce : void 0,
+          activeCourse: deps.resolveActiveCourse(exec?.cwd),
+          organStatus: deps.getOrganStatus(),
+          dshHome: deps.dshHome?.(),
+          openDirFn: deps.openDirFn
+        });
+        return {
+          ok: true,
+          bundleDir: result.bundleDir,
+          ticketPath: result.ticketPath,
+          trajectoryPath: result.trajectoryPath,
+          windowPngPath: result.windowPngPath,
+          revealed: result.revealed,
+          nextStepDe: "Diagnostik-Paket angelegt. Bitte den ge\xF6ffneten Ordner an Jan schicken.",
+          nextStepEn: "Diagnostic bundle written. Please send the opened folder to Jan."
+        };
+      } catch (err) {
+        if (err instanceof DiagnosticError) {
+          return { ok: false, code: err.code, message: err.message };
+        }
+        return {
+          ok: false,
+          code: "DIAGNOSTIC_IO_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        };
+      }
+    }
+  });
+  const tools = Object.freeze([createCourse, reportIssue]);
+  return {
+    listTailTools() {
+      return tools;
+    },
+    async executeTailTool(name, args, exec) {
+      const tool = tools.find((t) => t.name === name);
+      if (!tool) {
+        return {
+          ok: false,
+          code: "UNKNOWN_TAIL_TOOL",
+          message: `Unknown ivory-shell tail tool "${name}".`
+        };
+      }
+      return tool.execute(args, exec);
+    }
+  };
+}
+
+// src/core/reactivity.ts
+var COURSE_SELECT_REFRESH_THROTTLE_MS = 1500;
+function createThrottledFn(fn, throttleMs = COURSE_SELECT_REFRESH_THROTTLE_MS) {
+  let last = 0;
+  return () => {
+    const now = Date.now();
+    if (now - last < throttleMs) return;
+    last = now;
+    fn();
+  };
 }
 
 // src/core/index.ts
@@ -1282,29 +1870,48 @@ export {
   API_ROUTES,
   BUILTIN_STARTER_CARDS,
   COURSE_METADATA_FILENAME,
+  COURSE_SELECT_REFRESH_THROTTLE_MS,
+  CREATE_COURSE_SCHEMA,
+  CREATE_COURSE_SEARCH_TERMS,
   CourseStore,
   CourseStoreError,
   DEFAULT_BRAND_TITLE,
   DE_MESSAGES,
+  DIAGNOSTICS_DIRNAME,
+  DiagnosticError,
   EN_MESSAGES,
   IVORY_MESSAGES,
   IVORY_PALETTE,
   IVORY_THEME_TOKENS,
   MAX_COURSE_SLUG_LENGTH,
+  MAX_PNG_BYTES,
+  MAX_TRAJECTORY_EVENTS,
+  NEXT_STEP_DE,
+  NEXT_STEP_EN,
   PLUGIN,
+  PNG_MAGIC,
+  REPORT_ISSUE_SCHEMA,
+  REPORT_ISSUE_SEARCH_TERMS,
   STATUS_DOT_GLYPHS,
   VERSION,
   buildDeskSnapshot,
   buildIvoryStylesheet,
+  collectTrajectoryTail,
+  createIvoryTailToolProvider,
+  createThrottledFn,
   formatMessage,
+  isValidPngBase64,
   normalizeLocale,
   pickLocalized,
   probeHealth,
+  redactSecrets,
   resolveIvoryShellConfig,
   resolveStarterCards,
+  sanitizeTrajectoryTail,
   slugifyCourseTitle,
   summarizeGalleyPacket,
   translate,
-  validateCourseSlug
+  validateCourseSlug,
+  writeIssueReport
 };
 //# sourceMappingURL=core.mjs.map

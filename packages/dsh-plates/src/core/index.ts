@@ -41,6 +41,7 @@ export {
   parseFlowNode,
   parseFlowEdge,
   parseMatchingItem,
+  isHighlightToken,
 } from './dsl.ts'
 
 export { compilePlate } from './compile.ts'

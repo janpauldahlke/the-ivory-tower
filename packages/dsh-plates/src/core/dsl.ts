@@ -14,6 +14,22 @@ export interface ParsedTimelineEvent {
   readonly title: string
   readonly detail?: string
   readonly tone: PlateTone
+  /** Accented station (#E7): sage border + tinted header + larger filled node. */
+  readonly highlight?: boolean
+}
+
+const HIGHLIGHT_TOKENS = new Set([
+  'highlight',
+  'hint',
+  'accent',
+  'focus',
+  'true',
+  '*',
+])
+
+export function isHighlightToken(raw: string | undefined | null): boolean {
+  if (!raw) return false
+  return HIGHLIGHT_TOKENS.has(raw.trim().toLowerCase())
 }
 
 export interface ParsedEraBand {
@@ -63,7 +79,7 @@ export function parseTimelineEvent(raw: string, index: number): ParsedTimelineEv
   if (parts.length < 2 || !parts[0] || !parts[1]) {
     throw new PlateCompileError(
       'PLATES_INVALID_EVENT',
-      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | TONE?".`,
+      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?".`,
     )
   }
 
@@ -71,16 +87,22 @@ export function parseTimelineEvent(raw: string, index: number): ParsedTimelineEv
   let title = parts[1]!
   let detail: string | undefined
   let tone: PlateTone = 'default'
+  let highlight = false
 
   if (parts.length === 3) {
-    if (isValidToneToken(parts[2]!)) tone = normalizeTone(parts[2])
+    if (isHighlightToken(parts[2]!)) highlight = true
+    else if (isValidToneToken(parts[2]!)) tone = normalizeTone(parts[2])
     else detail = parts[2]
   } else if (parts.length === 4) {
     detail = parts[2] || undefined
-    tone = isValidToneToken(parts[3]!) ? normalizeTone(parts[3]) : 'default'
+    if (isHighlightToken(parts[3]!)) highlight = true
+    else if (isValidToneToken(parts[3]!)) tone = normalizeTone(parts[3])
   } else if (parts.length > 4) {
     const last = parts[parts.length - 1]!
-    if (isValidToneToken(last)) {
+    if (isHighlightToken(last)) {
+      highlight = true
+      detail = parts.slice(2, -1).join(' | ')
+    } else if (isValidToneToken(last)) {
       tone = normalizeTone(last)
       detail = parts.slice(2, -1).join(' | ')
     } else {
@@ -91,11 +113,11 @@ export function parseTimelineEvent(raw: string, index: number): ParsedTimelineEv
   if (!date || !title) {
     throw new PlateCompileError(
       'PLATES_INVALID_EVENT',
-      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | TONE?".`,
+      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?".`,
     )
   }
 
-  return { date, title, detail, tone }
+  return { date, title, detail, tone, ...(highlight ? { highlight: true } : {}) }
 }
 
 export function parseEraBand(raw: string): ParsedEraBand {

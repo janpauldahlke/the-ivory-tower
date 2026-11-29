@@ -64,6 +64,21 @@ export const EN_MESSAGES = Object.freeze({
   stageGalley: '📄 Galley · #{step}',
   followLabel: '👁️ Follow',
   followTooltip: 'Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)',
+
+  // Report issue & UI scale
+  reportIssueLabel: 'Report issue',
+  reportIssueTooltip: 'Write a diagnostic bundle for Jan',
+  reportIssueTitle: 'Report an issue',
+  reportIssueTitleField: 'Title',
+  reportIssueNoteField: 'What happened?',
+  reportIssueStepsField: 'Steps to reproduce (optional)',
+  reportIssueAttachScreenshot: 'Attach screenshot',
+  reportIssueSubmit: 'Send report',
+  reportIssueCancel: 'Cancel',
+  reportIssueWorking: 'Writing…',
+  reportIssueDone: 'Bundle ready — send the opened folder to Jan.',
+  uiScaleLabel: 'Aa',
+  uiScaleTooltip: 'Interface scale',
 } as const)
 
 export type IvoryMessageKey = keyof typeof EN_MESSAGES
@@ -128,6 +143,21 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   stageGalley: '📄 Galley · #{step}',
   followLabel: '👁️ Folgen',
   followTooltip: 'Aktives Studio-Werkzeug rechts automatisch öffnen (pausiert bei manuellem Tab-Klick)',
+
+  // Report issue & UI scale
+  reportIssueLabel: 'Problem melden',
+  reportIssueTooltip: 'Diagnostik-Paket für Jan schreiben',
+  reportIssueTitle: 'Problem melden',
+  reportIssueTitleField: 'Titel',
+  reportIssueNoteField: 'Was ist passiert?',
+  reportIssueStepsField: 'Schritte zur Reproduktion (optional)',
+  reportIssueAttachScreenshot: 'Bildschirmfoto anhängen',
+  reportIssueSubmit: 'Bericht senden',
+  reportIssueCancel: 'Abbrechen',
+  reportIssueWorking: 'Schreibt…',
+  reportIssueDone: 'Paket bereit — bitte den geöffneten Ordner an Jan schicken.',
+  uiScaleLabel: 'Aa',
+  uiScaleTooltip: 'Oberflächengröße',
 })
 
 export const IVORY_MESSAGES: Readonly<Record<IvoryLocale, IvoryDictionary>> = Object.freeze({

@@ -14,6 +14,10 @@ import type {
 
 export const MAX_COMPASS_CHARS = 560
 
+/** `#E3b` — injected into every Studio Compass / Compass Update. */
+export const STEP_LANGUAGE_LOCK_LINE =
+  "LANGUAGE LOCK: ALL visible intermediate step updates (not <think>) MUST stay 100% in the user's prompt language — 0 English status drift, 0 CJK characters, consistent du/Sie (or you) register even after English tool outputs." as const
+
 export const REGISSEUR_PROTECTED_DSH_PATH = 'REGISSEUR_PROTECTED_DSH_PATH' as const
 export const REGISSEUR_PLAN_MODE_DENIED = 'REGISSEUR_PLAN_MODE_DENIED' as const
 export const REGISSEUR_REVIEW_MODE_DENIED = 'REGISSEUR_REVIEW_MODE_DENIED' as const
@@ -263,9 +267,8 @@ export function formatStudioCompass(input: FormatCompassInput): string {
     : `[Studio Compass Update | Mode: ${record.mode} (${record.lockedBy}) | Brief rev ${record.briefRev}]`
 
   const extraLines: string[] = []
-  if (isInitialRitual) {
-    extraLines.push("Keep user's prompt language across all steps.")
-  }
+  // `#E3b` Step-Language Lock — reinforce on Turn-1 and every Compass Update
+  extraLines.push(STEP_LANGUAGE_LOCK_LINE)
   if (record.mode === 'plan') {
     extraLines.push('Posture: Brainstorm & outline first; galley/plate writes are paused.')
   } else if (record.mode === 'review') {
@@ -322,6 +325,7 @@ export function formatRepairSteerPrompt(input: {
     `Before closing this turn, resolve ${input.issues.length} blocking issue${input.issues.length === 1 ? '' : 's'}:`,
     bullets,
     `Tighten overflowing blocks, refresh stale dependsOn answers, or fix broken provenance/asset links now via galley_edit_block, then summarize concisely.`,
+    STEP_LANGUAGE_LOCK_LINE,
   ].join('\n')
 }
 

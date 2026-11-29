@@ -7,7 +7,7 @@ import { VERSION, apply } from '../lib/index.js'
 
 describe('CR-002 Wave-3 dogfood completion (dsh-regisseur@0.1.2)', () => {
   it('makes op optional on studio_brief with deterministic update / set_mode / read inference while rejecting invalid explicit op', async () => {
-    assert.equal(VERSION, '0.1.2')
+    assert.equal(VERSION, '0.1.3')
     const dir = fs.mkdtempSync(path.join(tmpdir(), 'regisseur-cr002-'))
     const effects = []
     const registeredTools = new Map()

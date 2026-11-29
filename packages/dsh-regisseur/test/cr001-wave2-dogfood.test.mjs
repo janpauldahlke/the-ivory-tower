@@ -56,7 +56,10 @@ describe('CR-001 Wave-2 dogfood polish (dsh-regisseur@0.1.1)', () => {
       isInitialRitual: true,
     })
     assert.ok(turn1Compass.length <= MAX_COMPASS_CHARS)
-    assert.match(turn1Compass, /Keep user's prompt language across all steps\./)
+    assert.match(turn1Compass, /LANGUAGE LOCK/)
+    assert.match(turn1Compass, /0 English status drift/)
+    assert.match(turn1Compass, /0 CJK/)
+    assert.match(turn1Compass, /du\/Sie/)
 
     assert.equal(REGISSEUR_PROTECTED_DSH_PATH, 'REGISSEUR_PROTECTED_DSH_PATH')
     assert.equal(REGISSEUR_PLAN_MODE_DENIED, 'REGISSEUR_PLAN_MODE_DENIED')

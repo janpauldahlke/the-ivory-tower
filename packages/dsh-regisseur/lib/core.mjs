@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.2";
+var VERSION = "0.1.3";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -12,11 +12,11 @@ var API_ROUTES = Object.freeze({
 // src/shared/i18n.ts
 var EN_MESSAGES = Object.freeze({
   modePlan: "Plan",
-  modeBuild: "Build",
-  modeReview: "Review",
+  modeBuild: "Write",
+  modeReview: "Review (Proofread)",
   modePlanHint: "Brainstorm, search & outline (blocks document & plate edits)",
   modeBuildHint: "Free co-authoring across search, document blocks & plates",
-  modeReviewHint: "Read-only review & margin notes without modifying content",
+  modeReviewHint: "Read-only review & margin notes (proofreading) without modifying content",
   lockAuto: "Auto",
   lockAutoHint: "Agent may shift posture automatically when asked",
   lockPinned: "\u{1F512} Pinned",
@@ -35,11 +35,11 @@ var EN_MESSAGES = Object.freeze({
 });
 var DE_MESSAGES = Object.freeze({
   modePlan: "Planen",
-  modeBuild: "Werkstatt",
-  modeReview: "Lektorat",
+  modeBuild: "Schreiben",
+  modeReview: "Pr\xFCfen (Lektorat)",
   modePlanHint: "Ideen sammeln, recherchieren & gliedern (blockiert Dokument- & Tafel-Edits)",
-  modeBuildHint: "Freies Co-Authoring \xFCber Quellen, Bl\xF6cke & Bildtafeln",
-  modeReviewHint: "Lektorat & Randnotizen ohne Inhalts\xE4nderung",
+  modeBuildHint: "Freies Schreiben & Co-Authoring \xFCber Quellen, Bl\xF6cke & Bildtafeln",
+  modeReviewHint: "Pr\xFCfen / Lektorat & Randnotizen ohne Inhalts\xE4nderung",
   lockAuto: "Auto",
   lockAutoHint: "Agent darf Arbeitsmodus bei Bedarf automatisch wechseln",
   lockPinned: "\u{1F512} Fixiert",
@@ -580,6 +580,7 @@ function validateTailToolArgs(schema, rawArgs, rawArgsJson) {
 // src/core/policy.ts
 import path from "node:path";
 var MAX_COMPASS_CHARS = 560;
+var STEP_LANGUAGE_LOCK_LINE = "LANGUAGE LOCK: ALL visible intermediate step updates (not <think>) MUST stay 100% in the user's prompt language \u2014 0 English status drift, 0 CJK characters, consistent du/Sie (or you) register even after English tool outputs.";
 var REGISSEUR_PROTECTED_DSH_PATH = "REGISSEUR_PROTECTED_DSH_PATH";
 var REGISSEUR_PLAN_MODE_DENIED = "REGISSEUR_PLAN_MODE_DENIED";
 var REGISSEUR_REVIEW_MODE_DENIED = "REGISSEUR_REVIEW_MODE_DENIED";
@@ -735,9 +736,7 @@ function formatStudioCompass(input) {
   const tailCount = Math.max(0, Math.trunc(input.tailToolCount));
   const header = isInitialRitual ? `[Studio Compass | Mode: ${record.mode} (${record.lockedBy}) | Course: ${courseName} | Fundus: ${fundusCount} sources | Plates: ${platesCount} | Tail tools: ${tailCount} via studio_find_tool]` : `[Studio Compass Update | Mode: ${record.mode} (${record.lockedBy}) | Brief rev ${record.briefRev}]`;
   const extraLines = [];
-  if (isInitialRitual) {
-    extraLines.push("Keep user's prompt language across all steps.");
-  }
+  extraLines.push(STEP_LANGUAGE_LOCK_LINE);
   if (record.mode === "plan") {
     extraLines.push("Posture: Brainstorm & outline first; galley/plate writes are paused.");
   } else if (record.mode === "review") {
@@ -775,7 +774,8 @@ function formatRepairSteerPrompt(input) {
     `[Studio Preflight Gate | Packet ${input.packetId} rev ${input.rev} \u2014 1 self-repair step available]`,
     `Before closing this turn, resolve ${input.issues.length} blocking issue${input.issues.length === 1 ? "" : "s"}:`,
     bullets,
-    `Tighten overflowing blocks, refresh stale dependsOn answers, or fix broken provenance/asset links now via galley_edit_block, then summarize concisely.`
+    `Tighten overflowing blocks, refresh stale dependsOn answers, or fix broken provenance/asset links now via galley_edit_block, then summarize concisely.`,
+    STEP_LANGUAGE_LOCK_LINE
   ].join("\n");
 }
 function flattenGalleyInlines(nodes) {
@@ -887,6 +887,18 @@ function normalizeRecord(sessionId, raw, defaultMode) {
     createdAt,
     updatedAt
   });
+}
+function mergeAddPinnedRefs(existing, add) {
+  const out = [...existing];
+  const seen = new Set(existing);
+  for (const item of add) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return Object.freeze(out);
 }
 var RegisseurStore = class {
   cwd;
@@ -1057,7 +1069,7 @@ var RegisseurStore = class {
       audience: patch.audience !== void 0 ? patch.audience.trim() : current.brief.audience,
       constraints: patch.constraints !== void 0 ? normalizeStringArray(patch.constraints) : current.brief.constraints,
       decisions: patch.decisions !== void 0 ? normalizeStringArray(patch.decisions) : current.brief.decisions,
-      pinnedRefs: patch.pinnedRefs !== void 0 ? normalizeStringArray(patch.pinnedRefs) : current.brief.pinnedRefs,
+      pinnedRefs: patch.pinnedRefs !== void 0 ? normalizeStringArray(patch.pinnedRefs) : patch.addPinnedRefs !== void 0 ? mergeAddPinnedRefs(current.brief.pinnedRefs, patch.addPinnedRefs) : current.brief.pinnedRefs,
       openQuestions: patch.openQuestions !== void 0 ? normalizeStringArray(patch.openQuestions) : current.brief.openQuestions
     });
     const changed = !briefsEqual(current.brief, mergedBrief);
@@ -1166,6 +1178,7 @@ export {
   REGISSEUR_REVIEW_MODE_DENIED,
   REVIEW_DENIAL_MESSAGE,
   RegisseurStore,
+  STEP_LANGUAGE_LOCK_LINE,
   VERSION,
   buildStructuredGuardDenial,
   checkFilesystemGuard,

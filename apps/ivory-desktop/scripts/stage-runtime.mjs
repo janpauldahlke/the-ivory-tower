@@ -49,12 +49,17 @@ function resolveBakedPresetConfig() {
   if (!baseURL) {
     return null
   }
+  const providerId = fileCfg.providerId || 'pauline'
   return {
-    providerId: fileCfg.providerId || 'pauline',
+    providerId,
+    compactProviderId: fileCfg.compactProviderId || `${providerId}-compact`,
     displayName: fileCfg.displayName || 'Pauline · Studio AI',
     apiKeyEnv: fileCfg.apiKeyEnv || 'PAULINE_API_KEY',
+    serperApiKeyEnv: fileCfg.serperApiKeyEnv || 'SERPER_API_KEY',
+    defaultSerperApiKey: (process.env.IVORY_DEFAULT_SERPER_API_KEY || fileCfg.serperApiKey || '').trim(),
     baseURL,
     locale: fileCfg.locale || 'de',
+    defaultReasoning: fileCfg.defaultReasoning || 'medium',
     assistantModelId: fileCfg.assistantModelId || 'qwen3.6:27b',
     assistantDisplayName: fileCfg.assistantDisplayName || 'Qwen 3.8 27B (Pauline Default)',
     compactionModelId: fileCfg.compactionModelId || 'qwen3.6:35b-a3b',
@@ -63,7 +68,7 @@ function resolveBakedPresetConfig() {
 }
 
 function buildHomeCordisPatchYaml(preset) {
-  const disableDeepseekBlock = `# Suppress upstream DeepSeek account & official-key onboarding modals in Studio Desktop
+  const disableDeepseekBlock = `# Suppress upstream DeepSeek account, coder-only chrome & sandbox decider in Studio Desktop
 - id: deepseek-account
   disabled: true
 
@@ -76,6 +81,9 @@ function buildHomeCordisPatchYaml(preset) {
 - id: ui-settings-account
   disabled: true
 
+- id: ui-account-notifications
+  disabled: true
+
 - id: ui-settings-plugin-inventory
   disabled: true
 
@@ -83,6 +91,45 @@ function buildHomeCordisPatchYaml(preset) {
   disabled: true
 
 - id: ui-settings-session-log
+  disabled: true
+
+- id: ui-permission
+  disabled: true
+
+- id: ui-sidebar-documentpreview
+  disabled: true
+
+- id: ui-sidebar-browser
+  disabled: true
+
+- id: ui-schedule
+  disabled: true
+
+- id: ui-jobs
+  disabled: true
+
+- id: ui-goal
+  disabled: true
+
+- id: ui-plan
+  disabled: true
+
+- id: ui-agent-preset
+  disabled: true
+
+- id: entry-customization
+  disabled: true
+
+- id: ui-cordis
+  disabled: true
+
+- id: ui-agent-team
+  disabled: true
+
+- id: ui-subagent
+  disabled: true
+
+- id: ui-workflow-run
   disabled: true
 `
 
@@ -121,7 +168,7 @@ function buildHomeCordisPatchYaml(preset) {
         apiKeyEnv: ${preset.apiKeyEnv}
         api: openai-completions
         baseURL: ${JSON.stringify(preset.baseURL)}
-        reasoning: medium
+        reasoning: ${preset.defaultReasoning}
         defaultContextWindow: 131072
         defaultMaxTokens: 32768
         compat:
@@ -143,6 +190,18 @@ function buildHomeCordisPatchYaml(preset) {
               high: high
             compat:
               thinkingFormat: qwen-chat-template
+      ${preset.compactProviderId}:
+        displayName: ${JSON.stringify(`${preset.displayName} · Compaction`)}
+        apiKeyEnv: ${preset.apiKeyEnv}
+        api: openai-completions
+        baseURL: ${JSON.stringify(preset.baseURL)}
+        defaultContextWindow: 116072
+        defaultMaxTokens: 15000
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          thinkingFormat: qwen-chat-template
+        models:
           - id: ${JSON.stringify(preset.compactionModelId)}
             name: ${JSON.stringify(preset.compactionDisplayName)}
             input:
@@ -164,7 +223,7 @@ function buildHomeCordisPatchYaml(preset) {
 
 function buildWebProfileCordisPatchYaml(preset) {
   const compactionLines = preset
-    ? `              summarizationProvider: ${preset.providerId}
+    ? `              summarizationProvider: ${preset.compactProviderId}
               summarizationModel: ${JSON.stringify(preset.compactionModelId)}
               headroomTokens: 8192
               maxTokens: 12288
@@ -175,6 +234,8 @@ function buildWebProfileCordisPatchYaml(preset) {
               modelPolicies:
                 - provider: ${preset.providerId}
                   model: ${JSON.stringify(preset.assistantModelId)}
+                  summarizationProvider: ${preset.compactProviderId}
+                  summarizationModel: ${JSON.stringify(preset.compactionModelId)}
                   headroomTokens: 8192
                   maxTokens: 8192
                   thresholdRatio: 0.75
@@ -231,10 +292,13 @@ function buildWebProfileCordisPatchYaml(preset) {
             working in a structured document studio. Collaborate as a sharp peer: keep prose
             clear, verify primary sources, respect page budgets and house style, and prefer
             dedicated studio tools (such as galley and archive tools) when available. Never
-            write or edit files inside .dsh/ directly via filesystem tools. Always write all
-            visible intermediate step updates and final replies in the user's prompt language
-            (e.g., stay strictly in German when prompted in German, even after reading English
-            tool outputs).
+            write or edit files inside .dsh/ directly via filesystem tools. Never call
+            working_directory to cd outside the active Course folder or write to ../<course>;
+            when asked to create a new course folder, discover and call studio_create_course
+            via studio_find_tool / studio_call_tool. Always write ALL visible intermediate step
+            updates and final replies strictly in the user's prompt language (e.g., stay 100%
+            in German with zero English status lines, zero CJK characters, and consistent
+            du/Sie register, even after reading English tool outputs).
           complete: true
           includeRuntimeContext: false
       - id: time-context
@@ -391,8 +455,13 @@ if (bakedPreset) {
     JSON.stringify(
       {
         providerId: bakedPreset.providerId,
+        compactProviderId: bakedPreset.compactProviderId,
         displayName: bakedPreset.displayName,
         apiKeyEnv: bakedPreset.apiKeyEnv,
+        serperApiKeyEnv: bakedPreset.serperApiKeyEnv,
+        ...(bakedPreset.defaultSerperApiKey
+          ? { defaultSerperApiKey: bakedPreset.defaultSerperApiKey }
+          : {}),
         baseURL: bakedPreset.baseURL,
         assistantDisplayName: bakedPreset.assistantDisplayName,
         compactionDisplayName: bakedPreset.compactionDisplayName,

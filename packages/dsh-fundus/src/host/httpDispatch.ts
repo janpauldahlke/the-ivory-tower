@@ -16,7 +16,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload)
 }
 
-function readBody(req: IncomingMessage, limit = 8 * 1024 * 1024): Promise<Buffer> {
+function readBody(req: IncomingMessage, limit = 16 * 1024 * 1024): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
@@ -88,6 +88,15 @@ export function createFundusHttpHandler(
         return
       }
 
+      if (method === 'GET' && path === '/api/fundus/unimported-missions') {
+        const q = parseQuery(rawUrl)
+        const cwd = q.get('cwd') || undefined
+        const missionsDir = q.get('missionsDir') || undefined
+        const missions = vault.listUnimportedWebMissions(cwd, missionsDir)
+        sendJson(res, 200, { ok: true, missions, stats: vault.getStats() })
+        return
+      }
+
       if (method === 'GET' && path === '/api/fundus/blob') {
         const q = parseQuery(rawUrl)
         const sourceId = q.get('sourceId') || ''
@@ -131,7 +140,10 @@ export function createFundusHttpHandler(
           const raw = await readBody(req)
           body = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>
         } catch (err) {
-          const msg = err instanceof Error && err.message === 'BODY_TOO_LARGE' ? 'Body exceeds 8 MiB' : 'Invalid JSON'
+          const msg =
+            err instanceof Error && err.message === 'BODY_TOO_LARGE'
+              ? 'Body exceeds 16 MiB'
+              : 'Invalid JSON'
           sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: msg })
           return
         }
@@ -232,6 +244,7 @@ export function attachFundusRoutes(
     '/api/fundus/search',
     '/api/fundus/item',
     '/api/fundus/blob',
+    '/api/fundus/unimported-missions',
     '/api/fundus/ingest',
   ]
   const disposers = paths.map((path) =>

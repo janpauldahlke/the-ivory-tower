@@ -7,6 +7,7 @@ var GALLEY_I18N = {
       groupPrefix: "Group: ",
       namePrefix: "Name: ",
       taskPrefix: "Task",
+      adaptedCitationPrefix: "Adapted from: ",
       defaultColophon: "Typeset with dsh-galley",
       euAiReviewedColophon: "AI-assisted & expert-reviewed",
       euAiDraftColophon: "AI-assisted draft \u2014 pending educator review",
@@ -40,7 +41,10 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Save as Template",
       overflowOverTarget: (lines, tp) => `+${lines} lines over ${tp} ${tp === 1 ? "page" : "pages"}`,
       overflowGeneric: (lines) => `+${lines} lines overflow`,
-      overflowHint: "Trim text or raise target pages"
+      overflowHint: "Trim text or raise target pages",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -52,6 +56,7 @@ var GALLEY_I18N = {
       groupPrefix: "Klasse: ",
       namePrefix: "Name: ",
       taskPrefix: "Aufgabe",
+      adaptedCitationPrefix: "Vereinfacht nach: ",
       defaultColophon: "Gesetzt mit dsh-galley",
       euAiReviewedColophon: "KI-gest\xFCtzt erstellt & fachlich gepr\xFCft",
       euAiDraftColophon: "KI-Entwurf \u2013 fachliche Pr\xFCfung ausstehend",
@@ -85,10 +90,21 @@ var GALLEY_I18N = {
       saveAsTemplate: "\u2605 Als Vorlage speichern",
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen \xFCber ${tp} ${tp === 1 ? "Seite" : "Seiten"}`,
       overflowGeneric: (lines) => `+${lines} Zeilen \xDCberlauf`,
-      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen"
+      overflowHint: "Text k\xFCrzen oder Zielseiten erh\xF6hen",
+      zoomFit: "Fit",
+      zoomOut: "\u2212",
+      zoomIn: "+"
     }
   }
 };
+function formatProvenanceCitation(provenance, locale) {
+  if (!provenance.citation) return null;
+  const attr = provenance.locator ? `${provenance.citation}, ${provenance.locator}` : provenance.citation;
+  if (provenance.mode === "adapted") {
+    return `${getGalleyStrings(locale).print.adaptedCitationPrefix}${attr}`;
+  }
+  return `\u2014 ${attr}`;
+}
 function getGalleyStrings(locale) {
   if (locale === "de") return GALLEY_I18N.de;
   return GALLEY_I18N.en;
@@ -108,6 +124,34 @@ function resolveColophonText(colophon, locale) {
     return trimmed;
   }
   return null;
+}
+
+// src/shared/inlineMarkup.ts
+function escapeText(v) {
+  return v.replace(/([\\*`${])/g, "\\$1");
+}
+function serializeInlines(inlines) {
+  if (!inlines || inlines.length === 0) return "";
+  return inlines.map((node) => {
+    switch (node.t) {
+      case "text":
+        return escapeText(node.v);
+      case "strong":
+        return `**${serializeInlines(node.c)}**`;
+      case "emph":
+        return `*${serializeInlines(node.c)}*`;
+      case "code":
+        return "`" + node.v.replace(/`/g, "\\`") + "`";
+      case "math":
+        return "$" + node.v.replace(/\$/g, "\\$") + "$";
+      case "cloze":
+        return `{{${(node.hint ?? "").replace(/\}/g, "\\}")}}}`;
+      case "newline":
+        return "\n";
+      default:
+        return "";
+    }
+  }).join("");
 }
 
 // src/typst/index.ts
@@ -682,9 +726,11 @@ function blockTypst(block, index, assets, taskNum, locale) {
       } else {
         lines.push(paragraphs.map((p) => p.join("\\ ")).join("\n#v(0.35em)\n"));
       }
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator ? `${block.provenance.citation}, ${block.provenance.locator}` : block.provenance.citation;
-        lines.push("", `#emph[#text(size: 8.5pt, fill: luma(100), ${typString("\u2014 " + attr)})]`);
+      if (block.provenance) {
+        const cite = formatProvenanceCitation(block.provenance, locale);
+        if (cite) {
+          lines.push("", `#emph[#text(size: 8.5pt, fill: luma(100), ${typString(cite)})]`);
+        }
       }
       break;
     }
@@ -694,22 +740,36 @@ function blockTypst(block, index, assets, taskNum, locale) {
       if (/^\s*(?:Task|Problem|Question|Exercise|Aufgabe)\s+\d+\b/i.test(leadingText)) {
         lines.push(inlineToContent(block.body));
       } else {
-        const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}` : pStr.taskPrefix;
+        const bodyStartsWithColon = /^\s*:/.test(leadingText);
+        const prefixLabel = taskNum ? `${pStr.taskPrefix} ${taskNum}${bodyStartsWithColon ? "" : ":"}` : `${pStr.taskPrefix}${bodyStartsWithColon ? "" : ":"}`;
         lines.push(`#text(weight: "bold", ${typString(prefixLabel)}) ${inlineToContent(block.body)}`);
       }
       break;
     }
     case "table": {
-      const cell = (cells) => `[${inlineToContent(cells)}]`;
+      const isEmptyFillIn = (cells) => {
+        const plain = serializeInlines(cells).trim();
+        return plain.length === 0;
+      };
+      const cell = (cells, handwriting = false) => {
+        if (handwriting && isEmptyFillIn(cells)) {
+          return `[#table.cell(inset: (x: 6pt, y: 9.5pt))[${inlineToContent(cells)}]]`;
+        }
+        return `[${inlineToContent(cells)}]`;
+      };
       const headerCell = (cells) => `[#strong[${inlineToContent(cells)}]]`;
       const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length));
-      const pad = (cells, padFn) => {
+      const pad = (cells) => {
         const out = [...cells];
         while (out.length < cols) out.push([]);
-        return out.map(padFn);
+        return out;
       };
-      const hdr = pad(block.headers, headerCell);
-      const bodyCells = block.rows.flatMap((r) => pad(r, cell));
+      const hdr = pad(block.headers).map(headerCell);
+      const bodyCells = block.rows.flatMap((r) => {
+        const padded = pad(r);
+        const rowHasEmpty = padded.some((c) => isEmptyFillIn(c));
+        return padded.map((c) => cell(c, rowHasEmpty));
+      });
       let columnsSpec = String(cols);
       if (Array.isArray(block.colWidths) && block.colWidths.length > 0) {
         const safeSpecs = [];
@@ -741,10 +801,10 @@ function blockTypst(block, index, assets, taskNum, locale) {
       const t = CALLOUT_TONES[tone];
       const toneLabel = pStr.calloutLabels[tone] ?? tone;
       const calloutTitle = typeof block.title === "string" && block.title.trim() ? block.title.trim() : null;
+      const headerLines = calloutTitle ? [`#strong[#text(${typString(calloutTitle)})]`] : [`#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`];
       lines.push(
         `#block(width: 100%, inset: 8pt, fill: ${t.fill}, stroke: (left: 3pt + ${t.accent}))[`,
-        `#text(size: 8pt, weight: "bold", fill: ${t.accent}, ${typString(toneLabel)})`,
-        ...calloutTitle ? [`#linebreak()`, `#strong[#text(${typString(calloutTitle)})]`] : [],
+        ...headerLines,
         `#linebreak()`,
         inlineToContent(block.body),
         `]`

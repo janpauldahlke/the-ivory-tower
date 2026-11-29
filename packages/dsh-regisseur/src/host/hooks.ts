@@ -13,14 +13,19 @@ import {
   buildStructuredGuardDenial,
   checkFilesystemGuard,
   checkModeGuard,
+  MAX_COMPASS_CHARS,
+  STEP_LANGUAGE_LOCK_LINE,
   flattenGalleyInlines,
   formatRepairSteerPrompt,
   formatStudioCompass,
   type Bm25ToolCatalog,
+  type FundusAttachmentAdmissionReceipt,
   type FundusServiceLike,
+  type FundusSourceKind,
   type GalleyPacketLike,
   type GalleyPreflightWarningLike,
   type GalleyServiceLike,
+  type IvoryAttachmentAdmittedEvent,
   type PlatesServiceLike,
   type RegisseurLiveActivity,
   type RegisseurMode,
@@ -29,6 +34,218 @@ import {
   type RepairIssue,
   type ResolvedRegisseurConfig,
 } from '../core/index.ts'
+
+/** Projected dsh-llm file handle: `[File "name" (N bytes, sha256:hex): verbatim read-only copy saved at "path".]` */
+export const FILE_HANDLE_RE =
+  /\[File "([^"]+)" \((\d+) bytes, sha256:([0-9a-fA-F]+)\): verbatim read-only copy saved at "([^"]+)"\.\]/g
+
+export interface DiscoveredChatAttachment {
+  readonly attachmentId: string
+  readonly kind: 'file' | 'image'
+  readonly filename: string
+  readonly hostPath: string
+  readonly mediaType?: string
+  readonly bytes?: number
+}
+
+type AttachmentsServiceLike = {
+  fileHostPath?: (attachmentId: string) => string | undefined | null
+  imageHostPath?: (attachmentId: string) => string | undefined | null
+}
+
+function asContentParts(content: unknown): unknown[] {
+  if (Array.isArray(content)) return content
+  if (typeof content === 'string' && content.trim()) return [{ type: 'text', text: content }]
+  return []
+}
+
+function extractUserMessageParts(node: unknown, session?: AgentSessionLike): unknown[] {
+  if (typeof node === 'number' && session && typeof session.eventAt === 'function') {
+    const ev = session.eventAt(node)
+    if (!ev || ev.type !== 'user/message') return []
+    const data = ev.data
+    if (!data || typeof data !== 'object') return []
+    const msg = data as { content?: unknown; message?: { content?: unknown } }
+    return asContentParts(msg.content ?? msg.message?.content)
+  }
+  if (!node || typeof node !== 'object') return []
+  const obj = node as {
+    type?: string
+    role?: string
+    content?: unknown
+    data?: { content?: unknown; role?: string; type?: string }
+    message?: { content?: unknown; role?: string }
+  }
+  if (obj.type === 'user/message' && obj.data) {
+    return asContentParts(obj.data.content)
+  }
+  const role = obj.role ?? obj.message?.role ?? obj.data?.role
+  if (role && role !== 'user') return []
+  return asContentParts(obj.content ?? obj.message?.content ?? obj.data?.content)
+}
+
+function discoverAttachmentsFromText(text: string): DiscoveredChatAttachment[] {
+  const out: DiscoveredChatAttachment[] = []
+  if (!text) return out
+  FILE_HANDLE_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = FILE_HANDLE_RE.exec(text)) !== null) {
+    const filename = match[1]!.trim()
+    const bytes = Number(match[2])
+    const sha = match[3]!.toLowerCase()
+    const hostPath = match[4]!.trim()
+    if (!filename || !hostPath || !sha) continue
+    out.push({
+      attachmentId: sha,
+      kind: 'file',
+      filename,
+      hostPath,
+      ...(Number.isFinite(bytes) ? { bytes } : {}),
+    })
+  }
+  return out
+}
+
+function discoverAttachmentsFromParts(
+  parts: unknown[],
+  attachments: AttachmentsServiceLike | undefined,
+): DiscoveredChatAttachment[] {
+  const out: DiscoveredChatAttachment[] = []
+  for (const part of parts) {
+    if (!part || typeof part !== 'object') continue
+    const p = part as Record<string, unknown>
+    const type = typeof p.type === 'string' ? p.type : ''
+
+    if (type === 'text' && typeof p.text === 'string') {
+      out.push(...discoverAttachmentsFromText(p.text))
+      continue
+    }
+
+    if (type !== 'file' && type !== 'image') continue
+    const attachmentId =
+      (typeof p.attachment === 'string' && p.attachment.trim()) ||
+      (typeof p.attachmentId === 'string' && p.attachmentId.trim()) ||
+      (typeof p.id === 'string' && p.id.trim()) ||
+      ''
+    if (!attachmentId) continue
+
+    let hostPath: string | undefined
+    if (type === 'file') {
+      const resolved = attachments?.fileHostPath?.(attachmentId)
+      hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
+    } else {
+      const resolved = attachments?.imageHostPath?.(attachmentId)
+      hostPath = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined
+    }
+    if (!hostPath && typeof p.hostPath === 'string' && p.hostPath.trim()) {
+      hostPath = p.hostPath.trim()
+    }
+    if (!hostPath && typeof p.path === 'string' && p.path.trim()) {
+      hostPath = p.path.trim()
+    }
+    if (!hostPath) continue
+
+    const filename =
+      (typeof p.filename === 'string' && p.filename.trim()) ||
+      (typeof p.name === 'string' && p.name.trim()) ||
+      (typeof p.fileName === 'string' && p.fileName.trim()) ||
+      'attachment'
+    const mediaType =
+      (typeof p.mediaType === 'string' && p.mediaType.trim()) ||
+      (typeof p.mimeType === 'string' && p.mimeType.trim()) ||
+      undefined
+    const bytes =
+      typeof p.bytes === 'number' && Number.isFinite(p.bytes)
+        ? p.bytes
+        : typeof p.size === 'number' && Number.isFinite(p.size)
+          ? p.size
+          : undefined
+
+    out.push({
+      attachmentId,
+      kind: type === 'image' ? 'image' : 'file',
+      filename,
+      hostPath,
+      ...(mediaType ? { mediaType } : {}),
+      ...(bytes !== undefined ? { bytes } : {}),
+    })
+  }
+  return out
+}
+
+export function discoverChatAttachments(input: {
+  readonly ctx: Context
+  readonly session?: AgentSessionLike
+  readonly messages?: unknown[]
+}): DiscoveredChatAttachment[] {
+  const attachments = (() => {
+    try {
+      return typeof input.ctx.get === 'function'
+        ? (input.ctx.get('attachments') as AttachmentsServiceLike | undefined)
+        : undefined
+    } catch {
+      return undefined
+    }
+  })()
+
+  const found: DiscoveredChatAttachment[] = []
+  const seen = new Set<string>()
+  const pushAll = (items: DiscoveredChatAttachment[]) => {
+    for (const item of items) {
+      if (seen.has(item.attachmentId)) continue
+      seen.add(item.attachmentId)
+      found.push(item)
+    }
+  }
+
+  if (Array.isArray(input.messages)) {
+    for (const msg of input.messages) {
+      pushAll(discoverAttachmentsFromParts(extractUserMessageParts(msg), attachments))
+    }
+  }
+
+  const nodes = input.session?.surface?.nodes
+  if (nodes) {
+    for (const node of nodes) {
+      pushAll(discoverAttachmentsFromParts(extractUserMessageParts(node, input.session), attachments))
+    }
+  }
+
+  return found
+}
+
+export function formatAttachmentCompassNotice(
+  receipt: FundusAttachmentAdmissionReceipt,
+  kind: 'file' | 'image',
+): string {
+  const filename = receipt.filename || 'attachment'
+  if (receipt.ok) {
+    if (receipt.sourceKind === 'media' || kind === 'image') {
+      return `Human attached image "${filename}" → archived in Fundus as ${receipt.sourceId} (pinned — mount onto Galley via fundus_stage_media / studio_call_tool).`
+    }
+    return `Human attached "${filename}" → admitted to Fundus as ${receipt.sourceId} (${receipt.passageCount ?? 0} passages, pinned to Brief — use fundus_read / fundus_search, NEVER raw UTF-8 read on binary .docx/.pdf).`
+  }
+  const code = receipt.code || 'INGEST_FAILED'
+  const message = receipt.message || 'intake rejected'
+  return `Human attached "${filename}" → Fundus intake rejected (${code}: ${message}) — inform the user clearly.`
+}
+
+function appendCompassLines(base: string, lines: readonly string[]): string {
+  let acc = base
+  for (const line of lines) {
+    const next = `${acc}\n${line}`
+    if (next.length <= MAX_COMPASS_CHARS) {
+      acc = next
+      continue
+    }
+    const remaining = MAX_COMPASS_CHARS - acc.length - 1
+    if (remaining >= 24) {
+      acc = `${acc}\n${line.slice(0, remaining - 1)}…`
+    }
+    break
+  }
+  return acc
+}
 
 export interface AgentSessionLike {
   readonly id?: string
@@ -316,6 +533,33 @@ export class LiveActivityTracker {
     return activity
   }
 
+  /**
+   * Direct activity stamp (e.g. first-class chat attachment admission — not a tool call).
+   */
+  record(
+    sessionId: string,
+    entry: {
+      readonly organ: RegisseurOrgan
+      readonly tool: string
+      readonly label: string
+      readonly targetId?: string
+    },
+  ): RegisseurLiveActivity | null {
+    const sid = sessionId.trim()
+    if (!sid) return null
+    const prev = this.bySession.get(sid)
+    const activity: RegisseurLiveActivity = {
+      organ: entry.organ,
+      tool: entry.tool,
+      label: entry.label,
+      ...(entry.targetId ? { targetId: entry.targetId } : {}),
+      stepCount: (prev?.activity.stepCount ?? 0) + 1,
+      updatedAt: new Date().toISOString(),
+    }
+    this.setEntry(sid, { activity, inFlightTool: null })
+    return activity
+  }
+
   clear(sessionId: string): void {
     this.bySession.delete(sessionId.trim())
   }
@@ -549,11 +793,110 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
 
   const compassBySessionObj = new WeakMap<object, CompassSessionTracker>()
   const compassBySessionId = new Map<string, CompassSessionTracker>()
+  /** Per-session attachmentIds already admitted (at most once). */
+  const admittedAttachmentIdsBySession = new Map<string, Set<string>>()
 
   const latestReceiptByPacket = new Map<string, CachedPacketReceipt>()
   const dirtyPacketBySession = new Map<string, string>()
   const pendingRepairPacketByTurn = new Map<string, string>()
   const repairsByTurn = new Map<string, number>()
+
+  const emitAttachmentAdmitted = (event: IvoryAttachmentAdmittedEvent): void => {
+    try {
+      const emit = (ctx as { emit?: (name: string, payload: unknown) => void }).emit
+      if (typeof emit === 'function') emit.call(ctx, 'ivory:attachment-admitted', event)
+    } catch {
+      /* morgue ledger subscription is best-effort */
+    }
+  }
+
+  const admitSessionAttachments = (
+    sessionId: string,
+    cwd: string | undefined,
+    session: AgentSessionLike | undefined,
+    messages: unknown[] | undefined,
+  ): string[] => {
+    const fundus = deps.getFundus()
+    if (!fundus || typeof fundus.admitAttachment !== 'function') return []
+
+    let seen = admittedAttachmentIdsBySession.get(sessionId)
+    if (!seen) {
+      seen = new Set()
+      admittedAttachmentIdsBySession.set(sessionId, seen)
+      if (admittedAttachmentIdsBySession.size > deps.config.maxSessions * 2) {
+        const oldest = admittedAttachmentIdsBySession.keys().next().value
+        if (oldest !== undefined) admittedAttachmentIdsBySession.delete(oldest)
+      }
+    }
+
+    const discovered = discoverChatAttachments({ ctx, session, messages })
+    const notices: string[] = []
+    const store = deps.getStore(cwd)
+
+    for (const att of discovered) {
+      if (seen.has(att.attachmentId)) continue
+      seen.add(att.attachmentId)
+
+      let receipt: FundusAttachmentAdmissionReceipt
+      try {
+        receipt = fundus.admitAttachment({
+          cwd,
+          sessionId,
+          attachmentId: att.attachmentId,
+          kind: att.kind,
+          filename: att.filename,
+          hostPath: att.hostPath,
+          ...(att.mediaType ? { mediaType: att.mediaType } : {}),
+          ...(att.bytes !== undefined ? { bytes: att.bytes } : {}),
+        })
+      } catch (err) {
+        receipt = {
+          ok: false,
+          code: 'ADMIT_FAILED',
+          message: err instanceof Error ? err.message : String(err),
+          attachmentId: att.attachmentId,
+          filename: att.filename,
+        }
+      }
+
+      deps.activityTracker.record(sessionId, {
+        organ: 'fundus',
+        tool: 'admit_attachment',
+        label: att.filename,
+        ...(receipt.sourceId ? { targetId: receipt.sourceId } : {}),
+      })
+
+      if (receipt.ok && receipt.sourceId) {
+        store.updateBrief(sessionId, { addPinnedRefs: [receipt.sourceId] })
+      }
+
+      const eventPayload: IvoryAttachmentAdmittedEvent = {
+        timestamp: new Date().toISOString(),
+        cwd: cwd || '',
+        sessionId,
+        actor: 'human',
+        attachmentId: att.attachmentId,
+        filename: att.filename,
+        kind: att.kind,
+        ok: receipt.ok,
+        ...(receipt.sourceId ? { sourceId: receipt.sourceId } : {}),
+        ...(receipt.sourceKind
+          ? { sourceKind: receipt.sourceKind as FundusSourceKind }
+          : {}),
+        ...(receipt.sha256 ? { sha256: receipt.sha256 } : {}),
+        ...(typeof receipt.passageCount === 'number'
+          ? { passageCount: receipt.passageCount }
+          : {}),
+        ...(receipt.deduplicated !== undefined ? { deduplicated: receipt.deduplicated } : {}),
+        ...(!receipt.ok && receipt.code ? { errorCode: receipt.code } : {}),
+        ...(!receipt.ok && receipt.message ? { errorMessage: receipt.message } : {}),
+      }
+      emitAttachmentAdmitted(eventPayload)
+      notices.push(formatAttachmentCompassNotice(receipt, att.kind))
+    }
+
+    return notices
+  }
 
   // 1. KV-Cache-Safe `agent/pre-step` Compass
   const disposePreStep = registerGlobalEvent(
@@ -599,13 +942,23 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
         }
       }
 
+      // W5-5 — first-class chat attachment admission (once per attachmentId)
+      const attachmentNotices = admitSessionAttachments(
+        sessionId,
+        cwd,
+        session,
+        payload?.messages,
+      )
+
+      // Re-read after possible Brief pin so briefRev/stateChanged stay accurate
       const record = deps.getStore(cwd).getSession(sessionId)
       const isInitialRitual = !tracker.ritualDone
       const stateChanged =
         record.mode !== tracker.lastMode || record.briefRev !== tracker.lastBriefRev
 
-      // KV-Cache Law: splice 0 messages when ritual is done and (mode, briefRev) is unchanged!
-      if (!isInitialRitual && !stateChanged) {
+      // KV-Cache Law: splice 0 messages when ritual is done, (mode, briefRev) unchanged,
+      // and no new attachment admissions need a Compass notice.
+      if (!isInitialRitual && !stateChanged && attachmentNotices.length === 0) {
         return decision
       }
 
@@ -623,7 +976,8 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
         platesCount = 0
       }
 
-      const text = formatStudioCompass({
+      // `#E3b` — reinforce step-language lock on every Compass / Compass Update splice
+      let text = formatStudioCompass({
         record,
         cwd,
         fundusSources,
@@ -631,6 +985,20 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
         tailToolCount: deps.catalog.countTools(),
         isInitialRitual,
       })
+      if (!text.includes('LANGUAGE LOCK:')) {
+        const appended = `${text}\n${STEP_LANGUAGE_LOCK_LINE}`
+        text =
+          appended.length <= MAX_COMPASS_CHARS
+            ? appended
+            : appended.slice(0, MAX_COMPASS_CHARS)
+      }
+      if (attachmentNotices.length > 0) {
+        // Prefer admission notices (agent must see them) over trailing brief/lock lines.
+        const lines = text.split('\n')
+        const header = lines[0] ?? text
+        const rest = lines.slice(1)
+        text = appendCompassLines(header, [...attachmentNotices, ...rest])
+      }
 
       const msg = buildRegisseurUserMessage(text, {
         form: 'compass',

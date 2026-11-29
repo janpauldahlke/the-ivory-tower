@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { platesUi, type LocaleCode } from '../shared/i18n.ts'
 
@@ -232,7 +232,7 @@ export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
   const [lightboxPlate, setLightboxPlate] = useState<PlateRow | null>(null)
   const dialogRef = useRef<{ showModal?: () => void; close?: () => void } | null>(null)
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     const q = new URLSearchParams()
     if (cwd) q.set('cwd', cwd)
     if (sessionId) q.set('sessionId', sessionId)
@@ -242,12 +242,43 @@ export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
       setPlates((data.plates as PlateRow[]) ?? [])
       setActivePacketId((data.activePacketId as string) ?? null)
     }
-  }
+  }, [cwd, sessionId])
 
+  // cwd / session transitions (#E10)
   useEffect(() => {
     setLibraryToggled(null)
     void refresh()
-  }, [cwd, sessionId])
+  }, [cwd, sessionId, refresh])
+
+  // Auto-refresh on window focus, visibilitychange, and turn completion (#E10)
+  useEffect(() => {
+    const onFocus = () => {
+      void refresh()
+    }
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) void refresh()
+    }
+    const onTurnComplete = () => {
+      void refresh()
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onFocus)
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+      // Host / chat shell may dispatch these when an agent turn settles.
+      document.addEventListener('dsh:turn-complete', onTurnComplete)
+      document.addEventListener('agent:turn-complete', onTurnComplete)
+    }
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+        document.removeEventListener('dsh:turn-complete', onTurnComplete)
+        document.removeEventListener('agent:turn-complete', onTurnComplete)
+      }
+    }
+  }, [refresh])
 
   const action = async (op: string, plateId?: string) => {
     const payload: Record<string, unknown> = { op }

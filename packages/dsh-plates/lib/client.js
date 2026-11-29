@@ -256,7 +256,7 @@ function PlatesPane(props = {}) {
   const [libraryToggled, setLibraryToggled] = (0, import_react.useState)(null);
   const [lightboxPlate, setLightboxPlate] = (0, import_react.useState)(null);
   const dialogRef = (0, import_react.useRef)(null);
-  const refresh = async () => {
+  const refresh = (0, import_react.useCallback)(async () => {
     const q = new URLSearchParams();
     if (cwd) q.set("cwd", cwd);
     if (sessionId) q.set("sessionId", sessionId);
@@ -266,11 +266,38 @@ function PlatesPane(props = {}) {
       setPlates(data.plates ?? []);
       setActivePacketId(data.activePacketId ?? null);
     }
-  };
+  }, [cwd, sessionId]);
   (0, import_react.useEffect)(() => {
     setLibraryToggled(null);
     void refresh();
-  }, [cwd, sessionId]);
+  }, [cwd, sessionId, refresh]);
+  (0, import_react.useEffect)(() => {
+    const onFocus = () => {
+      void refresh();
+    };
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) void refresh();
+    };
+    const onTurnComplete = () => {
+      void refresh();
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+      document.addEventListener("dsh:turn-complete", onTurnComplete);
+      document.addEventListener("agent:turn-complete", onTurnComplete);
+    }
+    return () => {
+      if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+        document.removeEventListener("dsh:turn-complete", onTurnComplete);
+        document.removeEventListener("agent:turn-complete", onTurnComplete);
+      }
+    };
+  }, [refresh]);
   const action = async (op, plateId) => {
     const payload = { op };
     if (cwd) payload.cwd = cwd;

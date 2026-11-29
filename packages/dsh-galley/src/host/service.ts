@@ -336,19 +336,24 @@ export class GalleyServiceRegistry {
       }
     }
 
-    // 2. Tasks without a linked answer on multi-sheet packets (e.g. Problem Sheet + Answer Key)
+    // 2. Tasks without a linked answer/coverage on multi-sheet packets (e.g. Problem Sheet + Answer Key).
+    // Coverage: any `answer` block, OR any `answer`/`table`/`prose`/`callout` whose `dependsOn`
+    // includes the task id (solution tables may cover tasks without a dummy `(wie oben)` answer).
     if (packet.sheetOrder.length >= 2) {
       const answeredTaskIds = new Set<BlockId>()
       let hasAnyAnswerBlock = false
+      const coveringTypes = new Set(['answer', 'table', 'prose', 'callout'])
       for (const sid of packet.sheetOrder) {
         for (const b of packet.sheets[sid]?.blocks ?? []) {
-          if (b.type === 'answer') {
-            hasAnyAnswerBlock = true
+          if (b.type === 'answer') hasAnyAnswerBlock = true
+          if (coveringTypes.has(b.type)) {
             for (const dep of b.dependsOn ?? []) answeredTaskIds.add(dep.id)
           }
         }
       }
-      const sheetsToScan = hasAnyAnswerBlock ? packet.sheetOrder : [packet.sheetOrder[0]]
+      const sheetsToScan = hasAnyAnswerBlock || answeredTaskIds.size > 0
+        ? packet.sheetOrder
+        : [packet.sheetOrder[0]]
       for (const sid of sheetsToScan) {
         for (const b of packet.sheets[sid]?.blocks ?? []) {
           if (b.type === 'task' && !answeredTaskIds.has(b.id)) {

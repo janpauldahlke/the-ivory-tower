@@ -1,16 +1,23 @@
 /**
  * Quiet Bottom Status Bar (`shell.bottom`, `priority: -10`).
  * Left: calm workspace/noun anchor (`{courseTitle}` + active Galley document proof summary).
- * Right: polite `👁️ Follow` toggle + unified live execution pill (`◐` + live organ stage pill
- * when active, or `◐ Working…` / `● Ready` when idle — zero duplicate `"Working…"` text).
+ * Right: UI scale · `[Problem melden]` · polite `👁️ Follow` toggle + unified live execution pill.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
+import { API_ROUTES } from '../shared/types.ts'
 import { STATUS_DOT_GLYPHS, translate, type IvoryLocale } from '../shared/i18n.ts'
 import type { DeskDocumentSummary, LiveStageActivity, LiveStageOrgan } from '../shared/types.ts'
 import {
+  UI_ZOOM_FACTORS,
+  applyUiZoomFactor,
+  getIvoryDesktopBridge,
+  readStoredZoomFactor,
+  syncCourseTitleToDesktop,
+  useDeskReactivity,
   type IvoryDeskStore,
+  type UiZoomFactor,
   openRightTabSafe,
   useDeskSnapshot,
   useIvoryLocale,
@@ -122,6 +129,10 @@ function parseLiveActivity(raw: unknown): LiveStageActivity | null {
   }
 }
 
+function formatZoomPercent(factor: UiZoomFactor): string {
+  return `${Math.round(factor * 100)}%`
+}
+
 export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
   return function IvoryStatusBar(props: SlotStandardPropsLike) {
     const locale = useIvoryLocale(ctx)
@@ -133,10 +144,31 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       runtime.isTurnBusy,
     )
 
+    useDeskReactivity(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.anySessionBusy,
+      runtime.isTurnBusy,
+    )
+
     const [liveActivity, setLiveActivity] = useState<LiveStageActivity | null>(null)
     const [autoFollow, setAutoFollow] = useState<boolean>(() => readAutoFollowPref())
+    const [zoomFactor, setZoomFactor] = useState<UiZoomFactor>(() => readStoredZoomFactor())
+    const [reportOpen, setReportOpen] = useState(false)
+    const [reportTitle, setReportTitle] = useState('')
+    const [reportSummary, setReportSummary] = useState('')
+    const [reportSteps, setReportSteps] = useState('')
+    const [attachScreenshot, setAttachScreenshot] = useState(true)
+    const [reportBusy, setReportBusy] = useState(false)
+    const [reportDone, setReportDone] = useState(false)
+    const [reportError, setReportError] = useState<string | null>(null)
     const prevOrganRef = useRef<LiveStageOrgan | null>(null)
     const pausedForTurnRef = useRef<string | null>(null)
+
+    useEffect(() => {
+      applyUiZoomFactor(zoomFactor)
+    }, [])
 
     // Polite Pause Rule: if user manually clicks a rightbar tab while a turn is busy, pause auto-follow for this turn
     useEffect(() => {
@@ -245,6 +277,10 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
         ? translate(locale, 'generalCourseTitle')
         : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, 'generalCourseTitle')
 
+    useEffect(() => {
+      syncCourseTitleToDesktop(courseTitle)
+    }, [courseTitle])
+
     const activeDoc = desk.activePacketId
       ? desk.documents.find((d) => d.id === desk.activePacketId)
       : undefined
@@ -256,64 +292,253 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
 
     const showLiveStagePill = Boolean(runtime.isTurnBusy && liveActivity)
 
+    const cycleZoom = (): void => {
+      const idx = UI_ZOOM_FACTORS.indexOf(zoomFactor)
+      const next = UI_ZOOM_FACTORS[(idx + 1) % UI_ZOOM_FACTORS.length] ?? 1
+      setZoomFactor(next)
+      applyUiZoomFactor(next)
+    }
+
+    const openReportModal = (): void => {
+      setReportOpen(true)
+      setReportDone(false)
+      setReportError(null)
+      setReportTitle('')
+      setReportSummary('')
+      setReportSteps('')
+      setAttachScreenshot(true)
+    }
+
+    const submitReport = async (): Promise<void> => {
+      if (reportBusy || typeof globalThis.fetch !== 'function') return
+      const title = reportTitle.trim()
+      const summary = reportSummary.trim()
+      if (!title || !summary) return
+      setReportBusy(true)
+      setReportError(null)
+      try {
+        let pngBase64: string | undefined
+        if (attachScreenshot) {
+          const capture = getIvoryDesktopBridge()?.captureWindowScreenshot
+          if (typeof capture === 'function') {
+            const shot = await capture()
+            if (typeof shot === 'string' && shot.length > 0) {
+              pngBase64 = shot
+            }
+          }
+        }
+        const res = await globalThis.fetch(API_ROUTES.REPORT_ISSUE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            title,
+            summary,
+            ...(reportSteps.trim() ? { stepsToReproduce: reportSteps.trim() } : {}),
+            ...(runtime.activeCwd ? { cwd: runtime.activeCwd } : {}),
+            ...(pngBase64 ? { pngBase64 } : {}),
+          }),
+        })
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`
+          try {
+            const errBody = (await res.json()) as { message?: string }
+            if (errBody?.message) msg = errBody.message
+          } catch {
+            /* ignore */
+          }
+          setReportError(msg)
+          return
+        }
+        setReportDone(true)
+      } catch (err) {
+        setReportError(err instanceof Error ? err.message : String(err))
+      } finally {
+        setReportBusy(false)
+      }
+    }
+
     return (
-      <footer className="ivory-status-bar" data-testid="ivory-status-bar">
-        <div className="ivory-status-side" data-testid="ivory-status-left">
-          <span>{courseTitle}</span>
-          {activeDoc ? (
-            <>
-              <span>·</span>
-              <span data-testid="ivory-status-doc-summary">
-                {formatActiveDocProof(activeDoc, locale)}
-              </span>
-            </>
-          ) : null}
-        </div>
+      <>
+        <footer className="ivory-status-bar" data-testid="ivory-status-bar">
+          <div className="ivory-status-side" data-testid="ivory-status-left">
+            <span>{courseTitle}</span>
+            {activeDoc ? (
+              <>
+                <span>·</span>
+                <span data-testid="ivory-status-doc-summary">
+                  {formatActiveDocProof(activeDoc, locale)}
+                </span>
+              </>
+            ) : null}
+          </div>
 
-        <div className="ivory-status-side" data-testid="ivory-status-right">
-          <button
-            type="button"
-            className="ivory-status-pill"
-            data-testid="ivory-auto-follow-btn"
-            data-active={autoFollow ? 'true' : 'false'}
-            title={translate(locale, 'followTooltip')}
-            onClick={toggleAutoFollow}
-          >
-            {translate(locale, 'followLabel')}
-          </button>
-
-          {showLiveStagePill && liveActivity ? (
+          <div className="ivory-status-side" data-testid="ivory-status-right">
             <button
               type="button"
               className="ivory-status-pill"
-              data-testid="ivory-live-stage-pill"
-              data-organ={liveActivity.organ}
-              title={liveActivity.label || liveActivity.tool}
-              onClick={() => openRightTabSafe(ctx, liveActivity.organ)}
+              data-testid="ivory-ui-scale-btn"
+              title={`${translate(locale, 'uiScaleTooltip')}: ${formatZoomPercent(zoomFactor)}`}
+              onClick={cycleZoom}
             >
-              <span className="ivory-dot" data-status="staged">
-                ◐
-              </span>
-              <span>{formatLiveStagePill(liveActivity, locale)}</span>
+              {translate(locale, 'uiScaleLabel')} {formatZoomPercent(zoomFactor)}
             </button>
-          ) : (
-            <span
-              className="ivory-status-side"
-              data-testid="ivory-turn-status"
-              title={leftTooltip || undefined}
+
+            <button
+              type="button"
+              className="ivory-status-pill"
+              data-testid="ivory-report-issue-btn"
+              title={translate(locale, 'reportIssueTooltip')}
+              onClick={openReportModal}
             >
-              <span className="ivory-dot" data-status={runtime.anySessionBusy ? 'staged' : 'clean'}>
-                {runtime.anySessionBusy ? '◐' : '●'}
+              {translate(locale, 'reportIssueLabel')}
+            </button>
+
+            <button
+              type="button"
+              className="ivory-status-pill"
+              data-testid="ivory-auto-follow-btn"
+              data-active={autoFollow ? 'true' : 'false'}
+              title={translate(locale, 'followTooltip')}
+              onClick={toggleAutoFollow}
+            >
+              {translate(locale, 'followLabel')}
+            </button>
+
+            {showLiveStagePill && liveActivity ? (
+              <button
+                type="button"
+                className="ivory-status-pill"
+                data-testid="ivory-live-stage-pill"
+                data-organ={liveActivity.organ}
+                title={liveActivity.label || liveActivity.tool}
+                onClick={() => openRightTabSafe(ctx, liveActivity.organ)}
+              >
+                <span className="ivory-dot" data-status="staged">
+                  ◐
+                </span>
+                <span>{formatLiveStagePill(liveActivity, locale)}</span>
+              </button>
+            ) : (
+              <span
+                className="ivory-status-side"
+                data-testid="ivory-turn-status"
+                title={leftTooltip || undefined}
+              >
+                <span className="ivory-dot" data-status={runtime.anySessionBusy ? 'staged' : 'clean'}>
+                  {runtime.anySessionBusy ? '◐' : '●'}
+                </span>
+                <span>
+                  {runtime.anySessionBusy
+                    ? translate(locale, 'statusWorking')
+                    : translate(locale, 'statusReady')}
+                </span>
               </span>
-              <span>
-                {runtime.anySessionBusy
-                  ? translate(locale, 'statusWorking')
-                  : translate(locale, 'statusReady')}
-              </span>
-            </span>
-          )}
-        </div>
-      </footer>
+            )}
+          </div>
+        </footer>
+
+        {reportOpen ? (
+          <div
+            className="ivory-report-backdrop"
+            data-testid="ivory-report-modal"
+            ref={(el: HTMLDivElement | null) => {
+              if (!el) return
+              // Runtime viewport cover (keeps compiled client CSS free of position:fixed)
+              el.style.setProperty('position', 'fixed')
+              el.style.setProperty('top', '0')
+              el.style.setProperty('right', '0')
+              el.style.setProperty('bottom', '0')
+              el.style.setProperty('left', '0')
+            }}
+          >
+            <div className="ivory-report-modal" role="dialog" aria-modal="true">
+              <div className="ivory-report-modal-title">{translate(locale, 'reportIssueTitle')}</div>
+              {reportDone ? (
+                <p className="ivory-report-done">{translate(locale, 'reportIssueDone')}</p>
+              ) : (
+                <>
+                  <label className="ivory-report-label">
+                    {translate(locale, 'reportIssueTitleField')}
+                    <input
+                      type="text"
+                      className="ivory-input"
+                      data-testid="ivory-report-title"
+                      value={reportTitle}
+                      disabled={reportBusy}
+                      onChange={(e: any) => setReportTitle(String(e?.target?.value ?? ''))}
+                    />
+                  </label>
+                  <label className="ivory-report-label">
+                    {translate(locale, 'reportIssueNoteField')}
+                    <textarea
+                      className="ivory-input ivory-report-textarea"
+                      data-testid="ivory-report-summary"
+                      value={reportSummary}
+                      disabled={reportBusy}
+                      rows={3}
+                      onChange={(e: any) => setReportSummary(String(e?.target?.value ?? ''))}
+                    />
+                  </label>
+                  <label className="ivory-report-label">
+                    {translate(locale, 'reportIssueStepsField')}
+                    <textarea
+                      className="ivory-input ivory-report-textarea"
+                      data-testid="ivory-report-steps"
+                      value={reportSteps}
+                      disabled={reportBusy}
+                      rows={2}
+                      onChange={(e: any) => setReportSteps(String(e?.target?.value ?? ''))}
+                    />
+                  </label>
+                  <label className="ivory-report-check">
+                    <input
+                      type="checkbox"
+                      data-testid="ivory-report-screenshot"
+                      checked={attachScreenshot}
+                      disabled={reportBusy}
+                      onChange={(e: any) => setAttachScreenshot(Boolean(e?.target?.checked))}
+                    />
+                    <span>{translate(locale, 'reportIssueAttachScreenshot')}</span>
+                  </label>
+                  {reportError ? (
+                    <div className="ivory-report-error" data-testid="ivory-report-error">
+                      {reportError}
+                    </div>
+                  ) : null}
+                </>
+              )}
+              <div className="ivory-report-actions">
+                {!reportDone ? (
+                  <button
+                    type="button"
+                    className="ivory-btn ivory-btn-primary"
+                    data-testid="ivory-report-submit"
+                    disabled={
+                      reportBusy || reportTitle.trim().length === 0 || reportSummary.trim().length === 0
+                    }
+                    onClick={() => {
+                      void submitReport()
+                    }}
+                  >
+                    {reportBusy
+                      ? translate(locale, 'reportIssueWorking')
+                      : translate(locale, 'reportIssueSubmit')}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="ivory-btn"
+                  data-testid="ivory-report-cancel"
+                  disabled={reportBusy}
+                  onClick={() => setReportOpen(false)}
+                >
+                  {translate(locale, 'reportIssueCancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </>
     )
   }
 }

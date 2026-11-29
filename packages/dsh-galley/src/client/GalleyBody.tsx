@@ -1399,6 +1399,7 @@ export function GalleyBody(props: {
                   selectedSheetId={activeSheet.id}
                   selectedBlockId={selectedBlockId}
                   busy={busy}
+                  locale={activeData.locale}
                   onSelectSheet={(sid) => setSelectedSheetId(sid)}
                   onSelectBlock={(bid, opts) => {
                     setSelectedBlockId(bid)

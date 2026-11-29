@@ -12,7 +12,8 @@ import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from 'node:zlib'
 import { join } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import { BUNDLED_FONT_FILES, resolveBundledFontsDir } from './arms/fonts.ts'
-import { getGalleyStrings, resolveColophonText } from '../shared/i18n.ts'
+import { formatProvenanceCitation, getGalleyStrings, resolveColophonText } from '../shared/i18n.ts'
+import { serializeInlines } from '../shared/inlineMarkup.ts'
 import type {
   AssetMeta,
   Block,
@@ -944,13 +945,13 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
         )
       }
       parts.push(`<w:p>${inlineToOoxml(block.body)}</w:p>`)
-      if (block.provenance?.citation) {
-        const attr = block.provenance.locator
-          ? `${block.provenance.citation}, ${block.provenance.locator}`
-          : block.provenance.citation
-        parts.push(
-          `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(`— ${attr}`, { italic: true, colorHex: '666666', sizeHalfPt: 17 })}</w:p>`,
-        )
+      if (block.provenance) {
+        const cite = formatProvenanceCitation(block.provenance, ctx.locale)
+        if (cite) {
+          parts.push(
+            `<w:p><w:pPr><w:spacing w:before="20" w:after="80"/></w:pPr>${renderTextRun(cite, { italic: true, colorHex: '666666', sizeHalfPt: 17 })}</w:p>`,
+          )
+        }
       }
       return parts.join('')
     }
@@ -967,13 +968,19 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
       if (alreadyNumbered) {
         return `<w:p>${inlineToOoxml(block.body)}</w:p>`
       }
-      return `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${inlineToOoxml(block.body)}</w:p>`
+      const taskNum = ctx.taskIndexByBlockId.get(block.id)
+      const bodyStartsWithColon = /^\s*:/.test(leadingText)
+      const prefixLabel = taskNum
+        ? `${pStr.taskPrefix} ${taskNum}${bodyStartsWithColon ? '' : ':'}`
+        : `${pStr.taskPrefix}${bodyStartsWithColon ? '' : ':'}`
+      return `<w:p>${renderTextRun(`${prefixLabel} `, { bold: true })}${inlineToOoxml(block.body)}</w:p>`
     }
 
     case 'table': {
       const cols = Math.max(1, block.headers.length, ...block.rows.map((r) => r.length))
       const colTwips = computeColTwips(cols, availTwips, block.colWidths)
       const gridXml = `<w:tblGrid>${colTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
+      const isEmptyFillIn = (cells: Inline[]): boolean => serializeInlines(cells).trim().length === 0
 
       const hdrCells: string[] = []
       for (let ci = 0; ci < cols; ci++) {
@@ -989,18 +996,29 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
       }
       const headerRowXml = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${hdrCells.join('')}</w:tr>`
 
+      // ~8.5 mm writable student row (~480 twips) when any fill-in cell is empty.
+      const HANDWRITING_ROW_TWIPS = 480
       const bodyRowsXml = block.rows.map((row) => {
         const rowCells: string[] = []
+        let rowHasEmpty = false
+        for (let ci = 0; ci < cols; ci++) {
+          if (isEmptyFillIn(row[ci] ?? [])) rowHasEmpty = true
+        }
         for (let ci = 0; ci < cols; ci++) {
           const cellInlines = row[ci] ?? []
+          const before = rowHasEmpty ? 80 : 40
+          const after = rowHasEmpty ? 80 : 40
           rowCells.push(
             wrapTableCell(
               colTwips[ci],
-              `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`,
+              `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}"/></w:pPr>${inlineToOoxml(cellInlines)}</w:p>`,
             ),
           )
         }
-        return `<w:tr>${rowCells.join('')}</w:tr>`
+        const trPr = rowHasEmpty
+          ? `<w:trPr><w:trHeight w:val="${HANDWRITING_ROW_TWIPS}" w:hRule="atLeast"/></w:trPr>`
+          : ''
+        return `<w:tr>${trPr}${rowCells.join('')}</w:tr>`
       })
 
       return (
@@ -1019,9 +1037,10 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
       const colors = CALLOUT_HEX[tone]
       const label = pStr.calloutLabels[tone] ?? tone
       const calloutTitle = typeof block.title === 'string' && block.title.trim() ? block.title.trim() : null
-      const titleRunXml = calloutTitle
+      // Explicit title suppresses the redundant tone eyebrow (Tipp + "Tipp").
+      const headerXml = calloutTitle
         ? `${renderTextRun(calloutTitle, { bold: true })}<w:r><w:br/></w:r>`
-        : ''
+        : `${renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 })}<w:r><w:br/></w:r>`
       return (
         '<w:p>' +
         '<w:pPr>' +
@@ -1030,9 +1049,7 @@ function renderBlockCoreXml(ctx: SheetBuildContext, block: Block, availTwips: nu
         '<w:ind w:left="160" w:right="160"/>' +
         '<w:spacing w:before="100" w:after="100"/>' +
         '</w:pPr>' +
-        renderTextRun(label, { bold: true, colorHex: colors.accent, sizeHalfPt: 18 }) +
-        '<w:r><w:br/></w:r>' +
-        titleRunXml +
+        headerXml +
         inlineToOoxml(block.body) +
         '</w:p>'
       )

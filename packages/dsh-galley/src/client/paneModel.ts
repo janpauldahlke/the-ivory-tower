@@ -420,3 +420,41 @@ export function hitBandToPercentRect(
     heightPct: Math.round(Math.max(1.2, rawBottom - rawTop) * 100) / 100,
   }
 }
+
+/** HiDPI paper zoom presets (`#E12b`) — Fit is the default; steps are discrete %. */
+export const PAPER_ZOOM_PRESETS = [75, 100, 125, 150, 175, 200] as const
+export type PaperZoomPercent = (typeof PAPER_ZOOM_PRESETS)[number]
+export type PaperZoomLevel = 'fit' | PaperZoomPercent
+
+export function isPaperZoomPercent(z: PaperZoomLevel): z is PaperZoomPercent {
+  return z !== 'fit'
+}
+
+/** Step zoom toward `direction` (±1). From `fit`, zoom-in lands on 100%, zoom-out on 75%. */
+export function stepPaperZoom(current: PaperZoomLevel, direction: 1 | -1): PaperZoomLevel {
+  if (current === 'fit') return direction > 0 ? 100 : 75
+  const idx = PAPER_ZOOM_PRESETS.indexOf(current)
+  if (idx < 0) return current
+  const next = PAPER_ZOOM_PRESETS[idx + direction]
+  return next ?? current
+}
+
+/** Ctrl/Cmd + wheel: negative deltaY zooms in. */
+export function paperZoomFromWheelDelta(current: PaperZoomLevel, deltaY: number): PaperZoomLevel {
+  if (deltaY === 0) return current
+  return stepPaperZoom(current, deltaY < 0 ? 1 : -1)
+}
+
+/** CSS width style for an A4 proof page at the given zoom. */
+export function paperPageWidthStyle(
+  zoom: PaperZoomLevel,
+  baseMaxWidth: number,
+): { width: string; maxWidth: string } {
+  if (zoom === 'fit') return { width: '100%', maxWidth: `${baseMaxWidth}px` }
+  return { width: `${Math.round((baseMaxWidth * zoom) / 100)}px`, maxWidth: 'none' }
+}
+
+/** Display label for the compact zoom bar center chip. */
+export function paperZoomLabel(zoom: PaperZoomLevel, fitLabel = 'Fit'): string {
+  return zoom === 'fit' ? fitLabel : `${zoom}%`
+}

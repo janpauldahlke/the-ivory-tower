@@ -6,11 +6,11 @@ export type RegisseurLocale = 'en' | 'de'
 
 export const EN_MESSAGES = Object.freeze({
   modePlan: 'Plan',
-  modeBuild: 'Build',
-  modeReview: 'Review',
+  modeBuild: 'Write',
+  modeReview: 'Review (Proofread)',
   modePlanHint: 'Brainstorm, search & outline (blocks document & plate edits)',
   modeBuildHint: 'Free co-authoring across search, document blocks & plates',
-  modeReviewHint: 'Read-only review & margin notes without modifying content',
+  modeReviewHint: 'Read-only review & margin notes (proofreading) without modifying content',
   lockAuto: 'Auto',
   lockAutoHint: 'Agent may shift posture automatically when asked',
   lockPinned: '🔒 Pinned',
@@ -32,11 +32,11 @@ export type RegisseurMessageKey = keyof typeof EN_MESSAGES
 
 export const DE_MESSAGES: Readonly<Record<RegisseurMessageKey, string>> = Object.freeze({
   modePlan: 'Planen',
-  modeBuild: 'Werkstatt',
-  modeReview: 'Lektorat',
+  modeBuild: 'Schreiben',
+  modeReview: 'Prüfen (Lektorat)',
   modePlanHint: 'Ideen sammeln, recherchieren & gliedern (blockiert Dokument- & Tafel-Edits)',
-  modeBuildHint: 'Freies Co-Authoring über Quellen, Blöcke & Bildtafeln',
-  modeReviewHint: 'Lektorat & Randnotizen ohne Inhaltsänderung',
+  modeBuildHint: 'Freies Schreiben & Co-Authoring über Quellen, Blöcke & Bildtafeln',
+  modeReviewHint: 'Prüfen / Lektorat & Randnotizen ohne Inhaltsänderung',
   lockAuto: 'Auto',
   lockAutoHint: 'Agent darf Arbeitsmodus bei Bedarf automatisch wechseln',
   lockPinned: '🔒 Fixiert',

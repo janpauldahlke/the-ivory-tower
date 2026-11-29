@@ -8,6 +8,6 @@ describe('dsh-regisseur — M0 dual-face skeleton smoke', () => {
     assert.equal(res.ok, true)
     assert.equal(res.plugin, 'dsh-regisseur')
     assert.equal(PLUGIN, 'dsh-regisseur')
-    assert.equal(VERSION, '0.1.2')
+    assert.equal(VERSION, '0.1.3')
   })
 })

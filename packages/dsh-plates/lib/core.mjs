@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.3";
+var VERSION = "0.1.4";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {
@@ -386,27 +386,45 @@ function canvasPad(size) {
 }
 
 // src/core/dsl.ts
+var HIGHLIGHT_TOKENS = /* @__PURE__ */ new Set([
+  "highlight",
+  "hint",
+  "accent",
+  "focus",
+  "true",
+  "*"
+]);
+function isHighlightToken(raw) {
+  if (!raw) return false;
+  return HIGHLIGHT_TOKENS.has(raw.trim().toLowerCase());
+}
 function parseTimelineEvent(raw, index) {
   const parts = String(raw).split("|").map((p) => p.trim());
   if (parts.length < 2 || !parts[0] || !parts[1]) {
     throw new PlateCompileError(
       "PLATES_INVALID_EVENT",
-      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | TONE?".`
+      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?".`
     );
   }
   let date = parts[0];
   let title = parts[1];
   let detail;
   let tone = "default";
+  let highlight = false;
   if (parts.length === 3) {
-    if (isValidToneToken(parts[2])) tone = normalizeTone(parts[2]);
+    if (isHighlightToken(parts[2])) highlight = true;
+    else if (isValidToneToken(parts[2])) tone = normalizeTone(parts[2]);
     else detail = parts[2];
   } else if (parts.length === 4) {
     detail = parts[2] || void 0;
-    tone = isValidToneToken(parts[3]) ? normalizeTone(parts[3]) : "default";
+    if (isHighlightToken(parts[3])) highlight = true;
+    else if (isValidToneToken(parts[3])) tone = normalizeTone(parts[3]);
   } else if (parts.length > 4) {
     const last = parts[parts.length - 1];
-    if (isValidToneToken(last)) {
+    if (isHighlightToken(last)) {
+      highlight = true;
+      detail = parts.slice(2, -1).join(" | ");
+    } else if (isValidToneToken(last)) {
       tone = normalizeTone(last);
       detail = parts.slice(2, -1).join(" | ");
     } else {
@@ -416,10 +434,10 @@ function parseTimelineEvent(raw, index) {
   if (!date || !title) {
     throw new PlateCompileError(
       "PLATES_INVALID_EVENT",
-      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | TONE?".`
+      `Event #${index + 1} must follow "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?".`
     );
   }
-  return { date, title, detail, tone };
+  return { date, title, detail, tone, ...highlight ? { highlight: true } : {} };
 }
 function parseEraBand(raw) {
   const parts = String(raw).split("|").map((p) => p.trim());
@@ -2242,8 +2260,16 @@ function resolveOrientation(spec, events) {
   }
   return "vertical";
 }
+var HIGHLIGHT_BORDER = "#3D6B4F";
+var HIGHLIGHT_HEADER_TINT = "#EFF6F1";
+var HIGHLIGHT_STROKE = 1.75;
+var HIGHLIGHT_DOT_R = 7.5;
 function renderCard(x, y, w, ev, titleSize) {
   const ts = toneStyle(ev.tone);
+  const highlighted = !!ev.highlight;
+  const border = highlighted ? HIGHLIGHT_BORDER : ts.border;
+  const strokeWidth = highlighted ? HIGHLIGHT_STROKE : ts.strokeWidth;
+  const fill = highlighted ? HIGHLIGHT_HEADER_TINT : ts.fill;
   const padX = 8;
   const dateLines = wrapTextLines(ev.date, w - padX * 2, 10, { bold: true, maxLines: 1 });
   const titleLines = wrapTextLines(ev.title, w - padX * 2, titleSize, { bold: true, maxLines: 3 });
@@ -2252,8 +2278,13 @@ function renderCard(x, y, w, ev, titleSize) {
   innerH = Math.max(innerH, 40);
   const parts = [];
   parts.push(
-    `<rect x="${round2(x)}" y="${round2(y)}" width="${round2(w)}" height="${round2(innerH)}" rx="5" fill="${ts.fill}" stroke="${ts.border}" stroke-width="${ts.strokeWidth}"` + (ts.dasharray ? ` stroke-dasharray="${ts.dasharray}"` : "") + `/>`
+    `<rect x="${round2(x)}" y="${round2(y)}" width="${round2(w)}" height="${round2(innerH)}" rx="5" fill="${fill}" stroke="${border}" stroke-width="${strokeWidth}"` + (!highlighted && ts.dasharray ? ` stroke-dasharray="${ts.dasharray}"` : "") + `/>`
   );
+  if (highlighted) {
+    parts.push(
+      `<rect x="${round2(x)}" y="${round2(y)}" width="${round2(w)}" height="22" rx="4" fill="${HIGHLIGHT_HEADER_TINT}" opacity="0.95"/>`
+    );
+  }
   let ty = y + 16;
   for (const line of dateLines) {
     parts.push(textEl(x + padX, ty, line, { size: 10, bold: true, fill: "#1C1917", font: "mono" }));
@@ -2268,6 +2299,13 @@ function renderCard(x, y, w, ev, titleSize) {
     ty += 12;
   }
   return { svg: parts.join(""), h: innerH };
+}
+function renderNodeDot(cx, cy, ev) {
+  if (ev.highlight) {
+    return `<circle cx="${round2(cx)}" cy="${round2(cy)}" r="${HIGHLIGHT_DOT_R}" fill="${HIGHLIGHT_BORDER}" stroke="${HIGHLIGHT_BORDER}" stroke-width="1.5"/>`;
+  }
+  const ts = toneStyle(ev.tone);
+  return `<circle cx="${round2(cx)}" cy="${round2(cy)}" r="5.5" fill="${ts.fill}" stroke="${ts.border}" stroke-width="1.5"/>`;
 }
 function renderHorizontal(spec, events, eras) {
   const size = spec.size ?? "full";
@@ -2327,10 +2365,7 @@ function renderHorizontal(spec, events, eras) {
     parts.push(
       `<line x1="${round2(x)}" y1="${round2(stemY1)}" x2="${round2(x)}" y2="${round2(stemY2)}" stroke="#1C1917" stroke-width="1.2"/>`
     );
-    const ts = toneStyle(events[i].tone);
-    parts.push(
-      `<circle cx="${round2(x)}" cy="${round2(spineY)}" r="5.5" fill="${ts.fill}" stroke="${ts.border}" stroke-width="1.5"/>`
-    );
+    parts.push(renderNodeDot(x, spineY, events[i]));
     const card = renderCard(cardX, cardY, cardW, events[i], cardTitleSize);
     parts.push(card.svg);
   }
@@ -2380,10 +2415,7 @@ function renderVertical(spec, events, eras) {
       parts.push(textEl(spineX - 12, dy, line, { size: 10, bold: true, fill: "#1C1917", anchor: "end", font: "mono" }));
       dy += 12;
     }
-    const ts = toneStyle(ev.tone);
-    parts.push(
-      `<circle cx="${round2(spineX)}" cy="${round2(y + 10)}" r="5.5" fill="${ts.fill}" stroke="${ts.border}" stroke-width="1.5"/>`
-    );
+    parts.push(renderNodeDot(spineX, y + 10, ev));
     parts.push(
       `<line x1="${round2(spineX)}" y1="${round2(y + 10)}" x2="${round2(cardX)}" y2="${round2(y + 10)}" stroke="#1C1917" stroke-width="1"/>`
     );
@@ -3098,7 +3130,7 @@ function createPlatesService(opts) {
           },
           events: {
             type: "array",
-            description: 'Events as "DATE | TITLE | DETAIL? | TONE?" (2..16).',
+            description: 'Events as "DATE | TITLE | DETAIL? | HIGHLIGHT|TONE?" (2..16). 4th segment may be a tone (accent/verified/info/muted) or a highlight flag (highlight|hint|accent|focus|true|*).',
             items: { type: "string" }
           },
           eraBands: {
@@ -3689,6 +3721,7 @@ export {
   formatNumber,
   generatePlateId,
   hatchPatternDefs,
+  isHighlightToken,
   isReservedTypstAnchorHex,
   measureTextPx,
   normalizeTone,

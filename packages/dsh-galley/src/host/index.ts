@@ -289,12 +289,15 @@ function unpinnedSessionFailure() {
 const PROVENANCE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  description: 'Optional source-grounding metadata (`{ sourceId, quoteSha256?, citation?, locator? }`).',
+  description:
+    'Optional source-grounding metadata (`{ sourceId, quoteSha256?, citation?, locator?, mode? }`). ' +
+    'Set `mode: "adapted"` for paraphrased/simplified quotes (bypasses strict verbatim body enforcement; citation renders as "Adapted from:" / "Vereinfacht nach:").',
   properties: {
     sourceId: { type: 'string' },
     quoteSha256: { type: 'string' },
     citation: { type: 'string' },
     locator: { type: 'string' },
+    mode: { type: 'string', enum: ['verbatim', 'adapted'] },
   },
   required: ['sourceId'],
 }
@@ -489,7 +492,7 @@ export function registerGalleyTools(ctx: Context): () => void {
       '(3) `dependsOn: ["b2"]` accepts block ID strings on both `insert` and `patch` (auto-snapshots `sinceHash`). ' +
       '(4) `table` accepts 2D strings with mini-markup (`headers: ["Col A","Col B"]`, `rows: [["1", "**Bold**"]]`) + optional `colWidths` (`["20%","80%"]`). ' +
       '(5) `header.fields`: accepts `{ title, subtitle, subject, meta, date, name }` (or `{ titel, untertitel, fach, klasse, datum, name }`); `fields.title` is required on `header` insert (`name: ""` renders a blank fill-in line; omit `name` when not needed). ' +
-      '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an `info | hint | warning` box with optional `title` + `body` — aliases `merksatz→info`, `tip→hint`, `danger→warning` canonicalize on save; `pageBreakBefore: true` on any block starts a new page cleanly before that block without manual height-guessing; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }`, and `patch: { slot: null }` resets to `{ mode: "full" }`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX incl. `\\stackrel`/`\\overset`/`\\longrightarrow` is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set.',
+      '(6) Block types (`8`): `header | heading | prose | source_text | task | table | callout | answer` (`prose` is unnumbered text/lead-in; `callout` renders an `info | hint | warning` box with optional `title` + `body` — aliases `merksatz→info`, `tip→hint`, `danger→warning` canonicalize on save; `pageBreakBefore: true` on any block starts a new page cleanly before that block without manual height-guessing; `op: "batch"` accepts only block ops `insert | patch | move | remove`; staged images/plates attach via `slot: { mode: "media-below" | "media-right" | "media-left", asset: { id, path, alt } }`, and `patch: { slot: null }` resets to `{ mode: "full" }`). Inline `$...$` uses Typst math (`eta`, `dot`, `frac(a, b)`, `P_("ein")`; common LaTeX incl. `\\stackrel`/`\\overset`/`\\longrightarrow` is auto-normalized), and `source_text.body` must contain only the verbatim quote when `provenance` is set unless `provenance.mode` is `"adapted"` (paraphrase / "Adapted from:" / "Vereinfacht nach:").',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -589,7 +592,8 @@ export function registerGalleyTools(ctx: Context): () => void {
   register({
     name: 'galley_annotate',
     description:
-      'Add / list / resolve / unresolve a non-printing margin note anchored to a block (shown in the Galley pane, never printed on the PDF).',
+      'Add / list / edit / remove / resolve / unresolve a non-printing margin note anchored to a block (shown in the Galley pane, never printed on the PDF). ' +
+      '`edit` updates body/provenance in-place on annotationId (preserves id/blockId/createdAtRev); `remove` deletes annotationId.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -597,7 +601,7 @@ export function registerGalleyTools(ctx: Context): () => void {
         cwd: { type: 'string', description: 'Optional project working directory (defaults to session cwd).' },
         packetId: { type: 'string', description: 'Omit to use the active packet.' },
         blockId: { type: 'string' },
-        action: { type: 'string', enum: ['add', 'list', 'resolve', 'unresolve'] },
+        action: { type: 'string', enum: ['add', 'list', 'edit', 'remove', 'resolve', 'unresolve'] },
         body: INLINE_BODY_SCHEMA,
         provenance: PROVENANCE_SCHEMA,
         annotationId: { type: 'string' },

@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-plates'
-export const VERSION = '0.1.3'
+export const VERSION = '0.1.4'
 
 export interface HealthProbe {
   ok: true

@@ -32,7 +32,7 @@ describe('timeline renderer', () => {
       orientation: 'horizontal',
       events: [
         '1815 | Congress of Vienna | Restored monarchies',
-        '1848 | Revolutions | Liberal uprisings | accent',
+        '1848 | Revolutions | Liberal uprisings | muted',
         '1866 | Königgrätz | Prussia defeats Austria | verified',
         '1871 | Empire | Versailles proclamation | info',
       ],
