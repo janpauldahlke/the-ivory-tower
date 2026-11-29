@@ -4,19 +4,19 @@
 1. **SCOPE EVERY SEARCH TO YOUR TARGET PACKAGE:**
    - **NEVER** run repo-wide `glob("**/*")` or unscoped `grep` at the monorepo root.
    - Always pass `path: "packages/<target-brick>"` to `glob`, `grep`, and `read`.
-   - Do **NOT** trawl sibling `packages/*/src/` or `../deepseek-harness` unless the operator explicitly assigns a cross-package contract task.
+   - Do **NOT** trawl sibling `packages/*/src/` or `../deepseek-harness` unless explicitly assigned a cross-package contract task.
 2. **READ THE SINGLE CONTRACT DOC, NOT SIBLING CODE:**
    - Upstream `dsh` (`0.2.2-rc.5`) Cordis, tool schema, GBNF, waterfall, HTTP, and UI-slot rules: [`docs/agent/DSH_PLUGIN_CONTRACT.md`](./docs/agent/DSH_PLUGIN_CONTRACT.md)
-   - Studio workflow, Two-Layer Law, KV-cache & hermetic test rules: [`docs/agent/STUDIO-WORKFLOW.md`](./docs/agent/STUDIO-WORKFLOW.md)
-   - Cross-organ TypeScript seam contracts: [`lib/index.d.ts`](./lib/index.d.ts) (mirrored in [`docs/agent/STUDIO_CONTRACTS.d.ts`](./docs/agent/STUDIO_CONTRACTS.d.ts))
-3. **HISTORICAL QUARANTINE (`DO NOT READ`):**
-   - **NEVER** read `archive/`, `reviews/`, or `migration/baseline/` during feature/bug work — they are frozen historical artifacts superseded by shipped code and [`ARCHITECTURE.md`](./ARCHITECTURE.md).
-   - **NEVER** grep inside `packages/*/lib/` (compiled bundles + sourcemaps tracked for git/tarball parity).
+   - Studio workflow, Two-Layer Law, new-leaf scaffolding & `pnpm publish` rules: [`docs/agent/STUDIO-WORKFLOW.md`](./docs/agent/STUDIO-WORKFLOW.md)
+   - Cross-organ TypeScript seam contracts: [`lib/index.d.ts`](./lib/index.d.ts)
+3. **OFF-LIMITS DIRECTORIES (`DO NOT READ`):**
+   - **NEVER** search inside `packages/*/lib/` (compiled bundles + sourcemaps tracked for git/tarball parity).
+   - **NEVER** read gitignored `operator/` unless the operator explicitly references `@operator/...` in the prompt.
 
 ## 1. Sacred Ports, Processes & Release Bans
-- **Sacred Ports:** **NEVER** stop, restart, or probe-flood **`:3080`** (live coder GUI), **`:3088`** (live Studio), **`:8080`** (`llama-server`), or **`:11434`** (`ollama`).
+- **Sacred Ports:** **NEVER** stop, restart, or probe-flood **`:3080`** (live coder GUI), **`:3088`** (live Studio), **`:8080`** (`llama-server`), or **`:11434`** (`ollama`) unless explicitly asked by the operator.
 - **Process Safety:** **NEVER** run `pkill node` or `pkill dsh`. **NEVER** invoke the `plugin_manager` tool.
-- **Air-Gapped Smoke Port:** Use **`:3090`** exclusively with an isolated `DSH_HOME`, killing only the exact child `$!` PID spawned.
+- **Air-Gapped Smoke Port:** Use **`:3090`** exclusively via `./scripts/boot-3090.sh packages/<brick>`, killing only the exact child `$!` PID spawned.
 - **No Autonomous Release:** **NEVER** run `git push`, `npm publish`, or `pnpm publish` without explicit operator instruction in that turn. Always pack workspace bricks with **`pnpm pack`** (never plain `npm pack`, which leaves `"workspace:*"` unrewritten).
 
 ## 2. Canonical Package Map & Inner-Loop Commands
@@ -34,11 +34,9 @@
 | `packages/dsh-compaction-studio` | Control | `llm/stream` compaction | `pnpm --filter dsh-compaction-studio test` |
 | `packages/dsh-ivory-shell` | Shell | `ctx.ivoryShell` | `pnpm --filter dsh-ivory-shell test` |
 
-- **Whole-Workspace Gate:** `npm test && pnpm run build:packages && pnpm run test:packages`
+- **Whole-Workspace Gate:** `npm test && pnpm run build && pnpm run test:packages`
+- **Start / Sync Local Studio (`:3088`, Zero Symlinks):** `pnpm start` *(or `local-ivory`)*
 
-## 3. Long-Horizon State & Tech-Talk Telemetry
+## 3. Long-Horizon State
 - If `.dsh/task-status-inject.md` exists in the active `cwd`, treat it as binding task state and update via `status_*` tools.
-- After committing a completed slice, log actuals from repo root (single-quote `--notes`):
-  ```sh
-  node studio-kit/metrics/log-slice.mjs --brick <pkg> --slice <id> --engine <carbon|cursor-auto|qwen38-local> --wall-min <N> --tests <INCREMENTAL_N> --usd <N> --notes '...'
-  ```
+- If `operator/metrics/log-slice.mjs` is present locally, log completed slices only when requested.

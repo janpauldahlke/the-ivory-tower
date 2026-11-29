@@ -1,4 +1,4 @@
-# The Ivory Tower — Studio Workflow & Monorepo House Rules
+# The Ivory Tower — Studio Workflow & Monorepo Packaging Rules
 
 Canonical workflow rules for all `packages/dsh-*` organs inside `the-ivory-tower`. Pair with [`/AGENTS.md`](../../AGENTS.md) and [`DSH_PLUGIN_CONTRACT.md`](./DSH_PLUGIN_CONTRACT.md).
 
@@ -15,21 +15,38 @@ Canonical workflow rules for all `packages/dsh-*` organs inside `the-ivory-tower
    - Never mutate `systemPrompt` or `tools[]` mid-conversation. Dynamic context rides `agent/pre-step` tail deltas (`0` messages spliced when state is unchanged).
 4. **Hermetic Testability (`node --test` in `< 500 ms`):**
    - Core engines (stores, SQLite FTS5, parsers, SVG compilers, HTTP dispatchers) compile as standalone `.mjs` modules in `build.mjs` (`modules: [...]`) with **zero `@deepseek-ai/*` runtime imports** so `pnpm --filter <pkg> test` runs in `< 500 ms` under plain `node --test` with real stores/compilers.
-5. **Tarball & `lib/` Discipline:**
+5. **Zero-Symlink Tarball & `lib/` Discipline:**
    - `packages/<pkg>/lib/` is tracked in git so git/tarball installs work cleanly, while hidden from Cursor search via `.cursorignore`.
    - Always rebuild (`pnpm --filter <pkg> run build`) before committing `src/` changes so `lib/` stays byte-synced with `src/`.
-   - Always pack workspace packages via **`pnpm pack`** (rewrites `"dsh-build-tools": "workspace:*"` → concrete version inside `.tgz`).
+   - Always pack workspace packages via **`pnpm pack`** (`pnpm start` and `./scripts/boot-3090.sh` do this automatically).
 
 ---
 
-## 2. Three-Engine Division of Labor & Telemetry
+## 2. Creating & Publishing a Leaf Package Inside the Monorepo (No Separate Git Repo)
 
-- **Lane 1 — Frontier (`Carbon`):** Freezes cross-organ contracts (`lib/index.d.ts` / `src/shared/types.ts`), designs tricky Cordis/UI-slot seams, authors scoped task briefs, and runs adversarial `git diff` reviews. **Decides and reviews; never loops on mechanical debugging.**
-- **Lane 2 — `Cursor Auto`:** Scoped single-package TypeScript implementation + fast `pnpm --filter <pkg> test` inner loops inside path-fenced `.cursor/rules/<pkg>.mdc`.
-- **Lane 3 — Local `Qwen3.8-27B` / `Qwen3.6-35B-A3B`:** Self-contained pure-Node modules, SVG/fixture generation, and live `:3088` / `:3090` tool dogfooding. Batch parallel reads/searches in single steps!
-- **Record Telemetry After Every Landed Slice (Run from Monorepo Root):**
-  ```sh
-  node studio-kit/metrics/log-slice.mjs \
-    --brick <pkg-name> --slice <slice-id> --engine <carbon|cursor-auto|qwen38-local> \
-    --wall-min <N> --tests <INCREMENTAL_NEW_TESTS> --usd <0.00> --notes '...'
-  ```
+Inside this `pnpm` monorepo, **you never run `git init` or create separate GitHub repositories for new leaves.** Every leaf lives under `packages/dsh-<name>/`, shares the root `.git` repository, and publishes independently to npm.
+
+### A. Scaffold a Brand-New Leaf (`packages/dsh-<name>`)
+```sh
+pnpm run new-brick dsh-my-leaf -- --desc "Short English description" --title "My leaf"
+pnpm install
+pnpm --filter dsh-my-leaf test
+```
+- Creates `packages/dsh-my-leaf/` wired to `"dsh-build-tools": "workspace:*"`, `"repository": { "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git", "directory": "packages/dsh-my-leaf" }`, and `.cursor/rules/dsh-my-leaf.mdc`.
+- Commit normally at the monorepo root: `git add packages/dsh-my-leaf .cursor/rules/dsh-my-leaf.mdc pnpm-lock.yaml && git commit -m "feat(my-leaf): scaffold M0 package"`.
+- *(Optional)* To include the new leaf in the local `:3088` Studio launcher, append `dsh-my-leaf` to `STUDIO_RUNTIME_BRICKS` in [`scripts/start-studio.sh`](../../scripts/start-studio.sh).
+
+### B. Publish a New or Updated Leaf to npm (`pnpm --filter <pkg> publish`)
+> **CRITICAL:** Always use **`pnpm --filter <pkg> publish`** (NEVER plain `npm publish`!). `pnpm publish` automatically rewrites `"dsh-build-tools": "workspace:*"` → `"0.2.0"` inside the published tarball manifest, whereas `npm publish` leaves `"workspace:*"` broken on npm!
+
+1. Ensure the working tree at monorepo root is clean (`git status` empty — or pass `--no-git-checks` if intentionally testing with local notes).
+2. Verify build, tests, and dry-run tarball contents:
+   ```sh
+   pnpm --filter dsh-my-leaf run prepublishOnly
+   (cd packages/dsh-my-leaf && pnpm pack --dry-run)
+   ```
+3. Publish **only that single leaf** to npm (prompts for your npm 2FA OTP in terminal, or pass `--otp=123456`):
+   ```sh
+   pnpm --filter dsh-my-leaf publish --access public
+   ```
+   *(Works identically for both brand-new `0.1.0` first-time npm packages and version bumps like `0.1.3` → `0.1.4` on existing bricks — zero other packages in the monorepo are published or touched!)*

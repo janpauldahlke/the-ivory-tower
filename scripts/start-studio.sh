@@ -1,0 +1,235 @@
+#!/bin/sh
+# The Ivory Tower — Zero-Symlink Monorepo Studio Launcher (`pnpm start` / `local-ivory`).
+#
+# Architecture:
+# 1. Builds all workspace packages (`packages/*`) in < 1.5s (unless `--no-build`).
+# 2. Computes a deterministic SHA-256 over all 9 Studio bricks' built artifacts in `packages/*`.
+#    - If any brick changed (or `--sync` / `--fresh` / `--sync-packages` was passed), packs fresh
+#      `.tgz` tarballs via `pnpm pack` (rewriting `"workspace:*"` -> concrete versions) and installs
+#      them into `$DSH_IVORY_HOME/profiles/web` with ZERO symlinks.
+#    - If already in sync, skips reinstall and boots `:3088` immediately in ~1s!
+# 3. Preserves existing `~/.dsh-ivory/cordis.patch.yml` & `~/.dsh-ivory/profiles/web/cordis.patch.yml`
+#    (including `akqui-litellm` compaction & `modelPolicies`). On a brand-new `DSH_IVORY_HOME`,
+#    auto-seeds from `operator/profiles/*.cordis.patch.yml` when present (or clean local defaults).
+#
+# Usage:
+#   pnpm start                     # (or `local-ivory`) build if needed, auto-sync if changed, boot :3088
+#   pnpm start -- --no-open        # boot :3088 without opening browser tab
+#   ./scripts/start-studio.sh --sync-packages   # force rebuild + repack + install 9 tarballs, then exit
+#   ./scripts/start-studio.sh --dump-config     # print composed Cordis config for :3088
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+MONOREPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+SOURCE_DSH_HOME="${HOME}/.dsh"
+IVORY_HOME="${DSH_IVORY_HOME:-${HOME}/.dsh-ivory}"
+COURSES_ROOT="${IVORY_COURSES_ROOT:-${HOME}/IvoryTower/Courses}"
+TARBALL_DIR="${IVORY_HOME}/tarballs"
+SYNC_STAMP_FILE="${TARBALL_DIR}/.monorepo-sync.sha256"
+PORT="${IVORY_PORT:-3088}"
+
+STUDIO_RUNTIME_BRICKS="
+  dsh-galley
+  dsh-galley-templates
+  dsh-web-missions
+  dsh-web-discovery
+  dsh-fundus
+  dsh-plates
+  dsh-compaction-studio
+  dsh-ivory-shell
+  dsh-regisseur
+"
+
+FORCE_SYNC=0
+SYNC_ONLY=0
+SKIP_BUILD=0
+DUMP_CONFIG=0
+
+# Parse leading studio flags while preserving remaining DSH CLI flags (e.g. --no-open)
+REST_ARGS=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --sync|--fresh)
+      FORCE_SYNC=1
+      shift
+      ;;
+    --sync-packages)
+      FORCE_SYNC=1
+      SYNC_ONLY=1
+      shift
+      ;;
+    --no-build)
+      SKIP_BUILD=1
+      shift
+      ;;
+    --dump-config)
+      DUMP_CONFIG=1
+      shift
+      break
+      ;;
+    --)
+      shift
+      break
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+mkdir -p "$IVORY_HOME/profiles/web" "$COURSES_ROOT" "$TARBALL_DIR"
+chmod 700 "$IVORY_HOME"
+
+# 1. Seed credentials & env once as real files (cp -p, NEVER ln -s)
+if [ -f "$SOURCE_DSH_HOME/.credentials.yaml" ] && [ ! -f "$IVORY_HOME/.credentials.yaml" ]; then
+  cp -p "$SOURCE_DSH_HOME/.credentials.yaml" "$IVORY_HOME/.credentials.yaml"
+  chmod 600 "$IVORY_HOME/.credentials.yaml"
+fi
+if [ -f "$SOURCE_DSH_HOME/.env" ] && [ ! -f "$IVORY_HOME/.env" ]; then
+  cp -p "$SOURCE_DSH_HOME/.env" "$IVORY_HOME/.env"
+  chmod 600 "$IVORY_HOME/.env"
+fi
+
+# 2. Seed home & web-profile cordis.patch.yml ONLY when absent (never clobbers live config!)
+#    Prefers operator/profiles/* (preserving akqui-litellm compaction & modelPolicies) when present.
+if [ ! -f "$IVORY_HOME/cordis.patch.yml" ]; then
+  if [ -f "$MONOREPO_ROOT/operator/profiles/dsh-ivory-home.cordis.patch.yml" ]; then
+    cp -p "$MONOREPO_ROOT/operator/profiles/dsh-ivory-home.cordis.patch.yml" "$IVORY_HOME/cordis.patch.yml"
+  else
+    cat > "$IVORY_HOME/cordis.patch.yml" <<'YAML'
+- id: llm-pi-ai
+  config:
+    providers:
+      openrouter:
+        displayName: OpenRouter
+        apiKeyEnv: OPENROUTER_API_KEY
+        api: openai-completions
+        baseURL: https://openrouter.ai/api/v1
+YAML
+  fi
+fi
+
+if [ ! -f "$IVORY_HOME/profiles/web/cordis.patch.yml" ] && [ -f "$MONOREPO_ROOT/operator/profiles/dsh-ivory-web.cordis.patch.yml" ]; then
+  cp -p "$MONOREPO_ROOT/operator/profiles/dsh-ivory-web.cordis.patch.yml" "$IVORY_HOME/profiles/web/cordis.patch.yml"
+  chmod 600 "$IVORY_HOME/profiles/web/cordis.patch.yml"
+fi
+
+# 3. Build workspace packages from monorepo source
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  echo "[ivory-studio] building monorepo packages..."
+  pnpm --dir "$MONOREPO_ROOT" run build:packages
+fi
+
+# 4. Compute deterministic SHA-256 across all 9 Studio bricks' publishable artifacts
+compute_monorepo_fingerprint() {
+  MONOREPO_ROOT="$MONOREPO_ROOT" node -e '
+    const crypto = require("node:crypto");
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const root = process.env.MONOREPO_ROOT;
+    const bricks = [
+      "dsh-galley",
+      "dsh-galley-templates",
+      "dsh-web-missions",
+      "dsh-web-discovery",
+      "dsh-fundus",
+      "dsh-plates",
+      "dsh-compaction-studio",
+      "dsh-ivory-shell",
+      "dsh-regisseur",
+    ];
+    const h = crypto.createHash("sha256");
+    const walk = (dir) => {
+      if (!fs.existsSync(dir)) return;
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(full);
+        else if (ent.isFile() && !ent.name.endsWith(".map")) {
+          h.update(path.relative(root, full));
+          h.update(fs.readFileSync(full));
+        }
+      }
+    };
+    for (const b of bricks) {
+      const pdir = path.join(root, "packages", b);
+      for (const rel of ["package.json", "cordis.patch.yml", "icon.svg"]) {
+        const fp = path.join(pdir, rel);
+        if (fs.existsSync(fp)) {
+          h.update(path.relative(root, fp));
+          h.update(fs.readFileSync(fp));
+        }
+      }
+      walk(path.join(pdir, "lib"));
+      walk(path.join(pdir, "locale"));
+    }
+    process.stdout.write(h.digest("hex"));
+  '
+}
+
+all_bricks_installed() {
+  [ -f "$IVORY_HOME/profiles/web/package.json" ] || return 1
+  for pkg in $STUDIO_RUNTIME_BRICKS; do
+    [ -f "$IVORY_HOME/profiles/web/node_modules/$pkg/lib/index.js" ] || return 1
+  done
+  return 0
+}
+
+sync_tarball_packages() {
+  target_sha="$1"
+  rm -f "${TARBALL_DIR:?}"/*.tgz
+  set --
+  for pkg in $STUDIO_RUNTIME_BRICKS; do
+    pkg_dir="$MONOREPO_ROOT/packages/$pkg"
+    if [ ! -f "$pkg_dir/lib/index.js" ]; then
+      echo "[ivory-studio] ERROR: missing built $pkg_dir/lib/index.js" >&2
+      exit 1
+    fi
+    echo "[ivory-studio] packing packages/$pkg -> $TARBALL_DIR"
+    tgz_path=$(cd "$pkg_dir" && pnpm pack --pack-destination "$TARBALL_DIR" | tail -n 1)
+    rm -rf "${IVORY_HOME:?}/profiles/web/node_modules/${pkg:?}"
+    set -- "$@" "$tgz_path"
+  done
+
+  echo "[ivory-studio] installing $# fresh monorepo tarballs into $IVORY_HOME/profiles/web (zero symlinks)..."
+  env -u DSH_WEB_URL -u DSH_SHELL -u DSH_SESSION_ID -u DSH_PROFILE -u DSH_PROFILE_DIR \
+    DSH_HOME="$IVORY_HOME" dsh plugin --profile web add "$@"
+
+  # Assert zero top-level symlinks crept into $IVORY_HOME
+  bad_links=$(find "$IVORY_HOME" -maxdepth 3 -type l 2>/dev/null || true)
+  if [ -n "$bad_links" ]; then
+    echo "[ivory-studio] ERROR: unexpected symlinks in $IVORY_HOME:" >&2
+    echo "$bad_links" >&2
+    exit 1
+  fi
+
+  printf "%s\n" "$target_sha" > "$SYNC_STAMP_FILE"
+  echo "[ivory-studio] synced 9/9 monorepo bundles cleanly (fingerprint: $(printf '%.12s' "$target_sha"))."
+}
+
+CURRENT_SHA="$(compute_monorepo_fingerprint)"
+STAMP_SHA=""
+if [ -f "$SYNC_STAMP_FILE" ]; then
+  STAMP_SHA="$(cat "$SYNC_STAMP_FILE" 2>/dev/null || true)"
+fi
+
+if [ "$FORCE_SYNC" -eq 1 ] || [ "$CURRENT_SHA" != "$STAMP_SHA" ] || ! all_bricks_installed; then
+  sync_tarball_packages "$CURRENT_SHA"
+else
+  echo "[ivory-studio] 9/9 monorepo bundles up-to-date ($(printf '%.12s' "$CURRENT_SHA")); skipping reinstall."
+fi
+
+if [ "$SYNC_ONLY" -eq 1 ]; then
+  exit 0
+fi
+
+unset LLAMA_API_KEY LLAMA_API_KEY_FILE
+
+if [ "$DUMP_CONFIG" -eq 1 ]; then
+  exec env -u DSH_WEB_URL -u DSH_SHELL -u DSH_SESSION_ID -u DSH_PROFILE -u DSH_PROFILE_DIR \
+    IVORY_COURSES_ROOT="$COURSES_ROOT" \
+    DSH_HOME="$IVORY_HOME" dsh --profile web --dump-config "$@"
+fi
+
+exec env -u DSH_WEB_URL -u DSH_SHELL -u DSH_SESSION_ID -u DSH_PROFILE -u DSH_PROFILE_DIR \
+  IVORY_COURSES_ROOT="$COURSES_ROOT" \
+  DSH_HOME="$IVORY_HOME" dsh web --port "$PORT" "$@"

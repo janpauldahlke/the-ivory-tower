@@ -71,13 +71,13 @@ describe('the-ivory-tower umbrella package', () => {
     )
   })
 
-  it('whitelists only public code & architecture docs in package.json files (hiding internal reviews/metrics/backlog)', () => {
+  it('whitelists only public code & README in package.json files (hiding internal operator/packages/scripts)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     assert.equal(pkg.name, 'the-ivory-tower')
     assert.equal(pkg.version, '0.1.0')
-    assert.deepEqual(pkg.files, ['lib', 'README.md', 'ARCHITECTURE.md', 'LICENSE'])
-    for (const internal of ['reviews', 'metrics', 'BACKLOG.md', 'MONOREPO_MIGRATION.md', 'studio-kit']) {
-      assert.equal(pkg.files.includes(internal), false, `${internal} must not ship in npm tarball`)
+    assert.deepEqual(pkg.files, ['lib', 'README.md', 'LICENSE'])
+    for (const internal of ['operator', 'ARCHITECTURE.md', 'BACKLOG.md', 'packages', 'scripts', 'docs']) {
+      assert.equal(pkg.files.includes(internal), false, `${internal} must not ship in root npm tarball`)
     }
   })
 })

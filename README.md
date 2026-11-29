@@ -2,8 +2,15 @@
 
 > **Umbrella Contracts & Organ Manifest (`v0.1.0`)** — turning **[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)** (`dsh` `0.2.2-rc.5`) into a **Document, Research & Visual Co-Authoring Studio** via nine composable, zero-fork Cordis (`dsh-*`) bundles.
 
-- **Shipped system topology, protocol edges & storage layout:** **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**
 - **Source repository:** **[`github.com/janpauldahlke/the-ivory-tower`](https://github.com/janpauldahlke/the-ivory-tower)**
+
+### Monorepo Quickstart
+
+```sh
+pnpm install           # install & build all 10 Studio workspace packages
+pnpm run test:packages # run all hermetic test & smoke suites (< 2.5s)
+pnpm start             # pack fresh tarballs (if changed) into ~/.dsh-ivory & boot Studio on :3088
+```
 
 ---
 

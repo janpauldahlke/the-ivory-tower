@@ -19,7 +19,6 @@
   "files": [
     "lib",
     "README.md",
-    "ARCHITECTURE.md",
     "LICENSE"
   ],
   "repository": {
@@ -34,10 +33,13 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.mjs\"",
+    "start": "./scripts/start-studio.sh",
+    "sync:studio": "./scripts/start-studio.sh --sync-packages",
+    "build": "pnpm run build:packages",
     "build:packages": "pnpm --filter \"./packages/*\" --if-present run build && pnpm --filter dsh-build-tools --if-present run typecheck",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "test:packages": "pnpm --filter \"./packages/*\" --workspace-concurrency=1 --if-present run test && pnpm --filter dsh-web-missions --if-present run smoke",
-    "verify:pack": "node migration/compare-pack.mjs",
+    "new-brick": "node ./scripts/new-brick.mjs",
     "prepublishOnly": "npm test"
   },
   "packageManager": "pnpm@11.28.5",

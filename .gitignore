@@ -22,7 +22,8 @@ ENV.md
 STATUS.md
 **/STATUS.md
 
-# Local untracked agent task scratchpads (root AGENTS.md & docs/agent/ ARE tracked)
+# Private operator cockpit (backlog, architecture, reviews, metrics, profiles, archives — never public)
+/operator/
 /agent/
 packages/*/agent/
 packages/*/agents/

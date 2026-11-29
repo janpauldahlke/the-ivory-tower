@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Ivory Tower Monorepo — Welder Survival Fence
 
-1. **Path-Scoped Search Only:** NEVER run unscoped `glob` or `grep` across the monorepo root. Always pass `packages/<target-pkg>` as the search path. NEVER search inside `packages/*/lib/`, `archive/`, `reviews/`, or `migration/baseline/`.
+1. **Path-Scoped Search Only:** NEVER run unscoped `glob` or `grep` across the monorepo root. Always pass `packages/<target-pkg>` as the search path. NEVER search inside `packages/*/lib/` or gitignored `operator/`.
 2. **Canonical Contract Docs (Read Once, Never Grep Siblings):**
    - Upstream `dsh` (`0.2.2-rc.5`) Cordis, JSON Schema, Two-Shape GBNF, waterfall `return next()`, HTTP, and UI-slot rules: `docs/agent/DSH_PLUGIN_CONTRACT.md`
    - Cross-organ TypeScript seam interfaces: `lib/index.d.ts`
