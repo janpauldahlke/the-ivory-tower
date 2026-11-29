@@ -1,0 +1,144 @@
+# ── Strip developer / shell / coder chrome from dsh-web-app ──────────────────
+
+- id: ui-brand-official
+  disabled: true
+
+- id: terminal-controller
+  disabled: true
+
+- id: ui-sidebar-terminal
+  disabled: true
+
+- id: ui-sidebar-files
+  disabled: true
+
+- id: open-in-app
+  disabled: true
+
+- id: ui-open-in-app
+  disabled: true
+
+- id: ui-settings-shell
+  disabled: true
+
+- id: harness-dev-context
+  disabled: true
+
+- id: ui-plugin-manager
+  disabled: true
+
+- id: ui-trajectory
+  disabled: true
+
+- id: ui-settings-web-search
+  disabled: true
+
+- id: ui-settings-subagent
+  disabled: true
+
+- id: ui-settings-agent-loop
+  disabled: true
+
+- id: web-search-deepseek
+  disabled: true
+
+- id: web-deepseek-api
+  disabled: true
+
+- id: web-fetch-http
+  disabled: true
+
+- id: web
+  disabled: true
+
+# Enable lazy in-memory SQLite FTS session search on first query.
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
+
+# ── Disable all four built-in coder agent presets ────────────────────────────
+
+- id: preset-standard
+  disabled: true
+
+- id: preset-ptc
+  disabled: true
+
+- id: preset-minimal
+  disabled: true
+
+- id: preset-cordis
+  disabled: true
+
+# Point the preset registry to the sole clean Studio preset.
+- id: agent-preset-registry
+  config:
+    default: studio
+
+# ── Insert preset-studio and dsh-ivory-shell ─────────────────────────────────
+
+- insert:
+    - id: preset-studio
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: studio
+        name: Studio
+        description: Calm document, research, and curriculum co-authoring studio without shell access.
+        order: 0
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a meticulous editorial, research, and curriculum co-authoring partner
+                working in a structured document studio. Collaborate as a sharp peer: keep prose
+                clear, verify primary sources, respect page budgets and house style, and prefer
+                dedicated studio tools (such as galley and archive tools) when available. Never
+                write or edit files inside .dsh/ directly via filesystem tools. Always write all
+                visible intermediate step updates and final replies in the user's prompt language
+                (e.g., stay strictly in German when prompted in German, even after reading English
+                tool outputs).
+              complete: true
+              includeRuntimeContext: false
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  headroomTokens: 8192
+                  maxTokens: 12288
+                  thresholdRatio: 0.75
+                  retainRatio: 0.18
+                  compactionRetries: 2
+                  maxOverflowRetries: 2
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 12288
+                  headChars: 6144
+                  tailChars: 1536
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+
+    - id: dsh-ivory-shell
+      name: dsh-ivory-shell

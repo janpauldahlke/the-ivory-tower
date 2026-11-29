@@ -1,0 +1,2276 @@
+window.__ModuleLoader__.load({ id: "dsh-ivory-shell", factory: (require) => {
+var module = { exports: {} }; var exports = module.exports;
+"use strict";
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/client/index.tsx
+var index_exports = {};
+__export(index_exports, {
+  AUTO_FOLLOW_STORAGE_KEY: () => AUTO_FOLLOW_STORAGE_KEY,
+  apply: () => apply,
+  createIvoryDeskStore: () => createIvoryDeskStore,
+  createStatusBar: () => createStatusBar,
+  createStudioShelf: () => createStudioShelf,
+  formatLiveStagePill: () => formatLiveStagePill,
+  inject: () => inject,
+  insertComposerMention: () => insertComposerMention,
+  isManualRightbarTabTarget: () => isManualRightbarTabTarget,
+  name: () => name,
+  openCourseConversation: () => openCourseConversation,
+  readAutoFollowPref: () => readAutoFollowPref,
+  readCurrentLocale: () => readCurrentLocale,
+  restoreMainConversationPanel: () => restoreMainConversationPanel,
+  shouldTriggerAutoFollow: () => shouldTriggerAutoFollow,
+  writeAutoFollowPref: () => writeAutoFollowPref
+});
+module.exports = __toCommonJS(index_exports);
+
+// src/shared/types.ts
+var PLUGIN = "dsh-ivory-shell";
+var VERSION = "0.1.2";
+var API_ROUTES = Object.freeze({
+  STATUS: "/api/ivory-shell/status",
+  COURSES: "/api/ivory-shell/courses",
+  DESK: "/api/ivory-shell/desk",
+  SELECT_PACKET: "/api/ivory-shell/select-packet",
+  REVEAL: "/api/ivory-shell/reveal"
+});
+
+// src/shared/i18n.ts
+var EN_MESSAGES = Object.freeze({
+  // Shelf header & courses
+  coursesLabel: "Courses",
+  newCourseButton: "+ New course",
+  newCoursePlaceholder: "Course title\u2026",
+  createCourseAction: "Create",
+  cancelAction: "Cancel",
+  newSessionButton: "+ New",
+  documentsHeading: "DOCUMENTS",
+  conversationsHeading: "CONVERSATIONS",
+  sourcesHeading: "SOURCES",
+  unitPlanHeading: "UNIT PLAN",
+  companionHeading: "STUDIO",
+  noDocumentsYet: "No documents yet",
+  noConversationsYet: "No conversations yet",
+  untitledConversation: "New conversation",
+  externalWorkspaceBadge: "External folder",
+  expandShelfLabel: "Open studio shelf",
+  openFolderTooltip: "Open exports folder",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Working\u2026 \xB7 Chats open to read",
+  turnBusyBackgroundPill: "Working in background \xB7 Jump to active",
+  turnBusyTooltip: "You can browse other conversations freely; starting new turns is paused until the active turn finishes or is stopped.",
+  readOnlyWhileBusyBanner: "Another conversation is running \u2014 read-only until it finishes.",
+  jumpToActiveAction: "Jump to active",
+  // Paper Start Desk
+  startDeskEyebrow: "Studio Desk",
+  startDeskHeading: "Start a new piece",
+  startDeskSubheading: "Draft, verify, and typeset structured documents in {course}.",
+  continueHeading: "Continue",
+  filterPlaceholder: "Filter documents or templates\u2026",
+  noMatchingItems: "No matching templates or documents.",
+  openWorkbenchAction: "Open workbench",
+  // Staged Review Banner
+  stagedBannerSingle: "Nothing was overwritten. 1 draft awaits your hand.",
+  stagedBannerPlural: "Nothing was overwritten. {count} drafts await your hand.",
+  stagedBannerChanges: "Nothing was overwritten. {count} staged changes await your review.",
+  reviewAction: "Review",
+  // Quiet Status Bar & Document Dots
+  statusReady: "Ready",
+  statusWorking: "Working\u2026",
+  statusStagedCount: "{count} staged",
+  statusStale: "stale",
+  statusClean: "clean",
+  statusDraft: "draft",
+  statusPages: "{pages}pp",
+  generalCourseTitle: "General",
+  stageWebMission: "\u{1F50D} Web Mission \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Plates \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Follow",
+  followTooltip: "Auto-follow active studio organ in right sidebar (pauses if you click a tab manually)"
+});
+var DE_MESSAGES = Object.freeze({
+  // Shelf header & courses
+  coursesLabel: "Kurse",
+  newCourseButton: "+ Neuer Kurs",
+  newCoursePlaceholder: "Kurstitel\u2026",
+  createCourseAction: "Anlegen",
+  cancelAction: "Abbrechen",
+  newSessionButton: "+ Neu",
+  documentsHeading: "DOKUMENTE",
+  conversationsHeading: "GESPR\xC4CHE",
+  sourcesHeading: "QUELLEN",
+  unitPlanHeading: "REIHENPLAN",
+  companionHeading: "STUDIO",
+  noDocumentsYet: "Noch keine Dokumente",
+  noConversationsYet: "Noch keine Gespr\xE4che",
+  untitledConversation: "Neues Gespr\xE4ch",
+  externalWorkspaceBadge: "Externer Ordner",
+  expandShelfLabel: "Studio-Regal \xF6ffnen",
+  openFolderTooltip: "Export-Ordner \xF6ffnen",
+  // Turn-Busy & Read-Anywhere Single-Flight Lock
+  turnBusyPill: "Arbeitet\u2026 \xB7 Gespr\xE4che frei lesbar",
+  turnBusyBackgroundPill: "L\xE4uft im Hintergrund \xB7 Zum aktiven Gespr\xE4ch",
+  turnBusyTooltip: "Du kannst andere Gespr\xE4che frei lesen; neue Anfragen pausieren, bis die laufende Antwort fertig oder gestoppt ist.",
+  readOnlyWhileBusyBanner: "Ein anderes Gespr\xE4ch arbeitet gerade \u2014 schreibgesch\xFCtzt bis zum Abschluss.",
+  jumpToActiveAction: "Zum aktiven",
+  // Paper Start Desk
+  startDeskEyebrow: "Studio-Schreibtisch",
+  startDeskHeading: "Neues Vorhaben starten",
+  startDeskSubheading: "Entwirf, pr\xFCfe und setze strukturierte Dokumente in {course}.",
+  continueHeading: "Weiterarbeiten",
+  filterPlaceholder: "Dokumente oder Vorlagen filtern\u2026",
+  noMatchingItems: "Keine passenden Vorlagen oder Dokumente.",
+  openWorkbenchAction: "Werkbank \xF6ffnen",
+  // Staged Review Banner
+  stagedBannerSingle: "Nichts wurde \xFCberschrieben. 1 Entwurf wartet auf deine Pr\xFCfung.",
+  stagedBannerPlural: "Nichts wurde \xFCberschrieben. {count} Entw\xFCrfe warten auf deine Pr\xFCfung.",
+  stagedBannerChanges: "Nichts wurde \xFCberschrieben. {count} Entw\xFCrfe warten auf deine Pr\xFCfung.",
+  reviewAction: "Pr\xFCfen",
+  // Quiet Status Bar & Document Dots
+  statusReady: "Bereit",
+  statusWorking: "Arbeitet\u2026",
+  statusStagedCount: "{count} offen",
+  statusStale: "veraltet",
+  statusClean: "gepr\xFCft",
+  statusDraft: "Entwurf",
+  statusPages: "{pages} S.",
+  generalCourseTitle: "Allgemein",
+  stageWebMission: "\u{1F50D} Web-Recherche \xB7 #{step}",
+  stageFundus: "\u{1F3DB}\uFE0F Fundus \xB7 #{step}",
+  stagePlates: '\u{1F4D0} Bildtafeln \xB7 "{label}"',
+  stageGalley: "\u{1F4C4} Galley \xB7 #{step}",
+  followLabel: "\u{1F441}\uFE0F Folgen",
+  followTooltip: "Aktives Studio-Werkzeug rechts automatisch \xF6ffnen (pausiert bei manuellem Tab-Klick)"
+});
+var IVORY_MESSAGES = Object.freeze({
+  en: EN_MESSAGES,
+  de: DE_MESSAGES
+});
+var STATUS_DOT_GLYPHS = Object.freeze({
+  draft: "\u25CB",
+  staged: "\u25D0",
+  clean: "\u25CF",
+  stale: "\u25B2"
+});
+function normalizeLocale(raw) {
+  if (typeof raw === "string" && raw.trim().toLowerCase().startsWith("de")) {
+    return "de";
+  }
+  return "en";
+}
+function formatMessage(template, vars) {
+  if (!vars) return template;
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+    const val = vars[key];
+    return val === void 0 ? match : String(val);
+  });
+}
+function translate(locale, key, vars) {
+  const dict = IVORY_MESSAGES[locale] ?? IVORY_MESSAGES.en;
+  const raw = dict[key] ?? IVORY_MESSAGES.en[key];
+  return formatMessage(raw, vars);
+}
+function pickLocalized(text, locale) {
+  if (locale === "de" && typeof text.de === "string" && text.de.trim().length > 0) {
+    return text.de;
+  }
+  return text.en;
+}
+
+// src/core/theme.ts
+var IVORY_PALETTE = Object.freeze({
+  paper: Object.freeze({ light: "#FAF7F2", dark: "#23201D" }),
+  desk: Object.freeze({ light: "#EFE9DF", dark: "#191715" }),
+  surfaceHover: Object.freeze({ light: "#E6DFD3", dark: "#2D2925" }),
+  ink: Object.freeze({ light: "#1C1917", dark: "#F3EFE8" }),
+  inkMuted: Object.freeze({ light: "#57534E", dark: "#B5ADA2" }),
+  inkSubtle: Object.freeze({ light: "#8A8379", dark: "#8C8479" }),
+  line: Object.freeze({ light: "#E3DCD0", dark: "#35302B" }),
+  lineStrong: Object.freeze({ light: "#CFC6B8", dark: "#4A433C" }),
+  correction: Object.freeze({ light: "#B3402A", dark: "#E06C54" }),
+  correctionSoft: Object.freeze({ light: "#F7EAE6", dark: "#3A231E" }),
+  verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
+  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" })
+});
+var IVORY_THEME_TOKENS = Object.freeze({
+  "--dsw-alias-bg-base": IVORY_PALETTE.desk,
+  "--dsw-specific-sidebar-fill": IVORY_PALETTE.desk,
+  "--dsw-alias-bg-layer-1": IVORY_PALETTE.paper,
+  "--dsw-alias-bg-layer-2": IVORY_PALETTE.paper,
+  "--dsw-alias-card-fill": IVORY_PALETTE.paper,
+  "--dsw-specific-input-major": IVORY_PALETTE.paper,
+  "--dsw-alias-bg-overlay": IVORY_PALETTE.paper,
+  "--dsw-alias-card-fill-hover": IVORY_PALETTE.surfaceHover,
+  "--dsw-specific-sidebar-nav-item-active": IVORY_PALETTE.surfaceHover,
+  "--dsw-alias-border-l1": IVORY_PALETTE.line,
+  "--dsw-alias-border-l2": IVORY_PALETTE.line,
+  "--dsw-alias-border-l3": IVORY_PALETTE.line,
+  "--dsw-alias-border-l4": IVORY_PALETTE.lineStrong,
+  "--dsw-alias-label-primary": IVORY_PALETTE.ink,
+  "--dsw-alias-brand-primary": IVORY_PALETTE.ink,
+  "--dsw-alias-brand-text": IVORY_PALETTE.ink,
+  "--dsw-alias-button-primary-fill": IVORY_PALETTE.ink,
+  "--dsw-alias-label-secondary": IVORY_PALETTE.inkMuted,
+  "--dsw-alias-label-tertiary": IVORY_PALETTE.inkMuted,
+  "--dsw-alias-label-caption": IVORY_PALETTE.inkSubtle,
+  "--dsw-alias-state-business-primary": IVORY_PALETTE.correction,
+  "--dsw-alias-state-warn-primary": IVORY_PALETTE.correction,
+  "--dsw-alias-link": IVORY_PALETTE.correction,
+  "--dsw-alias-state-business-tertiary": IVORY_PALETTE.correctionSoft,
+  "--dsw-alias-state-warn-tertiary": IVORY_PALETTE.correctionSoft,
+  "--dsw-alias-state-success-primary": IVORY_PALETTE.verified,
+  "--dsw-alias-state-success-tertiary": IVORY_PALETTE.verifiedSoft
+});
+function buildIvoryStylesheet() {
+  return `
+:root {
+  --ivory-paper: ${IVORY_PALETTE.paper.light};
+  --ivory-desk: ${IVORY_PALETTE.desk.light};
+  --ivory-surface-hover: ${IVORY_PALETTE.surfaceHover.light};
+  --ivory-ink: ${IVORY_PALETTE.ink.light};
+  --ivory-ink-muted: ${IVORY_PALETTE.inkMuted.light};
+  --ivory-ink-subtle: ${IVORY_PALETTE.inkSubtle.light};
+  --ivory-line: ${IVORY_PALETTE.line.light};
+  --ivory-line-strong: ${IVORY_PALETTE.lineStrong.light};
+  --ivory-correction: ${IVORY_PALETTE.correction.light};
+  --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.light};
+  --ivory-verified: ${IVORY_PALETTE.verified.light};
+  --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
+  --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --ivory-radius: 6px;
+}
+
+[data-theme="dark"], .dark {
+  --ivory-paper: ${IVORY_PALETTE.paper.dark};
+  --ivory-desk: ${IVORY_PALETTE.desk.dark};
+  --ivory-surface-hover: ${IVORY_PALETTE.surfaceHover.dark};
+  --ivory-ink: ${IVORY_PALETTE.ink.dark};
+  --ivory-ink-muted: ${IVORY_PALETTE.inkMuted.dark};
+  --ivory-ink-subtle: ${IVORY_PALETTE.inkSubtle.dark};
+  --ivory-line: ${IVORY_PALETTE.line.dark};
+  --ivory-line-strong: ${IVORY_PALETTE.lineStrong.dark};
+  --ivory-correction: ${IVORY_PALETTE.correction.dark};
+  --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.dark};
+  --ivory-verified: ${IVORY_PALETTE.verified.dark};
+  --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
+}
+
+/* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
+[data-ivory-hero="true"] [class*="headline"] {
+  display: none !important;
+}
+
+.ivory-brand-name {
+  font-family: var(--ivory-font-serif);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  font-variant: small-caps;
+  color: var(--ivory-ink);
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* \u2500\u2500 Left Noun-First Studio Shelf \u2500\u2500 */
+.ivory-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 10px 14px;
+  font-family: var(--ivory-font-sans);
+  color: var(--ivory-ink);
+  font-size: 13px;
+}
+
+.ivory-shelf-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.ivory-shelf-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ivory-course-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ivory-course-select:disabled,
+.ivory-btn:disabled,
+.ivory-shelf-item:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.ivory-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.ivory-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-btn-primary {
+  background: var(--ivory-ink);
+  color: var(--ivory-paper);
+  border-color: var(--ivory-ink);
+}
+
+.ivory-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+  background: var(--ivory-ink);
+}
+
+.ivory-busy-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+  font-family: var(--ivory-font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.ivory-busy-pill-action {
+  cursor: pointer;
+}
+
+.ivory-busy-pill-action:hover {
+  opacity: 0.88;
+}
+
+.ivory-new-course-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-paper);
+}
+
+.ivory-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12.5px;
+}
+
+.ivory-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ivory-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: var(--ivory-ink-muted);
+  text-transform: uppercase;
+}
+
+.ivory-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  background: transparent;
+  font-family: var(--ivory-font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: var(--ivory-ink-muted);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ivory-shelf-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--ivory-radius);
+  background: transparent;
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ivory-shelf-item:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-shelf-item[data-active="true"] {
+  background: var(--ivory-paper);
+  border-color: var(--ivory-line);
+  font-weight: 500;
+}
+
+.ivory-shelf-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ivory-shelf-empty {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--ivory-ink-subtle);
+  font-style: italic;
+}
+
+.ivory-dot {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ivory-dot[data-status="clean"] { color: var(--ivory-verified); }
+.ivory-dot[data-status="staged"] { color: var(--ivory-correction); }
+.ivory-dot[data-status="stale"] { color: var(--ivory-correction); }
+.ivory-dot[data-status="draft"] { color: var(--ivory-ink-subtle); }
+
+.ivory-meta-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--ivory-ink-muted);
+}
+
+/* \u2500\u2500 Centered 720px Paper Start Desk \u2500\u2500 */
+.ivory-hero-wrapper {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.ivory-start-desk-shell {
+  width: 100%;
+  max-width: 720px;
+  margin: 24px auto 12px;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.ivory-start-desk-card {
+  background: var(--ivory-paper);
+  border: 1px solid var(--ivory-line);
+  border-radius: 8px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ivory-start-desk-eyebrow {
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-start-desk-title {
+  margin: 2px 0 0;
+  font-family: var(--ivory-font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ivory-ink);
+}
+
+.ivory-start-desk-sub {
+  margin: 4px 0 0;
+  font-family: var(--ivory-font-sans);
+  font-size: 13px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-starter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.ivory-starter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.ivory-starter-card:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-starter-card-title {
+  font-family: var(--ivory-font-serif);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+}
+
+.ivory-starter-card-desc {
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-continue-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ivory-continue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ivory-continue-chip:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+/* \u2500\u2500 Staged Proposals Review Banner (conversation.input.dock) \u2500\u2500 */
+.ivory-staged-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-correction);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12.5px;
+}
+
+.ivory-staged-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ivory-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+}
+
+/* Lock composer typing on idle conversations while another session streams in the background */
+div:has(> [data-ivory-readonly-lock="true"]) ~ * textarea,
+div:has([data-ivory-readonly-lock="true"]) textarea,
+form:has([data-ivory-readonly-lock="true"]) textarea {
+  pointer-events: none !important;
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}
+
+/* \u2500\u2500 Quiet Bottom Status Bar (shell.bottom) \u2500\u2500 */
+.ivory-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  padding: 0 14px;
+  border-top: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 11.5px;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.ivory-section-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ivory-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ivory-icon-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line);
+  color: var(--ivory-ink);
+}
+
+.ivory-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ivory-status-pill:hover {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-status-pill[data-active="false"] {
+  opacity: 0.58;
+  background: transparent;
+}
+
+.ivory-status-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+`.trim();
+}
+
+// src/client/deskClient.ts
+var import_react = require("react");
+
+// src/core/desk.ts
+var BUILTIN_STARTER_CARDS = Object.freeze([
+  Object.freeze({
+    id: "worksheet-handout",
+    order: 10,
+    title: Object.freeze({
+      en: "Structured Worksheet or Handout",
+      de: "Strukturiertes Arbeitsblatt oder Handout"
+    }),
+    description: Object.freeze({
+      en: "Draft a print-ready handout with clear tasks, source excerpts, and a strict page budget.",
+      de: "Entwirf ein druckfertiges Arbeitsblatt mit klaren Aufgaben, Quellenausz\xFCgen und festem Seitenbudget."
+    }),
+    prompt: Object.freeze({
+      en: "Let us create a print-ready worksheet or handout in Galley. Ask me briefly for the topic, audience, and target page count, then open a structured packet.",
+      de: "Lass uns ein druckfertiges Arbeitsblatt oder Handout in Galley erstellen. Frage mich kurz nach Thema, Lerngruppe und Zielseitenzahl und \xF6ffne dann ein strukturiertes Dokument."
+    })
+  }),
+  Object.freeze({
+    id: "unit-sequence",
+    order: 20,
+    title: Object.freeze({
+      en: "Curriculum Sequence & Rubric",
+      de: "Unterrichtsreihe & Erwartungshorizont"
+    }),
+    description: Object.freeze({
+      en: "Outline a coherent multi-session sequence with learning goals, progression, and assessment criteria.",
+      de: "Plane eine stimmige Sequenz mit Lernzielen, Progression und transparenten Bewertungskriterien."
+    }),
+    prompt: Object.freeze({
+      en: "Help me plan a coherent curriculum sequence and rubric. Ask me about the subject, timeframe, and core competencies we want to build.",
+      de: "Hilf mir, eine stimmige Unterrichtsreihe samt Erwartungshorizont zu planen. Frage mich nach Thema, Zeitrahmen und den zentralen Kompetenzen."
+    })
+  }),
+  Object.freeze({
+    id: "source-dossier",
+    order: 30,
+    title: Object.freeze({
+      en: "Source Dossier & Brief",
+      de: "Quellendossier & Analysebrief"
+    }),
+    description: Object.freeze({
+      en: "Synthesize primary passages, verify citations, and assemble an annotated briefing packet.",
+      de: "f\xFChre Prim\xE4rquellen zusammen, pr\xFCfe Belege und erstelle ein kommentiertes Dossier.".replace(/^f/, "F")
+    }),
+    prompt: Object.freeze({
+      en: "Let us assemble a verified source dossier. Ask me which primary sources or research question we are investigating, then structure the dossier in Galley.",
+      de: "Lass uns ein gepr\xFCftes Quellendossier zusammenstellen. Frage mich nach den Prim\xE4rquellen oder der Leitfrage und strukturiere anschlie\xDFend das Dossier in Galley."
+    })
+  })
+]);
+
+// src/client/deskClient.ts
+var INITIAL_STATE = Object.freeze({
+  brandTitle: "IVORY TOWER",
+  coursesRoot: null,
+  galleyMounted: false,
+  courses: [],
+  deskByKey: {}
+});
+function makeDeskKey(cwd, sessionId) {
+  return `${cwd ?? ""}::${sessionId ?? ""}`;
+}
+function fallbackDeskSnapshot(cwd) {
+  return {
+    ok: true,
+    cwd,
+    course: null,
+    activePacketId: null,
+    documents: [],
+    starterCards: BUILTIN_STARTER_CARDS,
+    shelfItems: [],
+    galleyMounted: false
+  };
+}
+function createIvoryDeskStore(fetchImpl) {
+  let state = INITIAL_STATE;
+  let disposed = false;
+  const listeners = /* @__PURE__ */ new Set();
+  const getFetch = () => {
+    if (fetchImpl) return fetchImpl;
+    if (typeof globalThis.fetch === "function") return globalThis.fetch.bind(globalThis);
+    return void 0;
+  };
+  const emit = (next) => {
+    if (disposed) return;
+    state = next;
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  };
+  const refreshBootstrap = async () => {
+    const f = getFetch();
+    if (!f || disposed) return;
+    try {
+      const [statusRes, coursesRes] = await Promise.all([
+        f(API_ROUTES.STATUS, { headers: { accept: "application/json" } }),
+        f(API_ROUTES.COURSES, { headers: { accept: "application/json" } })
+      ]);
+      let nextBrandTitle = state.brandTitle;
+      let nextCoursesRoot = state.coursesRoot;
+      let nextGalleyMounted = state.galleyMounted;
+      let nextCourses = state.courses;
+      if (statusRes.ok) {
+        const statusJson = await statusRes.json();
+        if (statusJson && statusJson.ok) {
+          nextBrandTitle = statusJson.brandTitle || nextBrandTitle;
+          nextCoursesRoot = statusJson.coursesRoot || nextCoursesRoot;
+          nextGalleyMounted = Boolean(statusJson.galleyMounted);
+        }
+      }
+      if (coursesRes.ok) {
+        const coursesJson = await coursesRes.json();
+        if (coursesJson && coursesJson.ok && Array.isArray(coursesJson.courses)) {
+          nextCourses = coursesJson.courses;
+          nextCoursesRoot = coursesJson.coursesRoot || nextCoursesRoot;
+        }
+      }
+      emit({
+        ...state,
+        brandTitle: nextBrandTitle,
+        coursesRoot: nextCoursesRoot,
+        galleyMounted: nextGalleyMounted,
+        courses: nextCourses
+      });
+    } catch {
+    }
+  };
+  const refreshDesk = async (cwd, sessionId) => {
+    const f = getFetch();
+    if (!f || disposed) return null;
+    try {
+      const params = new URLSearchParams();
+      if (cwd) params.set("cwd", cwd);
+      if (sessionId) params.set("sessionId", sessionId);
+      const qs = params.toString();
+      const url = qs ? `${API_ROUTES.DESK}?${qs}` : API_ROUTES.DESK;
+      const res = await f(url, { headers: { accept: "application/json" } });
+      if (!res.ok) return null;
+      const snap = await res.json();
+      if (!snap || !snap.ok) return null;
+      const key = makeDeskKey(cwd, sessionId);
+      emit({
+        ...state,
+        galleyMounted: snap.galleyMounted,
+        deskByKey: {
+          ...state.deskByKey,
+          [key]: snap
+        }
+      });
+      return snap;
+    } catch {
+      return null;
+    }
+  };
+  const createCourse = async (title) => {
+    const f = getFetch();
+    if (!f || disposed) return null;
+    try {
+      const res = await f(API_ROUTES.COURSES, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ title })
+      });
+      if (!res.ok) return null;
+      const created = await res.json();
+      if (!created || !created.ok) return null;
+      await refreshBootstrap();
+      await refreshDesk(created.course.path, null);
+      return created;
+    } catch {
+      return null;
+    }
+  };
+  const selectPacket = async (params) => {
+    const f = getFetch();
+    if (!f || disposed) return null;
+    const key = makeDeskKey(params.cwd, params.sessionId);
+    const prevDesk = state.deskByKey[key];
+    if (prevDesk) {
+      emit({
+        ...state,
+        deskByKey: {
+          ...state.deskByKey,
+          [key]: {
+            ...prevDesk,
+            activePacketId: params.packetId
+          }
+        }
+      });
+    }
+    try {
+      const res = await f(API_ROUTES.SELECT_PACKET, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(params)
+      });
+      if (!res.ok) return null;
+      const body = await res.json();
+      if (!body || !body.ok) return null;
+      await refreshDesk(params.cwd, params.sessionId ?? null);
+      return body;
+    } catch {
+      return null;
+    }
+  };
+  const revealOnDisk = async (params) => {
+    const f = getFetch();
+    if (!f || disposed) return null;
+    try {
+      const res = await f(API_ROUTES.REVEAL, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(params)
+      });
+      if (!res.ok) return null;
+      const body = await res.json();
+      return body && body.ok ? body : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    refreshBootstrap,
+    refreshDesk,
+    createCourse,
+    selectPacket,
+    revealOnDisk,
+    dispose() {
+      disposed = true;
+      listeners.clear();
+    }
+  };
+}
+function useIvoryStoreSnapshot(store) {
+  const [snap, setSnap] = (0, import_react.useState)(() => store.getSnapshot());
+  (0, import_react.useEffect)(() => {
+    setSnap(store.getSnapshot());
+    return store.subscribe(() => {
+      setSnap(store.getSnapshot());
+    });
+  }, [store]);
+  return snap;
+}
+function useDeskSnapshot(store, cwd, sessionId, isTurnBusy) {
+  const clientState = useIvoryStoreSnapshot(store);
+  const key = makeDeskKey(cwd, sessionId);
+  (0, import_react.useEffect)(() => {
+    void store.refreshDesk(cwd, sessionId ?? null);
+    if (typeof window === "undefined") return void 0;
+    const timer = window.setInterval(() => {
+      void store.refreshDesk(cwd, sessionId ?? null);
+    }, 2500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [store, cwd, sessionId, isTurnBusy]);
+  return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd);
+}
+function safeClientGet(ctx, key) {
+  try {
+    if (typeof ctx.get === "function") return ctx.get(key);
+    return ctx[key];
+  } catch {
+    return void 0;
+  }
+}
+function readCurrentLocale(ctx) {
+  const locSvc = safeClientGet(ctx, "locale");
+  const explicit = [locSvc?.current, locSvc?.locale, locSvc?.getLocale?.()].find(
+    (v) => typeof v === "string" && v.trim().length > 0
+  );
+  const raw = explicit ?? (typeof navigator !== "undefined" ? navigator.language : "en");
+  return normalizeLocale(raw);
+}
+function useIvoryLocale(ctx) {
+  const [locale, setLocale] = (0, import_react.useState)(() => readCurrentLocale(ctx));
+  (0, import_react.useEffect)(() => {
+    setLocale(readCurrentLocale(ctx));
+    const locSvc = safeClientGet(ctx, "locale");
+    if (locSvc && typeof locSvc.subscribe === "function") {
+      return locSvc.subscribe(() => {
+        setLocale(readCurrentLocale(ctx));
+      });
+    }
+    return void 0;
+  }, [ctx]);
+  return locale;
+}
+var EMPTY_WORKSPACES = Object.freeze({
+  items: [],
+  archivedSessionIds: [],
+  phase: "ready"
+});
+var EMPTY_SESSIONS = Object.freeze({
+  ids: [],
+  byId: {},
+  phase: "ready"
+});
+var EMPTY_STATUS_MAP = /* @__PURE__ */ new Map();
+function normalizeClientPath(p) {
+  return p.replace(/[\\/]+$/, "");
+}
+function useResolvedSlotRuntimeState(props) {
+  const workspaces = props.useWorkspaces ? props.useWorkspaces((s) => s) : EMPTY_WORKSPACES;
+  const sessions = props.useSessions ? props.useSessions((s) => s) : EMPTY_SESSIONS;
+  const statusMap = props.useSessionStatus ? props.useSessionStatus((s) => s) : EMPTY_STATUS_MAP;
+  return computeSlotRuntimeState(props.sessionId, workspaces, sessions, statusMap);
+}
+function computeSlotRuntimeState(explicitSessionId, workspaces, sessions, statusMap) {
+  let activeSessionId = typeof explicitSessionId === "string" && explicitSessionId.length > 0 ? explicitSessionId : void 0;
+  if (!activeSessionId) {
+    for (const id of sessions.ids) {
+      const entry = sessions.byId[id];
+      if (entry && (entry.retainedBy?.mainView ?? 0) > 0) {
+        activeSessionId = id;
+        break;
+      }
+    }
+  }
+  const busySet = /* @__PURE__ */ new Set();
+  for (const id of sessions.ids) {
+    if (statusMap.get(id)?.running === true || sessions.byId[id]?.running === true) {
+      busySet.add(id);
+    }
+  }
+  if (typeof statusMap.forEach === "function") {
+    statusMap.forEach((val, id) => {
+      if (val?.running === true) busySet.add(id);
+    });
+  }
+  const busySessionIds = [...busySet];
+  const activeSession = activeSessionId ? sessions.byId[activeSessionId] : void 0;
+  const isTurnBusy = Boolean(activeSessionId && busySet.has(activeSessionId));
+  const anySessionBusy = busySessionIds.length > 0;
+  const otherSessionBusy = anySessionBusy && !isTurnBusy;
+  let activeWorkspace;
+  if (activeSessionId) {
+    activeWorkspace = workspaces.items.find((w) => w.sessionIds.includes(activeSessionId));
+  }
+  if (!activeWorkspace && activeSession?.cwd) {
+    const target = normalizeClientPath(activeSession.cwd);
+    activeWorkspace = workspaces.items.find((w) => {
+      const wp = normalizeClientPath(w.path);
+      return target === wp || target.startsWith(`${wp}/`);
+    });
+  }
+  if (!activeWorkspace && workspaces.items.length > 0) {
+    activeWorkspace = workspaces.items[0];
+  }
+  const activeCwd = activeSession?.cwd || activeWorkspace?.path || null;
+  return {
+    workspaces,
+    sessions,
+    activeSessionId,
+    activeSession,
+    activeWorkspace,
+    activeCwd,
+    isTurnBusy,
+    busySessionIds,
+    anySessionBusy,
+    otherSessionBusy
+  };
+}
+function getUiWorkspace(ctx) {
+  return safeClientGet(ctx, "uiWorkspace");
+}
+function getWorkspacesService(ctx) {
+  return safeClientGet(ctx, "workspaces");
+}
+function getSidebarRight(ctx) {
+  return safeClientGet(ctx, "sidebarRight");
+}
+function restoreMainConversationPanel(ctx) {
+  try {
+    safeClientGet(ctx, "layout")?.selectPanel?.(null);
+  } catch {
+  }
+}
+function insertComposerMention(text) {
+  if (typeof document !== "undefined") {
+    const el = document.querySelector("[data-composer-input]");
+    if (el) {
+      el.focus();
+      try {
+        if (typeof document.execCommand === "function" && document.execCommand("insertText", false, text)) {
+          return true;
+        }
+      } catch {
+      }
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? el.value.length;
+        const nextVal = el.value.slice(0, start) + text + el.value.slice(end);
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, nextVal);
+        else el.value = nextVal;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.setSelectionRange(start + text.length, start + text.length);
+        return true;
+      }
+    }
+  }
+  try {
+    const clip = globalThis.navigator?.clipboard;
+    void clip?.writeText?.(text);
+  } catch {
+  }
+  return false;
+}
+function openRightTabSafe(ctx, tabKind = "galley") {
+  try {
+    const right = getSidebarRight(ctx);
+    right?.openTab?.(tabKind, { destination: "sidebar" });
+  } catch {
+  }
+}
+async function resolveOrCreateWorkspaceId(ctx, input) {
+  if (input.workspaceId) return input.workspaceId;
+  const wsSvc = getWorkspacesService(ctx);
+  const snap = wsSvc?.getSnapshot?.();
+  if (snap?.items) {
+    const norm = normalizeClientPath(input.path);
+    const found = snap.items.find((w) => normalizeClientPath(w.path) === norm);
+    if (found) return found.workspaceId;
+  }
+  if (wsSvc && typeof wsSvc.create === "function") {
+    const created = await wsSvc.create({ path: input.path, title: input.title });
+    return created?.workspaceId ?? created?.id ?? null;
+  }
+  return null;
+}
+async function switchActiveCourseWorkspace(ctx, input) {
+  try {
+    restoreMainConversationPanel(ctx);
+    const wsId = await resolveOrCreateWorkspaceId(ctx, input);
+    if (!wsId) return;
+    const uiWs = getUiWorkspace(ctx);
+    await uiWs?.openWorkspace?.(wsId);
+  } catch {
+  }
+}
+async function startNewCourseSession(ctx, input) {
+  try {
+    restoreMainConversationPanel(ctx);
+    const wsId = await resolveOrCreateWorkspaceId(ctx, input);
+    if (!wsId) return;
+    const uiWs = getUiWorkspace(ctx);
+    if (input.prompt && typeof uiWs?.startSession === "function") {
+      await uiWs.startSession(wsId, { prompt: input.prompt, whenDraftExists: "replace" });
+      return;
+    }
+    if (typeof uiWs?.startSession === "function") {
+      await uiWs.startSession(wsId, { whenDraftExists: "reuse" });
+      return;
+    }
+    await uiWs?.openWorkspace?.(wsId);
+  } catch {
+  }
+}
+async function openCourseConversation(ctx, sessionId) {
+  try {
+    restoreMainConversationPanel(ctx);
+    const uiWs = getUiWorkspace(ctx);
+    await uiWs?.openSession?.(sessionId);
+  } catch {
+  }
+}
+
+// src/client/Brand.tsx
+var import_jsx_runtime = require("react/jsx-runtime");
+function IvoryBrandMark(props) {
+  const size = typeof props.size === "number" && props.size > 0 ? props.size : 20;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      "aria-hidden": "true",
+      "data-ivory-brand-mark": "true",
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 20H19", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M7 17.2H17", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          "path",
+          {
+            d: "M9 8.2V17.2M12 8.2V17.2M15 8.2V17.2",
+            stroke: "currentColor",
+            strokeWidth: "1.5",
+            strokeLinecap: "round"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          "path",
+          {
+            d: "M6.5 8.2H17.5L15.8 5H8.2L6.5 8.2Z",
+            stroke: "currentColor",
+            strokeWidth: "1.5",
+            strokeLinejoin: "round"
+          }
+        )
+      ]
+    }
+  );
+}
+function IvoryHeroBrandMark(props) {
+  const size = typeof props.size === "number" && props.size > 0 ? props.size : 32;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IvoryBrandMark, { size });
+}
+function createIvoryBrandName(deskStore) {
+  return function IvoryBrandName() {
+    const snap = useIvoryStoreSnapshot(deskStore);
+    return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "ivory-brand-name", "data-testid": "ivory-brand-name", children: snap.brandTitle || "IVORY TOWER" });
+  };
+}
+
+// src/client/StudioShelf.tsx
+var import_react2 = require("react");
+var import_jsx_runtime2 = require("react/jsx-runtime");
+function formatDocRightMeta(doc, locale) {
+  if (doc.statusDot === "stale") {
+    return translate(locale, "statusStale");
+  }
+  if (doc.stagedCount > 0) {
+    return String(doc.stagedCount);
+  }
+  if (doc.statusDot === "clean" && doc.targetPages !== null) {
+    return translate(locale, "statusPages", { pages: doc.targetPages });
+  }
+  return null;
+}
+function createStudioShelf(ctx, deskStore) {
+  return function IvoryStudioShelf(props) {
+    const locale = useIvoryLocale(ctx);
+    const runtime = useResolvedSlotRuntimeState(props);
+    const storeSnap = useIvoryStoreSnapshot(deskStore);
+    const desk = useDeskSnapshot(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.isTurnBusy
+    );
+    const [creatingCourse, setCreatingCourse] = (0, import_react2.useState)(false);
+    const [newCourseTitle, setNewCourseTitle] = (0, import_react2.useState)("");
+    const [submittingCourse, setSubmittingCourse] = (0, import_react2.useState)(false);
+    const [conversationsOpen, setConversationsOpen] = (0, import_react2.useState)(true);
+    (0, import_react2.useEffect)(() => {
+      void deskStore.refreshBootstrap();
+    }, []);
+    (0, import_react2.useEffect)(() => {
+      if (runtime.anySessionBusy && creatingCourse) {
+        setCreatingCourse(false);
+      }
+    }, [runtime.anySessionBusy, creatingCourse]);
+    const courseOptions = (0, import_react2.useMemo)(() => {
+      const options = storeSnap.courses.map((c) => ({
+        key: c.path,
+        label: c.slug === "general" && c.title === "General" ? translate(locale, "generalCourseTitle") : c.title,
+        path: c.path,
+        workspaceId: c.workspaceId
+      }));
+      if (runtime.activeCwd) {
+        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
+        const alreadyListed = options.some(
+          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
+        );
+        if (!alreadyListed) {
+          const fallbackTitle = desk.course?.title ?? runtime.activeWorkspace?.title ?? (normActive.split(/[\\/]/).pop() || normActive);
+          options.unshift({
+            key: runtime.activeCwd,
+            label: `${fallbackTitle} (${translate(locale, "externalWorkspaceBadge")})`,
+            path: runtime.activeCwd,
+            workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+            isExternal: true
+          });
+        }
+      }
+      return options;
+    }, [storeSnap.courses, runtime.activeCwd, runtime.activeWorkspace, desk.course, locale]);
+    const selectedCourseKey = (0, import_react2.useMemo)(() => {
+      if (runtime.activeCwd) {
+        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
+        const match = courseOptions.find(
+          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
+        );
+        if (match) return match.key;
+      }
+      return courseOptions[0]?.key ?? "";
+    }, [courseOptions, runtime.activeCwd]);
+    const courseConversations = (0, import_react2.useMemo)(() => {
+      const archived = new Set(runtime.workspaces.archivedSessionIds ?? []);
+      const wsSessionIds = runtime.activeWorkspace ? new Set(runtime.activeWorkspace.sessionIds) : null;
+      const normCwd = runtime.activeCwd ? runtime.activeCwd.replace(/[\\/]+$/, "") : null;
+      const list = runtime.sessions.ids.map((id) => runtime.sessions.byId[id]).filter((s) => {
+        if (!s || archived.has(s.id)) return false;
+        if (s.blank && s.id !== runtime.activeSessionId) return false;
+        if (wsSessionIds && wsSessionIds.has(s.id)) return true;
+        if (normCwd && s.cwd) {
+          const sc = s.cwd.replace(/[\\/]+$/, "");
+          return sc === normCwd || sc.startsWith(`${normCwd}/`);
+        }
+        return false;
+      });
+      list.sort((a, b) => b.updatedAt - a.updatedAt);
+      return list;
+    }, [
+      runtime.workspaces.archivedSessionIds,
+      runtime.activeWorkspace,
+      runtime.activeCwd,
+      runtime.sessions,
+      runtime.activeSessionId
+    ]);
+    const groupedShelfItems = (0, import_react2.useMemo)(() => {
+      const sources = [];
+      const unitPlan = [];
+      const custom = [];
+      for (const item of desk.shelfItems) {
+        if (item.section === "sources") sources.push(item);
+        else if (item.section === "unit-plan") unitPlan.push(item);
+        else custom.push(item);
+      }
+      return { sources, unitPlan, custom };
+    }, [desk.shelfItems]);
+    if (props.wide === false) {
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-collapsed", "data-testid": "ivory-shelf-collapsed", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "ivory-btn",
+          title: translate(locale, "expandShelfLabel"),
+          onClick: () => props.expandSidebar?.(),
+          children: "\u2261"
+        }
+      ) });
+    }
+    const handleCourseSelectChange = (nextValue) => {
+      if (nextValue === "__new__") {
+        if (runtime.anySessionBusy) return;
+        setCreatingCourse(true);
+        return;
+      }
+      const chosen = courseOptions.find((opt) => opt.key === nextValue);
+      if (!chosen) return;
+      void switchActiveCourseWorkspace(ctx, {
+        workspaceId: chosen.workspaceId,
+        path: chosen.path,
+        title: chosen.label
+      });
+    };
+    const handleCreateCourseSubmit = async () => {
+      if (runtime.anySessionBusy || submittingCourse) return;
+      const trimmed = newCourseTitle.trim();
+      if (!trimmed) return;
+      setSubmittingCourse(true);
+      try {
+        const created = await deskStore.createCourse(trimmed);
+        if (created && created.ok) {
+          setNewCourseTitle("");
+          setCreatingCourse(false);
+          await switchActiveCourseWorkspace(ctx, {
+            workspaceId: created.workspaceId,
+            path: created.course.path,
+            title: created.course.title
+          });
+        }
+      } finally {
+        setSubmittingCourse(false);
+      }
+    };
+    const handleNewSession = () => {
+      if (runtime.anySessionBusy || !runtime.activeCwd) return;
+      void startNewCourseSession(ctx, {
+        workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+        path: runtime.activeCwd,
+        title: desk.course?.title ?? runtime.activeWorkspace?.title
+      });
+    };
+    const handleSelectDocument = (packetId) => {
+      restoreMainConversationPanel(ctx);
+      if (!runtime.isTurnBusy && runtime.activeCwd) {
+        void deskStore.selectPacket({
+          cwd: runtime.activeCwd,
+          sessionId: runtime.activeSessionId,
+          packetId
+        });
+      }
+      openRightTabSafe(ctx, "galley");
+    };
+    const handleCompanionClick = (item) => {
+      restoreMainConversationPanel(ctx);
+      if (item.rightTabKind) {
+        openRightTabSafe(ctx, item.rightTabKind);
+      }
+      if (item.starterPrompt && !runtime.anySessionBusy && runtime.activeCwd && runtime.activeSession?.blank) {
+        void startNewCourseSession(ctx, {
+          workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+          path: runtime.activeCwd,
+          prompt: item.starterPrompt
+        });
+      }
+    };
+    const handleRevealFolder = () => {
+      if (!runtime.activeCwd) return;
+      void deskStore.revealOnDisk({ cwd: runtime.activeCwd });
+    };
+    const renderCompanionSection = (headingKey, items) => {
+      if (items.length === 0) return null;
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, headingKey) }) }),
+        items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-shelf-item",
+            "data-testid": `ivory-companion-${item.id}`,
+            onClick: () => handleCompanionClick(item),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: pickLocalized(item.label, locale) }),
+              item.badge !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-meta-badge", children: String(item.badge) }) : null
+            ]
+          },
+          item.id
+        ))
+      ] });
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+      "div",
+      {
+        className: "ivory-shelf",
+        "data-testid": "ivory-studio-shelf",
+        "data-turn-busy": runtime.isTurnBusy ? "true" : "false",
+        "data-any-busy": runtime.anySessionBusy ? "true" : "false",
+        children: [
+          runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-busy-pill ivory-busy-pill-action",
+              "data-testid": "ivory-turn-busy-pill",
+              title: translate(locale, "turnBusyTooltip"),
+              onClick: () => {
+                const targetId = runtime.busySessionIds[0];
+                if (targetId) void openCourseConversation(ctx, targetId);
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "turnBusyBackgroundPill") })
+              ]
+            }
+          ) : runtime.isTurnBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+            "div",
+            {
+              className: "ivory-busy-pill",
+              "data-testid": "ivory-turn-busy-pill",
+              title: translate(locale, "turnBusyTooltip"),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "turnBusyPill") })
+              ]
+            }
+          ) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-shelf-top-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+              "select",
+              {
+                className: "ivory-course-select",
+                "aria-label": translate(locale, "coursesLabel"),
+                value: creatingCourse ? "__new__" : selectedCourseKey,
+                onChange: (e) => handleCourseSelectChange(String(e?.target?.value ?? "")),
+                children: [
+                  courseOptions.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: opt.key, children: opt.label }, opt.key)),
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "__new__", disabled: runtime.anySessionBusy, children: translate(locale, "newCourseButton") })
+                ]
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-btn",
+                "data-testid": "ivory-new-session-btn",
+                disabled: runtime.anySessionBusy || !runtime.activeCwd,
+                onClick: handleNewSession,
+                children: translate(locale, "newSessionButton")
+              }
+            )
+          ] }),
+          creatingCourse ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-new-course-form", "data-testid": "ivory-new-course-form", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "input",
+              {
+                type: "text",
+                className: "ivory-input",
+                placeholder: translate(locale, "newCoursePlaceholder"),
+                value: newCourseTitle,
+                disabled: runtime.isTurnBusy || submittingCourse,
+                onChange: (e) => setNewCourseTitle(String(e?.target?.value ?? "")),
+                onKeyDown: (e) => {
+                  if (e?.key === "Enter") {
+                    e.preventDefault?.();
+                    void handleCreateCourseSubmit();
+                  } else if (e?.key === "Escape") {
+                    setCreatingCourse(false);
+                    setNewCourseTitle("");
+                  }
+                }
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-shelf-top-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn ivory-btn-primary",
+                  disabled: runtime.isTurnBusy || submittingCourse || newCourseTitle.trim().length === 0,
+                  onClick: () => {
+                    void handleCreateCourseSubmit();
+                  },
+                  children: translate(locale, "createCourseAction")
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn",
+                  disabled: submittingCourse,
+                  onClick: () => {
+                    setCreatingCourse(false);
+                    setNewCourseTitle("");
+                  },
+                  children: translate(locale, "cancelAction")
+                }
+              )
+            ] })
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-documents-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "documentsHeading") }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { className: "ivory-section-header-actions", children: [
+                desk.documents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: desk.documents.length }) : null,
+                runtime.activeCwd ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-icon-btn",
+                    "data-testid": "ivory-reveal-folder-btn",
+                    title: translate(locale, "openFolderTooltip"),
+                    onClick: handleRevealFolder,
+                    children: "\u{1F4C2}"
+                  }
+                ) : null
+              ] })
+            ] }),
+            desk.documents.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noDocumentsYet") }) : desk.documents.map((doc) => {
+              const rightMeta = formatDocRightMeta(doc, locale);
+              return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-shelf-item",
+                  "data-testid": `ivory-doc-${doc.id}`,
+                  "data-active": doc.id === desk.activePacketId ? "true" : "false",
+                  onClick: () => handleSelectDocument(doc.id),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: doc.title }),
+                    rightMeta ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-meta-badge", children: rightMeta }) : null
+                  ]
+                },
+                doc.id
+              );
+            })
+          ] }),
+          renderCompanionSection("sourcesHeading", groupedShelfItems.sources),
+          renderCompanionSection("unitPlanHeading", groupedShelfItems.unitPlan),
+          renderCompanionSection("companionHeading", groupedShelfItems.custom),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-conversations-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-section-toggle",
+                onClick: () => setConversationsOpen((prev) => !prev),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { children: [
+                    conversationsOpen ? "\u25BE " : "\u25B8 ",
+                    translate(locale, "conversationsHeading")
+                  ] }),
+                  courseConversations.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: courseConversations.length }) : null
+                ]
+              }
+            ),
+            conversationsOpen ? courseConversations.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noConversationsYet") }) : courseConversations.map((sess) => {
+              const isSessRunning = runtime.busySessionIds.includes(sess.id);
+              return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-shelf-item",
+                  "data-testid": `ivory-conv-${sess.id}`,
+                  "data-active": sess.id === runtime.activeSessionId ? "true" : "false",
+                  onClick: () => {
+                    void openCourseConversation(ctx, sess.id);
+                  },
+                  children: [
+                    isSessRunning ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                      "span",
+                      {
+                        className: "ivory-dot",
+                        "data-status": "staged",
+                        "data-testid": `ivory-conv-running-${sess.id}`,
+                        children: "\u25D0"
+                      }
+                    ) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: sess.title?.trim() || translate(locale, "untitledConversation") })
+                  ]
+                },
+                sess.id
+              );
+            }) : null
+          ] })
+        ]
+      }
+    );
+  };
+}
+
+// src/client/StartDesk.tsx
+var import_react3 = require("react");
+var import_jsx_runtime3 = require("react/jsx-runtime");
+function StartDeskSurface(props) {
+  const { ctx, deskStore, slotProps } = props;
+  const locale = useIvoryLocale(ctx);
+  const runtime = useResolvedSlotRuntimeState(slotProps);
+  const desk = useDeskSnapshot(
+    deskStore,
+    runtime.activeCwd,
+    runtime.activeSessionId,
+    runtime.isTurnBusy
+  );
+  const [filterQuery, setFilterQuery] = (0, import_react3.useState)("");
+  const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const filteredCards = (0, import_react3.useMemo)(() => {
+    if (!normalizedFilter) return desk.starterCards;
+    return desk.starterCards.filter((card) => {
+      const title = pickLocalized(card.title, locale).toLowerCase();
+      const desc = pickLocalized(card.description, locale).toLowerCase();
+      return title.includes(normalizedFilter) || desc.includes(normalizedFilter);
+    });
+  }, [desk.starterCards, locale, normalizedFilter]);
+  const filteredDocs = (0, import_react3.useMemo)(() => {
+    const base = desk.documents.slice(0, 5);
+    if (!normalizedFilter) return base;
+    return desk.documents.filter((doc) => doc.title.toLowerCase().includes(normalizedFilter)).slice(0, 5);
+  }, [desk.documents, normalizedFilter]);
+  const handleCardClick = (card) => {
+    if (runtime.anySessionBusy || !runtime.activeCwd) return;
+    const prompt = pickLocalized(card.prompt, locale);
+    void startNewCourseSession(ctx, {
+      workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+      path: runtime.activeCwd,
+      title: courseTitle,
+      prompt
+    });
+  };
+  const handleContinueDoc = (packetId) => {
+    if (runtime.isTurnBusy || !runtime.activeCwd) return;
+    void deskStore.selectPacket({
+      cwd: runtime.activeCwd,
+      sessionId: runtime.activeSessionId,
+      packetId
+    });
+    openRightTabSafe(ctx, "galley");
+  };
+  const showFilter = desk.starterCards.length + desk.documents.length >= 4 || filterQuery.length > 0;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("section", { className: "ivory-start-desk-shell", "data-testid": "ivory-start-desk", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-start-desk-card", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-start-desk-eyebrow", children: [
+        translate(locale, "startDeskEyebrow"),
+        " \xB7 ",
+        courseTitle
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { className: "ivory-start-desk-title", children: translate(locale, "startDeskHeading") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "ivory-start-desk-sub", children: translate(locale, "startDeskSubheading", { course: courseTitle }) })
+    ] }),
+    showFilter ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      "input",
+      {
+        type: "search",
+        className: "ivory-input",
+        placeholder: translate(locale, "filterPlaceholder"),
+        value: filterQuery,
+        onChange: (e) => setFilterQuery(String(e?.target?.value ?? ""))
+      }
+    ) : null,
+    filteredCards.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-starter-grid", "data-testid": "ivory-starter-grid", children: filteredCards.map((card) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+      "button",
+      {
+        type: "button",
+        className: "ivory-starter-card",
+        "data-testid": `ivory-starter-${card.id}`,
+        disabled: runtime.anySessionBusy || !runtime.activeCwd,
+        onClick: () => handleCardClick(card),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-starter-card-title", children: pickLocalized(card.title, locale) }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-starter-card-desc", children: pickLocalized(card.description, locale) })
+        ]
+      },
+      card.id
+    )) }) : null,
+    filteredDocs.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-continue-section", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, "continueHeading") }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-continue-list", children: filteredDocs.map((doc) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "ivory-continue-chip",
+          disabled: runtime.isTurnBusy,
+          onClick: () => handleContinueDoc(doc.id),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: doc.title })
+          ]
+        },
+        doc.id
+      )) })
+    ] }) : null,
+    filteredCards.length === 0 && filteredDocs.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noMatchingItems") }) : null
+  ] }) });
+}
+function createStartDeskFrame(ctx, deskStore) {
+  return function IvoryStartDeskFrame(props) {
+    const isHero = Boolean(props.hero);
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-hero-wrapper", "data-ivory-hero": isHero ? "true" : "false", children: [
+      isHero ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(StartDeskSurface, { ctx, deskStore, slotProps: props }) : null,
+      props.children
+    ] });
+  };
+}
+
+// src/client/StagedBanner.tsx
+var import_react4 = require("react");
+var import_jsx_runtime4 = require("react/jsx-runtime");
+function createStagedBanner(ctx, deskStore) {
+  return function IvoryStagedBanner(props) {
+    const locale = useIvoryLocale(ctx);
+    const runtime = useResolvedSlotRuntimeState(props);
+    const desk = useDeskSnapshot(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.isTurnBusy
+    );
+    const lockRef = (0, import_react4.useRef)(null);
+    (0, import_react4.useEffect)(() => {
+      if (!runtime.otherSessionBusy || typeof document === "undefined") {
+        return void 0;
+      }
+      const el = lockRef.current;
+      let container = el?.parentElement ?? null;
+      for (let i = 0; i < 4 && container; i++) {
+        if (container.querySelector('textarea, [contenteditable="true"]')) {
+          break;
+        }
+        container = container.parentElement;
+      }
+      if (!container) return void 0;
+      const blockEvent = (ev) => {
+        const target = ev.target;
+        if (el && target && el.contains(target)) {
+          return;
+        }
+        if (target && (target.tagName === "TEXTAREA" || target.getAttribute?.("contenteditable") === "true" || target.closest?.('textarea, [contenteditable="true"]'))) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      };
+      container.addEventListener("keydown", blockEvent, true);
+      container.addEventListener("beforeinput", blockEvent, true);
+      container.addEventListener("paste", blockEvent, true);
+      return () => {
+        container?.removeEventListener("keydown", blockEvent, true);
+        container?.removeEventListener("beforeinput", blockEvent, true);
+        container?.removeEventListener("paste", blockEvent, true);
+      };
+    }, [runtime.otherSessionBusy]);
+    const activeDoc = desk.activePacketId ? desk.documents.find((doc) => doc.id === desk.activePacketId) : void 0;
+    const hasStaged = Boolean(activeDoc && activeDoc.stagedCount > 0);
+    if (!runtime.otherSessionBusy && !hasStaged) {
+      return null;
+    }
+    const bannerCopy = activeDoc && activeDoc.stagedCount === 1 ? translate(locale, "stagedBannerSingle") : translate(locale, "stagedBannerPlural", { count: activeDoc?.stagedCount ?? 0 });
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        "div",
+        {
+          ref: lockRef,
+          className: "ivory-readonly-banner",
+          "data-ivory-readonly-lock": "true",
+          "data-testid": "ivory-readonly-banner",
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: translate(locale, "readOnlyWhileBusyBanner") })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-btn",
+                "data-testid": "ivory-jump-active-btn",
+                onClick: () => {
+                  const targetId = runtime.busySessionIds[0];
+                  if (targetId) void openCourseConversation(ctx, targetId);
+                },
+                children: translate(locale, "jumpToActiveAction")
+              }
+            )
+          ]
+        }
+      ) : null,
+      hasStaged ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner", "data-testid": "ivory-staged-banner", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: bannerCopy })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-btn ivory-btn-primary",
+            onClick: () => openRightTabSafe(ctx, "galley"),
+            children: translate(locale, "reviewAction")
+          }
+        )
+      ] }) : null
+    ] });
+  };
+}
+
+// src/client/StatusBar.tsx
+var import_react5 = require("react");
+var import_jsx_runtime5 = require("react/jsx-runtime");
+var AUTO_FOLLOW_STORAGE_KEY = "ivory-shell:auto-follow";
+var VALID_ORGANS = /* @__PURE__ */ new Set(["web-missions", "fundus", "plates", "galley"]);
+function readAutoFollowPref(storage) {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    const raw = s?.getItem?.(AUTO_FOLLOW_STORAGE_KEY);
+    if (raw === "false" || raw === "0") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+function writeAutoFollowPref(enabled, storage) {
+  try {
+    const s = storage ?? (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    s?.setItem?.(AUTO_FOLLOW_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {
+  }
+}
+function shouldTriggerAutoFollow(params) {
+  if (!params.autoFollow || !params.isTurnBusy || !params.sessionId || !params.nextOrgan) {
+    return false;
+  }
+  if (params.pausedSessionId === params.sessionId) {
+    return false;
+  }
+  return params.prevOrgan !== params.nextOrgan;
+}
+function isManualRightbarTabTarget(target) {
+  const el = target;
+  if (!el || typeof el.closest !== "function") return false;
+  return Boolean(
+    el.closest('[data-sidebar-right] [role="tab"]') || el.closest("[data-sidebar-right] header") || el.closest('[role="tablist"] [role="tab"]')
+  );
+}
+function formatLiveStagePill(activity, locale) {
+  const step = Math.max(1, activity.stepCount || 1);
+  if (activity.organ === "web-missions") {
+    return translate(locale, "stageWebMission", { step });
+  }
+  if (activity.organ === "fundus") {
+    return translate(locale, "stageFundus", { step });
+  }
+  if (activity.organ === "plates") {
+    const shortLabel = activity.label && activity.label.trim() ? activity.label.trim().slice(0, 22) : `#${step}`;
+    return translate(locale, "stagePlates", { label: shortLabel, step });
+  }
+  return translate(locale, "stageGalley", { step });
+}
+function formatActiveDocProof(doc, locale) {
+  const glyph = STATUS_DOT_GLYPHS[doc.statusDot];
+  if (doc.statusDot === "stale") {
+    return `${glyph} ${translate(locale, "statusStale")}`;
+  }
+  if (doc.stagedCount > 0) {
+    return `${glyph} ${translate(locale, "statusStagedCount", { count: doc.stagedCount })}`;
+  }
+  if (doc.statusDot === "clean" && doc.targetPages !== null) {
+    return `${glyph} ${translate(locale, "statusPages", { pages: doc.targetPages })}`;
+  }
+  if (doc.statusDot === "clean") {
+    return `${glyph} ${translate(locale, "statusClean")}`;
+  }
+  return `${glyph} ${translate(locale, "statusDraft")}`;
+}
+function parseLiveActivity(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw;
+  if (typeof obj.organ !== "string" || !VALID_ORGANS.has(obj.organ)) return null;
+  return {
+    organ: obj.organ,
+    tool: typeof obj.tool === "string" ? obj.tool : "",
+    label: typeof obj.label === "string" ? obj.label : "",
+    ...typeof obj.targetId === "string" ? { targetId: obj.targetId } : {},
+    stepCount: typeof obj.stepCount === "number" && obj.stepCount > 0 ? Math.trunc(obj.stepCount) : 1,
+    ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
+  };
+}
+function createStatusBar(ctx, deskStore) {
+  return function IvoryStatusBar(props) {
+    const locale = useIvoryLocale(ctx);
+    const runtime = useResolvedSlotRuntimeState(props);
+    const desk = useDeskSnapshot(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.isTurnBusy
+    );
+    const [liveActivity, setLiveActivity] = (0, import_react5.useState)(null);
+    const [autoFollow, setAutoFollow] = (0, import_react5.useState)(() => readAutoFollowPref());
+    const prevOrganRef = (0, import_react5.useRef)(null);
+    const pausedForTurnRef = (0, import_react5.useRef)(null);
+    (0, import_react5.useEffect)(() => {
+      if (!runtime.isTurnBusy || !runtime.activeSessionId) {
+        pausedForTurnRef.current = null;
+        prevOrganRef.current = null;
+        return void 0;
+      }
+      if (typeof document === "undefined" || typeof document.addEventListener !== "function") {
+        return void 0;
+      }
+      const sid = runtime.activeSessionId;
+      const onPointerDown = (ev) => {
+        if (isManualRightbarTabTarget(ev.target)) {
+          pausedForTurnRef.current = sid;
+        }
+      };
+      document.addEventListener("pointerdown", onPointerDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", onPointerDown, true);
+      };
+    }, [runtime.isTurnBusy, runtime.activeSessionId]);
+    (0, import_react5.useEffect)(() => {
+      const sid = runtime.activeSessionId;
+      if (!sid || typeof globalThis.fetch !== "function") {
+        setLiveActivity(null);
+        return void 0;
+      }
+      let cancelled = false;
+      const pollState = async () => {
+        try {
+          const qs = new URLSearchParams({ sessionId: sid });
+          if (runtime.activeCwd) qs.set("cwd", runtime.activeCwd);
+          const res = await globalThis.fetch(`/api/regisseur/state?${qs.toString()}`, {
+            headers: { accept: "application/json" }
+          });
+          if (!res.ok) {
+            if (!cancelled) setLiveActivity(null);
+            return;
+          }
+          const json = await res.json();
+          if (cancelled) return;
+          setLiveActivity(json?.ok ? parseLiveActivity(json.liveActivity) : null);
+        } catch {
+          if (!cancelled) setLiveActivity(null);
+        }
+      };
+      if (!runtime.isTurnBusy) {
+        setLiveActivity(null);
+        void pollState();
+        return () => {
+          cancelled = true;
+        };
+      }
+      void pollState();
+      if (typeof window === "undefined" || typeof window.setInterval !== "function") {
+        return () => {
+          cancelled = true;
+        };
+      }
+      const timer = window.setInterval(() => {
+        void pollState();
+      }, 900);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }, [runtime.isTurnBusy, runtime.activeSessionId, runtime.activeCwd]);
+    (0, import_react5.useEffect)(() => {
+      const nextOrgan = liveActivity?.organ ?? null;
+      if (shouldTriggerAutoFollow({
+        autoFollow,
+        isTurnBusy: runtime.isTurnBusy,
+        sessionId: runtime.activeSessionId,
+        pausedSessionId: pausedForTurnRef.current,
+        prevOrgan: prevOrganRef.current,
+        nextOrgan
+      }) && nextOrgan) {
+        prevOrganRef.current = nextOrgan;
+        openRightTabSafe(ctx, nextOrgan);
+      } else if (nextOrgan) {
+        prevOrganRef.current = nextOrgan;
+      }
+    }, [autoFollow, liveActivity, runtime.isTurnBusy, runtime.activeSessionId]);
+    const toggleAutoFollow = () => {
+      setAutoFollow((prev) => {
+        const next = !prev;
+        writeAutoFollowPref(next);
+        if (next) pausedForTurnRef.current = null;
+        return next;
+      });
+    };
+    const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+    const activeDoc = desk.activePacketId ? desk.documents.find((d) => d.id === desk.activePacketId) : void 0;
+    const leftTooltipParts = [];
+    if (runtime.activeSessionId) leftTooltipParts.push(runtime.activeSessionId);
+    if (runtime.activeCwd) leftTooltipParts.push(runtime.activeCwd);
+    const leftTooltip = leftTooltipParts.join(" \xB7 ");
+    const showLiveStagePill = Boolean(runtime.isTurnBusy && liveActivity);
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
+        activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
+        ] }) : null
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-status-pill",
+            "data-testid": "ivory-auto-follow-btn",
+            "data-active": autoFollow ? "true" : "false",
+            title: translate(locale, "followTooltip"),
+            onClick: toggleAutoFollow,
+            children: translate(locale, "followLabel")
+          }
+        ),
+        showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-status-pill",
+            "data-testid": "ivory-live-stage-pill",
+            "data-organ": liveActivity.organ,
+            title: liveActivity.label || liveActivity.tool,
+            onClick: () => openRightTabSafe(ctx, liveActivity.organ),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
+            ]
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "span",
+          {
+            className: "ivory-status-side",
+            "data-testid": "ivory-turn-status",
+            title: leftTooltip || void 0,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+            ]
+          }
+        )
+      ] })
+    ] });
+  };
+}
+
+// src/client/index.tsx
+var name = PLUGIN;
+var inject = ["slots", "theme", "locale"];
+function seedCompactTranscriptOnce(ctx) {
+  const formsSvc = safeClientGet(ctx, "configForms");
+  const chatForm = formsSvc?.get?.("ui-chat");
+  if (!chatForm || typeof chatForm.getSnapshot !== "function") {
+    return () => {
+    };
+  }
+  let settled = false;
+  let unsubscribe;
+  const tryApplySeed = () => {
+    if (settled) return;
+    const snap = chatForm.getSnapshot();
+    const val = snap?.value;
+    if (!val || typeof val !== "object") return;
+    settled = true;
+    unsubscribe?.();
+    unsubscribe = void 0;
+    if (val.transcriptView == null) {
+      void chatForm.set("transcriptView", "compact");
+    }
+    if (val.performanceUsage == null) {
+      void chatForm.set("performanceUsage", "compact");
+    }
+  };
+  tryApplySeed();
+  if (!settled && typeof chatForm.subscribe === "function") {
+    unsubscribe = chatForm.subscribe(() => {
+      tryApplySeed();
+    });
+  }
+  return () => {
+    settled = true;
+    unsubscribe?.();
+    unsubscribe = void 0;
+  };
+}
+function apply(ctx) {
+  const deskStore = createIvoryDeskStore();
+  ctx.effect(
+    () => () => {
+      deskStore.dispose();
+    },
+    "ivory-shell: desk store"
+  );
+  if (ctx.theme && typeof ctx.theme.overrideTokens === "function") {
+    const disposeTheme = ctx.theme.overrideTokens(PLUGIN, IVORY_THEME_TOKENS);
+    ctx.effect(() => disposeTheme, "ivory-shell: theme tokens");
+  }
+  ctx.effect(() => {
+    if (typeof document === "undefined" || !document.head) {
+      return void 0;
+    }
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-dsh-ivory-shell", VERSION);
+    styleEl.textContent = buildIvoryStylesheet();
+    document.head.appendChild(styleEl);
+    return () => {
+      styleEl.remove();
+    };
+  }, "ivory-shell: embedded stylesheet");
+  if (ctx.locale && typeof ctx.locale.register === "function") {
+    const disposeLocale = ctx.locale.register("ivoryShell", {
+      en: EN_MESSAGES,
+      de: DE_MESSAGES,
+      zh: EN_MESSAGES
+    });
+    ctx.effect(() => disposeLocale, "ivory-shell: locale");
+  }
+  ctx.effect(() => seedCompactTranscriptOnce(ctx), "ivory-shell: ui-chat compact seed");
+  const slots = ctx.slots;
+  if (!slots || typeof slots.register !== "function") {
+    return;
+  }
+  const BrandName = createIvoryBrandName(deskStore);
+  const StudioShelf = createStudioShelf(ctx, deskStore);
+  const StartDeskFrame = createStartDeskFrame(ctx, deskStore);
+  const StagedBanner = createStagedBanner(ctx, deskStore);
+  const StatusBar = createStatusBar(ctx, deskStore);
+  const disposeBrandMark = slots.register(
+    { name: "sidebar.brand.mark", priority: -10 },
+    IvoryBrandMark
+  );
+  ctx.effect(() => disposeBrandMark, "ivory-shell: slot sidebar.brand.mark");
+  const disposeBrandName = slots.register(
+    { name: "sidebar.brand.name", priority: -10 },
+    BrandName
+  );
+  ctx.effect(() => disposeBrandName, "ivory-shell: slot sidebar.brand.name");
+  const disposeWorkspaces = slots.register(
+    { name: "sidebar.workspaces", priority: -10 },
+    StudioShelf
+  );
+  ctx.effect(() => disposeWorkspaces, "ivory-shell: slot sidebar.workspaces");
+  const disposeHeroMark = slots.register(
+    { name: "conversation.hero.brand.mark", priority: -10 },
+    IvoryHeroBrandMark
+  );
+  ctx.effect(() => disposeHeroMark, "ivory-shell: slot conversation.hero.brand.mark");
+  const disposeHeroFrame = slots.register(
+    { name: "conversation.hero.frame", id: "ivory-start-desk", order: -10 },
+    StartDeskFrame
+  );
+  ctx.effect(() => disposeHeroFrame, "ivory-shell: slot conversation.hero.frame");
+  const disposeInputDock = slots.register(
+    { name: "conversation.input.dock", id: "ivory-staged-banner", order: -10 },
+    StagedBanner
+  );
+  ctx.effect(() => disposeInputDock, "ivory-shell: slot conversation.input.dock");
+  const disposeBottom = slots.register(
+    { name: "shell.bottom", priority: -10 },
+    StatusBar
+  );
+  ctx.effect(() => disposeBottom, "ivory-shell: slot shell.bottom");
+}
+return module.exports; } });
+//# sourceMappingURL=client.js.map
