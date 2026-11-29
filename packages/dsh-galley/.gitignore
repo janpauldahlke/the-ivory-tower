@@ -1,0 +1,33 @@
+# Secrets / machine pins (never publish)
+ENV.md
+.env
+.env.*
+!.env.local.example
+*.key
+
+# Build / deps
+node_modules/
+dist/
+# Scratch benchmark & runtime export outputs
+out/
+galley-exports/
+# Vendored Typst CLI binary (~70 MB; fetched by install script, never published)
+vendor/
+# Scratch probe dirs
+.probe/
+*.log
+.DS_Store
+.idea/
+
+# Session leftovers / long-horizon inject
+**/.dsh-session
+.dsh/
+STATUS.md
+
+# Local agent working set, skills, specs & scratch (never published)
+AGENTS.md
+agent/
+agents/
+.agents/
+plan/
+operator/
