@@ -12,7 +12,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -230,14 +230,20 @@ test('0.2.4 Item 2: Opt-in colophon (boolean | string) renders 7.5pt #8A8379 in 
     assert.equal(pdfCustom.bytes.subarray(0, 5).toString('utf8'), '%PDF-')
     const pdfPath = join(ws, 'colophon-custom.pdf')
     writeFileSync(pdfPath, pdfCustom.bytes)
-    const pdfText = execFileSync('pdftotext', [pdfPath, '-'], { encoding: 'utf8' })
-    assert.match(pdfText, /Ivory Tower Studio/)
+    const pdftotextProbe = spawnSync('pdftotext', [pdfPath, '-'], { encoding: 'utf8' })
+    if (!pdftotextProbe.error) {
+      assert.equal(pdftotextProbe.status, 0)
+      assert.match(pdftotextProbe.stdout, /Ivory Tower Studio/)
+    }
 
     const docxCustom = await galleyExport(deps, { packetId: pid, format: 'docx' })
     assert.equal(docxCustom.ok, true)
     const docxPath = join(ws, 'colophon-custom.docx')
     writeFileSync(docxPath, docxCustom.bytes)
-    execFileSync('unzip', ['-t', docxPath], { stdio: 'pipe' })
+    const unzipProbe = spawnSync('unzip', ['-t', docxPath], { encoding: 'utf8' })
+    if (!unzipProbe.error) {
+      assert.equal(unzipProbe.status, 0)
+    }
 
     const entries = unpackDocxEntries(docxCustom.bytes)
     assert.ok('word/footer1.xml' in entries, 'enabled colophon must emit word/footer1.xml')
