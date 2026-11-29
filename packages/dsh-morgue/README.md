@@ -2,7 +2,7 @@
 
 > **Status:** `0.0.1` (`M0` Dual-Face Skeleton & Architectural Blueprint — part of **[The Ivory Tower](https://github.com/janpauldahlke/the-ivory-tower)** Studio suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness))
 >
-> **Co-Authors & Lineage:** Conceived by **Jan "Hagbard" Dahlke** (`janpauldahlke`, building on his August 2026 Eris forgetting-curve postmortem); founding Petri-net & receipt-replay thesis drafted in dialogue with **Claude** (Anthropic, `2026-11-28`); Rule #1 Affirmative-Exemplar Law, studio valency frames, 4-pin boolean admission lock, transient-tip KV-cache seam, and `32+32` retrieval horizon co-designed with **Gemini 4 Carbon** (`2026-11-29`).
+> **Co-Authors & Lineage:** Conceived by **Jan "Hagbard" Dahlke** (`janpauldahlke`, building on his August 2026 Eris forgetting-curve postmortem); founding Petri-net & receipt-replay thesis drafted in dialogue with **Qwen 4 Max** (`2026-11-28`); Rule #1 Affirmative-Exemplar Law, studio valency frames, 4-pin boolean admission lock, transient-tip KV-cache seam, and `32+32` retrieval horizon co-designed with **Gemini 4 Carbon** (`2026-11-29`).
 
 Craft-validated episodic memory & Petri-net desk scheduler for DeepSeek Harness: append-only valency traces, affirmative *Musterstück* recall, 4-pin boolean admission gates, transient-tip KV-safe injection, and replayable receipts — with **zero LLM in the loop on the hot path**.
 
@@ -16,7 +16,6 @@ Newspapers call their clipping archive **the morgue**: everything ever printed, 
 |---|---|---|---|
 | `dsh-fundus` | **The Reference Library** | Explicit intake | Verbatim primary sources, quotes (`quoteSha256`), and media blobs |
 | `dsh-regisseur` (`StudioBrief`) | **The Job Ticket** | Session / Human | Current session's goal, audience, constraints, and posture (`Plan · Build · Review`) |
-| `dsh-memento` | **The Brass Plaque** | Human-curated | Explicit standing rules pinned by the user |
 | **`dsh-morgue`** | **The Clipping Archive** | **Mechanical (`0` curation)** | Settled affirmative craft traces (`[✎ Settled Exemplar]`, `[✓ Approved Principle]`, `[📌 Course Canon]`) scheduled onto a 4-seat `HOT` desk via replayable boolean gates |
 
 ---
