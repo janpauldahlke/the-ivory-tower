@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ledgerPath = join(__dirname, 'ledger.jsonl')
 const cursorCsvPath = join(__dirname, 'cursor-usage-events-2026-11-29.csv')
+const dshTelemetryPath = join(__dirname, 'dsh-session-telemetry.json')
 
 function parseArgs(argv) {
   const out = {}
@@ -213,7 +214,23 @@ function printSummary() {
     )
   }
 
-  console.log('\n### 3. Per-Brick Engineering Breakdown\n')
+  if (existsSync(dshTelemetryPath)) {
+    const dshTel = JSON.parse(readFileSync(dshTelemetryPath, 'utf8'))
+    console.log(
+      `\n### 3. Reconstructed Local CUDA (:8080), ISO-27001 RZ & OpenRouter DSH Telemetry (\`scan-dsh-telemetry.mjs\`, ${dshTel.scannedArchives} archives)\n`,
+    )
+    console.log(
+      '| Lane | Provider | Model | Sessions | Steps | Active GPU/API Hrs | Total Tokens | KV Cache Hit |',
+    )
+    console.log('|---|---|---|---:|---:|---:|---:|---:|')
+    for (const m of dshTel.models ?? []) {
+      console.log(
+        `| \`${m.lane}\` | \`${m.provider}\` | \`${m.model}\` | ${m.sessions} | ${m.steps} | **${m.activeHours}h** (${m.activeMinutes}m) | **${fmtMillions(m.totalTokens)}** | **${m.kvCacheHitPct}%** |`,
+      )
+    }
+  }
+
+  console.log('\n### 4. Per-Brick Engineering Breakdown\n')
   console.log('| Brick | Engines | Slices | Wall Min | Tests | Defects Caught | OpenRouter / Sub USD |')
   console.log('|---|---|---:|---:|---:|---:|---:|')
   for (const [brick, b] of byBrick.entries()) {
