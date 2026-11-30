@@ -900,6 +900,7 @@ function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
     minHeight: 640,
     title: 'Ivory Tower',
     backgroundColor: PAPER_BG,
+    autoHideMenuBar: true,
     show: !IS_SMOKE,
     ...(resolvedIcon ? { icon: resolvedIcon.image } : {}),
     webPreferences: {
@@ -909,6 +910,10 @@ function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
       sandbox: true,
     },
   })
+
+  if (process.platform !== 'darwin' && typeof win.setMenuBarVisibility === 'function') {
+    win.setMenuBarVisibility(false)
+  }
 
   if (process.platform === 'linux' && resolvedIcon && typeof win.setIcon === 'function') {
     try {

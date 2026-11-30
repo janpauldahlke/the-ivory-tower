@@ -2965,6 +2965,34 @@ function GalleyBody(props = {}) {
     const q = withCwdQuery(`${DOWNLOAD_ROUTE}?path=${encodeURIComponent(relPath)}`, sessionCwd);
     return q;
   };
+  const isDeUi = activeData?.locale === "de" || typeof document !== "undefined" && Boolean(document.documentElement?.lang?.toLowerCase().startsWith("de"));
+  const handleRevealExportFolder = async (relPath) => {
+    const effectiveCwd = sessionCwd || activeData?.cwd || "";
+    const lastSlash = relPath.lastIndexOf("/");
+    const subpath = lastSlash > 0 ? relPath.slice(0, lastSlash) : "galley-exports";
+    if (effectiveCwd && typeof fetch === "function") {
+      try {
+        const res = await fetch("/api/ivory-shell/reveal", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            cwd: effectiveCwd,
+            subpath,
+            ...cleanSessionId ? { sessionId: cleanSessionId } : {},
+            ...sessionTitle ? { sessionTitle } : {}
+          })
+        });
+        if (res.ok) return;
+      } catch {
+      }
+    }
+    if (typeof document !== "undefined") {
+      const a = document.createElement("a");
+      a.href = buildDownloadHref(relPath);
+      a.download = "";
+      a.click();
+    }
+  };
   const availableTemplates = payload?.templates ?? [];
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
     "div",
@@ -3807,9 +3835,28 @@ function GalleyBody(props = {}) {
               gap: 4
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { style: { color: "#16a34a" }, children: "\u2713 Export ready" }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setExportedFiles(null), style: headerBtn, children: "\u2715" })
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { style: { color: "#16a34a" }, children: isDeUi ? "\u2713 Im Kurs-Ordner gespeichert" : "\u2713 Saved in course folder" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    "button",
+                    {
+                      type: "button",
+                      "data-testid": "galley-open-export-folder",
+                      onClick: () => {
+                        void handleRevealExportFolder(exportedFiles[0].path);
+                      },
+                      style: {
+                        ...headerBtn,
+                        fontWeight: 600,
+                        borderColor: "#16a34a",
+                        color: "#16a34a"
+                      },
+                      children: isDeUi ? "\u{1F4C2} Im Ordner zeigen" : "\u{1F4C2} Open folder"
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setExportedFiles(null), style: headerBtn, children: "\u2715" })
+                ] })
               ] }),
               exportedFiles.map((f, idx) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("code", { children: [
@@ -3820,22 +3867,6 @@ function GalleyBody(props = {}) {
                 ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", gap: 4 }, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                    "a",
-                    {
-                      "data-testid": `galley-download-link-${idx}`,
-                      href: buildDownloadHref(f.path),
-                      download: true,
-                      style: {
-                        ...headerBtn,
-                        textDecoration: "none",
-                        fontWeight: 600,
-                        borderColor: "#16a34a",
-                        color: "#16a34a"
-                      },
-                      children: "\u2B07 Download"
-                    }
-                  ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
                       type: "button",
@@ -3843,7 +3874,22 @@ function GalleyBody(props = {}) {
                         void navigator.clipboard?.writeText(f.path);
                       },
                       style: headerBtn,
-                      children: "Copy path"
+                      children: isDeUi ? "Pfad kopieren" : "Copy path"
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    "a",
+                    {
+                      "data-testid": `galley-download-link-${idx}`,
+                      href: buildDownloadHref(f.path),
+                      download: true,
+                      title: isDeUi ? "Zus\xE4tzliche Browser-Kopie herunterladen" : "Download separate browser copy",
+                      style: {
+                        ...headerBtn,
+                        textDecoration: "none",
+                        opacity: 0.72
+                      },
+                      children: "\u2B07"
                     }
                   )
                 ] })

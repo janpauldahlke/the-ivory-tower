@@ -419,6 +419,40 @@ export function GalleyBody(props: {
     return q
   }
 
+  const isDeUi =
+    activeData?.locale === 'de' ||
+    (typeof document !== 'undefined' &&
+      Boolean(document.documentElement?.lang?.toLowerCase().startsWith('de')))
+
+  const handleRevealExportFolder = async (relPath: string) => {
+    const effectiveCwd = sessionCwd || activeData?.cwd || ''
+    const lastSlash = relPath.lastIndexOf('/')
+    const subpath = lastSlash > 0 ? relPath.slice(0, lastSlash) : 'galley-exports'
+    if (effectiveCwd && typeof fetch === 'function') {
+      try {
+        const res = await fetch('/api/ivory-shell/reveal', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            cwd: effectiveCwd,
+            subpath,
+            ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+            ...(sessionTitle ? { sessionTitle } : {}),
+          }),
+        })
+        if (res.ok) return
+      } catch {
+        /* fall back to browser download when ivory-shell is not mounted */
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const a = document.createElement('a')
+      a.href = buildDownloadHref(relPath)
+      a.download = ''
+      a.click()
+    }
+  }
+
   const availableTemplates = payload?.templates ?? []
 
   return (
@@ -1219,37 +1253,53 @@ export function GalleyBody(props: {
             gap: 4,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ color: '#16a34a' }}>✓ Export ready</strong>
-            <button type="button" onClick={() => setExportedFiles(null)} style={headerBtn}>
-              ✕
-            </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <strong style={{ color: '#16a34a' }}>
+              {isDeUi ? '✓ Im Kurs-Ordner gespeichert' : '✓ Saved in course folder'}
+            </strong>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <button
+                type="button"
+                data-testid="galley-open-export-folder"
+                onClick={() => { void handleRevealExportFolder(exportedFiles[0].path) }}
+                style={{
+                  ...headerBtn,
+                  fontWeight: 600,
+                  borderColor: '#16a34a',
+                  color: '#16a34a',
+                }}
+              >
+                {isDeUi ? '📂 Im Ordner zeigen' : '📂 Open folder'}
+              </button>
+              <button type="button" onClick={() => setExportedFiles(null)} style={headerBtn}>
+                ✕
+              </button>
+            </span>
           </div>
           {exportedFiles.map((f, idx) => (
             <div key={f.path} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <code>{f.path} ({(f.sizeBytes / 1024).toFixed(1)} KB)</code>
               <span style={{ display: 'inline-flex', gap: 4 }}>
-                <a
-                  data-testid={`galley-download-link-${idx}`}
-                  href={buildDownloadHref(f.path)}
-                  download
-                  style={{
-                    ...headerBtn,
-                    textDecoration: 'none',
-                    fontWeight: 600,
-                    borderColor: '#16a34a',
-                    color: '#16a34a',
-                  }}
-                >
-                  ⬇ Download
-                </a>
                 <button
                   type="button"
                   onClick={() => { void navigator.clipboard?.writeText(f.path) }}
                   style={headerBtn}
                 >
-                  Copy path
+                  {isDeUi ? 'Pfad kopieren' : 'Copy path'}
                 </button>
+                <a
+                  data-testid={`galley-download-link-${idx}`}
+                  href={buildDownloadHref(f.path)}
+                  download
+                  title={isDeUi ? 'Zusätzliche Browser-Kopie herunterladen' : 'Download separate browser copy'}
+                  style={{
+                    ...headerBtn,
+                    textDecoration: 'none',
+                    opacity: 0.72,
+                  }}
+                >
+                  ⬇
+                </a>
               </span>
             </div>
           ))}
