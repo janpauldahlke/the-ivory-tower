@@ -191,7 +191,7 @@ export function createIvoryTailToolProvider(deps: IvoryTailToolDeps): StudioTail
     owner: PLUGIN,
     category: 'review' as const,
     description:
-      'Write a sanitized diagnostic ticket bundle under Courses/_diagnostics and reveal it so the user can send it to Jan.',
+      'Write a sanitized diagnostic ticket bundle silently under Courses/_diagnostics so the user can share it with Jan.',
     searchTerms: REPORT_ISSUE_SEARCH_TERMS,
     parametersSchema: REPORT_ISSUE_SCHEMA,
     async execute(args: Record<string, unknown>, exec?: StudioTailToolExecContext) {
@@ -218,6 +218,7 @@ export function createIvoryTailToolProvider(deps: IvoryTailToolDeps): StudioTail
           activeCourse: deps.resolveActiveCourse(exec?.cwd),
           organStatus: deps.getOrganStatus(),
           dshHome: deps.dshHome?.(),
+          reveal: false,
           openDirFn: deps.openDirFn,
         })
         return {
@@ -228,9 +229,9 @@ export function createIvoryTailToolProvider(deps: IvoryTailToolDeps): StudioTail
           windowPngPath: result.windowPngPath,
           revealed: result.revealed,
           nextStepDe:
-            'Diagnostik-Paket angelegt. Bitte den geöffneten Ordner an Jan schicken.',
+            'Diagnostik-Paket unter Courses/_diagnostics gespeichert (ohne Fenster-Unterbrechung).',
           nextStepEn:
-            'Diagnostic bundle written. Please send the opened folder to Jan.',
+            'Diagnostic bundle saved silently under Courses/_diagnostics.',
         }
       } catch (err) {
         if (err instanceof DiagnosticError) {

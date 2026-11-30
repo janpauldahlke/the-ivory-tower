@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.2.0";
+var VERSION = "0.2.1";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
@@ -75,7 +75,7 @@ var EN_MESSAGES = Object.freeze({
   reportIssueSubmit: "Send report",
   reportIssueCancel: "Cancel",
   reportIssueWorking: "Writing\u2026",
-  reportIssueDone: "Bundle ready \u2014 send the opened folder to Jan.",
+  reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale"
 });
@@ -143,7 +143,7 @@ var DE_MESSAGES = Object.freeze({
   reportIssueSubmit: "Bericht senden",
   reportIssueCancel: "Abbrechen",
   reportIssueWorking: "Schreibt\u2026",
-  reportIssueDone: "Paket bereit \u2014 bitte den ge\xF6ffneten Ordner an Jan schicken.",
+  reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
 });
@@ -1669,7 +1669,7 @@ async function writeIssueReport(coursesRoot, input) {
     fs2.writeFileSync(windowPngPath, pngBytes);
   }
   let revealed = false;
-  if (typeof input.openDirFn === "function") {
+  if (input.reveal === true && typeof input.openDirFn === "function") {
     try {
       await input.openDirFn(bundleDir);
       revealed = true;
@@ -1797,7 +1797,7 @@ function createIvoryTailToolProvider(deps) {
     name: "studio_report_issue",
     owner: PLUGIN,
     category: "review",
-    description: "Write a sanitized diagnostic ticket bundle under Courses/_diagnostics and reveal it so the user can send it to Jan.",
+    description: "Write a sanitized diagnostic ticket bundle silently under Courses/_diagnostics so the user can share it with Jan.",
     searchTerms: REPORT_ISSUE_SEARCH_TERMS,
     parametersSchema: REPORT_ISSUE_SCHEMA,
     async execute(args, exec) {
@@ -1823,6 +1823,7 @@ function createIvoryTailToolProvider(deps) {
           activeCourse: deps.resolveActiveCourse(exec?.cwd),
           organStatus: deps.getOrganStatus(),
           dshHome: deps.dshHome?.(),
+          reveal: false,
           openDirFn: deps.openDirFn
         });
         return {
@@ -1832,8 +1833,8 @@ function createIvoryTailToolProvider(deps) {
           trajectoryPath: result.trajectoryPath,
           windowPngPath: result.windowPngPath,
           revealed: result.revealed,
-          nextStepDe: "Diagnostik-Paket angelegt. Bitte den ge\xF6ffneten Ordner an Jan schicken.",
-          nextStepEn: "Diagnostic bundle written. Please send the opened folder to Jan."
+          nextStepDe: "Diagnostik-Paket unter Courses/_diagnostics gespeichert (ohne Fenster-Unterbrechung).",
+          nextStepEn: "Diagnostic bundle saved silently under Courses/_diagnostics."
         };
       } catch (err) {
         if (err instanceof DiagnosticError) {

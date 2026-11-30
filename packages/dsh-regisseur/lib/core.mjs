@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.3";
+var VERSION = "0.1.4";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",

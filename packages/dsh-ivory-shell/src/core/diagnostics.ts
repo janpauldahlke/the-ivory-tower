@@ -329,6 +329,8 @@ export interface WriteIssueReportInput {
   readonly organStatus?: Readonly<Record<string, unknown>>
   readonly dshHome?: string
   readonly now?: Date
+  /** Opt-in OS file-manager reveal (`false` by default so ticket creation never distracts the user). */
+  readonly reveal?: boolean
   readonly openDirFn?: (targetDir: string) => void | Promise<void>
 }
 
@@ -452,7 +454,7 @@ export async function writeIssueReport(
   }
 
   let revealed = false
-  if (typeof input.openDirFn === 'function') {
+  if (input.reveal === true && typeof input.openDirFn === 'function') {
     try {
       await input.openDirFn(bundleDir)
       revealed = true

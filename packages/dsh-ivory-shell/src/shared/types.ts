@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-ivory-shell' as const
-export const VERSION = '0.2.0' as const
+export const VERSION = '0.2.1' as const
 
 export const API_ROUTES = Object.freeze({
   STATUS: '/api/ivory-shell/status',
@@ -224,6 +224,7 @@ export interface GalleyServiceLike {
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
+  getSessionExportFolder?(cwd: string | undefined, sessionId: string): string | null
 }
 
 export interface WorkspaceEntityLike {

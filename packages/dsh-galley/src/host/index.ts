@@ -213,7 +213,10 @@ type ExecLike = {
   agent?: {
     session?: {
       id?: string
-      header?: { id?: string; cwd?: string }
+      title?: string
+      header?: { id?: string; cwd?: string; title?: string }
+      surface?: { nodes?: Iterable<number> }
+      eventAt?: (seq: number) => { seq?: number; type?: string; data?: unknown } | undefined
     }
   }
 }
@@ -221,6 +224,60 @@ type ExecLike = {
 function sessionIdOf(exec?: ExecLike): string | null {
   const sid = exec?.agent?.session?.id ?? exec?.agent?.session?.header?.id
   return typeof sid === 'string' && sid.trim() ? sid.trim() : null
+}
+
+function extractSessionTitleFromExec(
+  exec?: ExecLike,
+): { title: string; isFallback: boolean } | null {
+  const session = exec?.agent?.session
+  if (!session) return null
+
+  if (typeof session.eventAt === 'function') {
+    let maxKnownSeq = -1
+    if (session.surface?.nodes) {
+      try {
+        for (const seq of session.surface.nodes) {
+          if (typeof seq === 'number' && seq > maxKnownSeq) maxKnownSeq = seq
+        }
+      } catch {
+        /* ignore malformed surface */
+      }
+    }
+    // Probe forward past the last message node without stopping on sparse seq gaps
+    // (halt only after 64 consecutive undefined slots, capped at 4096 total).
+    const probeCap = Math.min(4096, Math.max(128, maxKnownSeq + 256))
+    let upper = Math.max(0, maxKnownSeq)
+    let consecutiveMisses = 0
+    for (let s = upper + 1; s <= probeCap; s++) {
+      if (session.eventAt(s) !== undefined) {
+        upper = s
+        consecutiveMisses = 0
+      } else {
+        consecutiveMisses += 1
+        if (consecutiveMisses >= 64) break
+      }
+    }
+    for (let s = upper; s >= 0; s--) {
+      const ev = session.eventAt(s)
+      if (ev?.type !== 'session/title' || !ev.data || typeof ev.data !== 'object') continue
+      const data = ev.data as { title?: unknown; source?: { kind?: unknown } }
+      if (typeof data.title === 'string' && data.title.trim()) {
+        return {
+          title: data.title.trim(),
+          isFallback: data.source?.kind === 'fallback',
+        }
+      }
+    }
+  }
+
+  const directTitle =
+    (typeof session.title === 'string' && session.title.trim()) ||
+    (typeof session.header?.title === 'string' && session.header.title.trim()) ||
+    ''
+  if (directTitle) {
+    return { title: directTitle, isFallback: false }
+  }
+  return null
 }
 
 let armPromise: Promise<Arm> | null = null
@@ -649,12 +706,19 @@ export function registerGalleyTools(ctx: Context): () => void {
     output: toolOutput,
     async execute(args: Record<string, unknown>, exec?: ExecLike) {
       try {
-        const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
+        const { deps, sessionId, effectivePacketId, unpinnedSession } = await getToolContext(args, exec)
         if (unpinnedSession) return unpinnedSessionFailure()
+        const titleInfo = sessionId ? extractSessionTitleFromExec(exec) : null
+        const exportSubdir = sessionId
+          ? deps.store.resolveSessionExportFolder(sessionId, titleInfo?.title ?? null, {
+              isFallbackTitle: titleInfo?.isFallback,
+            }) ?? undefined
+          : undefined
         const exportArgs = {
           ...(args as unknown as Parameters<typeof galleyExport>[1]),
           ...(effectivePacketId !== undefined ? { packetId: effectivePacketId } : {}),
           outDir: deps.cwd,
+          ...(exportSubdir ? { exportSubdir } : {}),
           origin: 'agent' as const,
           force: false,
         }

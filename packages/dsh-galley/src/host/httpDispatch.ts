@@ -1269,6 +1269,10 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
     }
     const source: 'human' | 'agent' = body.source === 'agent' || body.origin === 'agent' ? 'agent' : 'human'
     const force = body.force === true
+    const sessionTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.trim() : ''
+    const exportSubdir = sessionId
+      ? deps.store.resolveSessionExportFolder(sessionId, sessionTitle || null) ?? undefined
+      : undefined
 
     const result = await galleyExport(
       { ...deps, registry },
@@ -1278,6 +1282,7 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         sheetIds,
         format,
         outDir: cwd,
+        ...(exportSubdir ? { exportSubdir } : {}),
         origin: source,
         force,
       },

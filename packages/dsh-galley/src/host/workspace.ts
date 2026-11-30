@@ -55,6 +55,15 @@ export function getSessionActivePacket(
   return getOrCreateStoreByRoot(root).getSessionPacket(sid)
 }
 
+export function getSessionExportFolder(
+  root: string,
+  sessionId: string | null | undefined,
+): string | null {
+  const sid = sessionId?.trim()
+  if (!sid || !root) return null
+  return getOrCreateStoreByRoot(root).getSessionExportFolder(sid)
+}
+
 export function clearSessionActivePacket(packetId: string, root?: string): void {
   if (root) {
     getOrCreateStoreByRoot(root).pruneSessionPackets(packetId)

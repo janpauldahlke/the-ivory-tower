@@ -41,7 +41,7 @@
 
 ## 3. Long-Horizon State & Tech-Talk Telemetry
 - If `.dsh/task-status-inject.md` exists in the active `cwd`, treat it as binding task state and update via `status_*` tools.
-- After committing a completed slice, record telemetry via `node techtalk/log-slice.mjs --brick <pkg> --slice <id> --engine <carbon|cursor-auto|qwen38-local> --wall-min <N> --tests <INCREMENTAL_N> --usd <N> --notes '...'`.
+- After committing a completed slice, if `operator/techtalk/log-slice.mjs` is present locally, record telemetry via `node operator/techtalk/log-slice.mjs --brick <pkg> --slice <id> --engine <carbon|cursor-auto|qwen38-local> --wall-min <N> --tests <INCREMENTAL_N> --usd <N> --notes '...'`.
 
 ## Long horizon
 Before coding, read `.dsh/task-status-inject.md` if present — it is binding

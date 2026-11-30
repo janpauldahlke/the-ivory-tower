@@ -79,7 +79,7 @@ function makeRealDeps(cwd, registry = new GalleyServiceRegistry()) {
 }
 
 test('CR-003.0: VERSION is >= 0.2.7 and all 6 tools expose output.schema={type:"object"} + Two-Shape GBNF schemas', () => {
-  assert.equal(VERSION, '0.2.8')
+  assert.equal(VERSION, '0.2.9')
   const registered = new Map()
   const dispose = registerGalleyTools({
     tools: {

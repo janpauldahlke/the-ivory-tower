@@ -6,4 +6,3 @@ apps/*/.staged/
 apps/*/dist/
 media/
 operator/
-techtalk/

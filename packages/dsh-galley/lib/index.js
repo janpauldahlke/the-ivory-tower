@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-galley";
-var VERSION = "0.2.8";
+var VERSION = "0.2.9";
 var HEALTH_ROUTE = "/api/galley/health";
 var STATE_ROUTE = "/api/galley/state";
 var EDIT_ROUTE = "/api/galley/edit";
@@ -3233,6 +3233,66 @@ var GalleyStore = class {
       this.atomicWrite(this.sessionsPath(), JSON.stringify(map, null, 2));
     }
   }
+  // ── per-session pinned export subfolder (<root>/export-folders.json, #W8-EXPORTS-1) ──
+  exportFoldersPath() {
+    return join5(this.root, "export-folders.json");
+  }
+  readExportFoldersMap() {
+    const raw = this.readJson(this.exportFoldersPath(), null);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (!k.trim() || !v || typeof v !== "object" || Array.isArray(v)) continue;
+      const rec = v;
+      if (typeof rec.folder === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(rec.folder)) {
+        out[k] = { folder: rec.folder, locked: rec.locked === true };
+      }
+    }
+    return out;
+  }
+  slugifyChatExportFolder(rawTitle) {
+    const de = rawTitle.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss");
+    return de.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/g, "");
+  }
+  getSessionExportFolder(sessionId) {
+    const sid = sessionId.trim();
+    if (!sid) return null;
+    const map = this.readExportFoldersMap();
+    return map[sid]?.folder ?? null;
+  }
+  /**
+   * Resolve and persist a clean per-chat subfolder under `galley-exports/<folder>/`.
+   * - Once locked to a non-fallback chat title, later chat renames will NOT split exports across two folders.
+   * - If two distinct chats in the same course share the same title slug, appends a short deterministic
+   *   session suffix (`-<shortId>`) so different chats never collide.
+   */
+  resolveSessionExportFolder(sessionId, candidateTitle, opts) {
+    const sid = sessionId.trim();
+    if (!sid) return null;
+    const map = this.readExportFoldersMap();
+    const existing = map[sid];
+    const cleanSlug = typeof candidateTitle === "string" && candidateTitle.trim().length > 0 ? this.slugifyChatExportFolder(candidateTitle) : "";
+    if (existing && (existing.locked || !cleanSlug || opts?.isFallbackTitle)) {
+      return existing.folder;
+    }
+    if (!cleanSlug) {
+      return existing?.folder ?? null;
+    }
+    const collision = Object.entries(map).some(
+      ([otherSid, entry]) => otherSid !== sid && entry.folder === cleanSlug
+    );
+    let folder = cleanSlug;
+    if (collision) {
+      const shortId = sid.replace(/^session-/i, "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase().slice(0, 6) || "chat";
+      folder = `${cleanSlug.slice(0, 56).replace(/-+$/g, "")}-${shortId}`;
+    }
+    const locked = opts?.isFallbackTitle !== true;
+    if (!existing || existing.folder !== folder || existing.locked !== locked) {
+      map[sid] = { folder, locked };
+      this.atomicWrite(this.exportFoldersPath(), JSON.stringify(map, null, 2));
+    }
+    return folder;
+  }
   /**
    * The single commit path (spec 01 §4). `expect`, when given, must match the
    * current content hash of that block or the commit throws `conflict` (409).
@@ -4172,6 +4232,10 @@ var GalleyServiceRegistry = class {
           throw new StoreError("not_found", `packet ${packetId} not found`);
         }
         setSessionActivePacket(root, sessionId, packetId);
+      },
+      getSessionExportFolder: (cwd, sessionId) => {
+        const { store } = getStoreForCwd(cwd);
+        return store.getSessionExportFolder(sessionId);
       }
     };
   }
@@ -5236,6 +5300,8 @@ function createGalleyHttpDispatcher(hostDeps) {
     }
     const source = body.source === "agent" || body.origin === "agent" ? "agent" : "human";
     const force = body.force === true;
+    const sessionTitle = typeof body.sessionTitle === "string" ? body.sessionTitle.trim() : "";
+    const exportSubdir = sessionId ? deps.store.resolveSessionExportFolder(sessionId, sessionTitle || null) ?? void 0 : void 0;
     const result = await galleyExport(
       { ...deps, registry },
       {
@@ -5244,6 +5310,7 @@ function createGalleyHttpDispatcher(hostDeps) {
         sheetIds,
         format,
         outDir: cwd,
+        ...exportSubdir ? { exportSubdir } : {},
         origin: source,
         force
       }
@@ -7666,11 +7733,16 @@ async function galleyExport(deps, args) {
     }
     const files = [];
     if (args.outDir) {
-      mkdirSync3(join7(args.outDir, "galley-exports"), { recursive: true });
+      const rawSubdir = typeof args.exportSubdir === "string" ? args.exportSubdir.trim() : "";
+      if (rawSubdir && (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(rawSubdir) || rawSubdir.includes(".."))) {
+        return fail(Err.INVALID_PARAMS, `invalid exportSubdir '${rawSubdir}'`);
+      }
+      const relBaseDir = rawSubdir ? `galley-exports/${rawSubdir}` : "galley-exports";
+      mkdirSync3(join7(args.outDir, relBaseDir), { recursive: true });
       const omitSheetSuffix = packet.sheetOrder.length === 1;
       for (const item of prepared) {
         const filename = omitSheetSuffix ? `${slug}.${args.format}` : `${slug}-${item.sid}.${args.format}`;
-        const relPath = `galley-exports/${filename}`;
+        const relPath = `${relBaseDir}/${filename}`;
         writeFileSync3(join7(args.outDir, relPath), item.bytes);
         files.push({
           sheetId: item.sid,
@@ -8332,6 +8404,49 @@ function sessionIdOf2(exec) {
   const sid = exec?.agent?.session?.id ?? exec?.agent?.session?.header?.id;
   return typeof sid === "string" && sid.trim() ? sid.trim() : null;
 }
+function extractSessionTitleFromExec(exec) {
+  const session = exec?.agent?.session;
+  if (!session) return null;
+  if (typeof session.eventAt === "function") {
+    let maxKnownSeq = -1;
+    if (session.surface?.nodes) {
+      try {
+        for (const seq of session.surface.nodes) {
+          if (typeof seq === "number" && seq > maxKnownSeq) maxKnownSeq = seq;
+        }
+      } catch {
+      }
+    }
+    const probeCap = Math.min(4096, Math.max(128, maxKnownSeq + 256));
+    let upper = Math.max(0, maxKnownSeq);
+    let consecutiveMisses = 0;
+    for (let s = upper + 1; s <= probeCap; s++) {
+      if (session.eventAt(s) !== void 0) {
+        upper = s;
+        consecutiveMisses = 0;
+      } else {
+        consecutiveMisses += 1;
+        if (consecutiveMisses >= 64) break;
+      }
+    }
+    for (let s = upper; s >= 0; s--) {
+      const ev = session.eventAt(s);
+      if (ev?.type !== "session/title" || !ev.data || typeof ev.data !== "object") continue;
+      const data = ev.data;
+      if (typeof data.title === "string" && data.title.trim()) {
+        return {
+          title: data.title.trim(),
+          isFallback: data.source?.kind === "fallback"
+        };
+      }
+    }
+  }
+  const directTitle = typeof session.title === "string" && session.title.trim() || typeof session.header?.title === "string" && session.header.title.trim() || "";
+  if (directTitle) {
+    return { title: directTitle, isFallback: false };
+  }
+  return null;
+}
 var armPromise = null;
 function getArm() {
   if (!armPromise) armPromise = createPrimaryArm().then((r) => r.arm);
@@ -8685,12 +8800,17 @@ function registerGalleyTools(ctx) {
     output: toolOutput,
     async execute(args, exec) {
       try {
-        const { deps, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
+        const { deps, sessionId, effectivePacketId, unpinnedSession } = await getToolContext(args, exec);
         if (unpinnedSession) return unpinnedSessionFailure();
+        const titleInfo = sessionId ? extractSessionTitleFromExec(exec) : null;
+        const exportSubdir = sessionId ? deps.store.resolveSessionExportFolder(sessionId, titleInfo?.title ?? null, {
+          isFallbackTitle: titleInfo?.isFallback
+        }) ?? void 0 : void 0;
         const exportArgs = {
           ...args,
           ...effectivePacketId !== void 0 ? { packetId: effectivePacketId } : {},
           outDir: deps.cwd,
+          ...exportSubdir ? { exportSubdir } : {},
           origin: "agent",
           force: false
         };

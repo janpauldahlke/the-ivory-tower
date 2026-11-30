@@ -169,7 +169,7 @@ describe('/api/plates HTTP', () => {
     const hj = JSON.parse(health.body)
     assert.equal(hj.ok, true)
     assert.equal(hj.plugin, 'dsh-plates')
-    assert.equal(hj.version, '0.1.4')
+    assert.equal(hj.version, '0.1.5')
 
     const list = await request(port, 'GET', `/api/plates/list?cwd=${encodeURIComponent(cwd)}`)
     assert.equal(list.status, 200)

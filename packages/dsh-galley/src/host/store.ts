@@ -803,6 +803,102 @@ export class GalleyStore {
     }
   }
 
+  // ── per-session pinned export subfolder (<root>/export-folders.json, #W8-EXPORTS-1) ──
+
+  private exportFoldersPath(): string {
+    return join(this.root, 'export-folders.json')
+  }
+
+  private readExportFoldersMap(): Record<string, { folder: string; locked: boolean }> {
+    const raw = this.readJson<Record<string, unknown> | null>(this.exportFoldersPath(), null)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const out: Record<string, { folder: string; locked: boolean }> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (!k.trim() || !v || typeof v !== 'object' || Array.isArray(v)) continue
+      const rec = v as Record<string, unknown>
+      if (typeof rec.folder === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(rec.folder)) {
+        out[k] = { folder: rec.folder, locked: rec.locked === true }
+      }
+    }
+    return out
+  }
+
+  private slugifyChatExportFolder(rawTitle: string): string {
+    const de = rawTitle
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/Ä/g, 'Ae')
+      .replace(/Ö/g, 'Oe')
+      .replace(/Ü/g, 'Ue')
+      .replace(/ß/g, 'ss')
+    return de
+      .normalize('NFKD')
+      .replace(/[^\w\s-]/g, '')
+      .trim()
+      .replace(/[\s_]+/g, '-')
+      .toLowerCase()
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64)
+      .replace(/-+$/g, '')
+  }
+
+  getSessionExportFolder(sessionId: string): string | null {
+    const sid = sessionId.trim()
+    if (!sid) return null
+    const map = this.readExportFoldersMap()
+    return map[sid]?.folder ?? null
+  }
+
+  /**
+   * Resolve and persist a clean per-chat subfolder under `galley-exports/<folder>/`.
+   * - Once locked to a non-fallback chat title, later chat renames will NOT split exports across two folders.
+   * - If two distinct chats in the same course share the same title slug, appends a short deterministic
+   *   session suffix (`-<shortId>`) so different chats never collide.
+   */
+  resolveSessionExportFolder(
+    sessionId: string,
+    candidateTitle?: string | null,
+    opts?: { isFallbackTitle?: boolean },
+  ): string | null {
+    const sid = sessionId.trim()
+    if (!sid) return null
+    const map = this.readExportFoldersMap()
+    const existing = map[sid]
+    const cleanSlug =
+      typeof candidateTitle === 'string' && candidateTitle.trim().length > 0
+        ? this.slugifyChatExportFolder(candidateTitle)
+        : ''
+
+    if (existing && (existing.locked || !cleanSlug || opts?.isFallbackTitle)) {
+      return existing.folder
+    }
+    if (!cleanSlug) {
+      return existing?.folder ?? null
+    }
+
+    const collision = Object.entries(map).some(
+      ([otherSid, entry]) => otherSid !== sid && entry.folder === cleanSlug,
+    )
+    let folder = cleanSlug
+    if (collision) {
+      const shortId =
+        sid
+          .replace(/^session-/i, '')
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toLowerCase()
+          .slice(0, 6) || 'chat'
+      folder = `${cleanSlug.slice(0, 56).replace(/-+$/g, '')}-${shortId}`
+    }
+
+    const locked = opts?.isFallbackTitle !== true
+    if (!existing || existing.folder !== folder || existing.locked !== locked) {
+      map[sid] = { folder, locked }
+      this.atomicWrite(this.exportFoldersPath(), JSON.stringify(map, null, 2))
+    }
+    return folder
+  }
+
   /**
    * The single commit path (spec 01 §4). `expect`, when given, must match the
    * current content hash of that block or the commit throws `conflict` (409).

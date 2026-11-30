@@ -2923,8 +2923,10 @@ export interface ExportArgs {
   sheetId?: SheetId
   sheetIds?: SheetId[]
   format: 'pdf' | 'docx' | 'typ' | 'tex' | 'md'
-  /** When supplied, materializes `<outDir>/galley-exports/<slug>.<ext>` and populates `files[]`. */
+  /** When supplied, materializes `<outDir>/galley-exports/[<exportSubdir>/]<slug>.<ext>` and populates `files[]`. */
   outDir?: string
+  /** Optional sanitized per-chat subfolder under `galley-exports/` (`#W8-EXPORTS-1`). */
+  exportSubdir?: string
   /** Attribution of caller (`'agent'` blocks on error-severity preflight; `'human'` may bypass with `force: true`). */
   origin?: 'human' | 'agent'
   /** Human-only override to allow exporting despite `severity: 'error'` preflight diagnostics. */
@@ -3087,11 +3089,19 @@ export async function galleyExport(
 
     const files: ExportFileReceipt[] = []
     if (args.outDir) {
-      mkdirSync(join(args.outDir, 'galley-exports'), { recursive: true })
+      const rawSubdir = typeof args.exportSubdir === 'string' ? args.exportSubdir.trim() : ''
+      if (
+        rawSubdir &&
+        (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(rawSubdir) || rawSubdir.includes('..'))
+      ) {
+        return fail(Err.INVALID_PARAMS, `invalid exportSubdir '${rawSubdir}'`)
+      }
+      const relBaseDir = rawSubdir ? `galley-exports/${rawSubdir}` : 'galley-exports'
+      mkdirSync(join(args.outDir, relBaseDir), { recursive: true })
       const omitSheetSuffix = packet.sheetOrder.length === 1
       for (const item of prepared) {
         const filename = omitSheetSuffix ? `${slug}.${args.format}` : `${slug}-${item.sid}.${args.format}`
-        const relPath = `galley-exports/${filename}`
+        const relPath = `${relBaseDir}/${filename}`
         writeFileSync(join(args.outDir, relPath), item.bytes)
         files.push({
           sheetId: item.sid,

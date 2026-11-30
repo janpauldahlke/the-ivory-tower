@@ -71,8 +71,12 @@ function resolveBakedPresetConfig() {
   }
 }
 
-function buildHomeCordisPatchYaml(preset) {
-  const disableDeepseekBlock = `# Suppress upstream DeepSeek account, coder-only chrome & sandbox decider in Studio Desktop
+function buildHomeCordisPatchYaml() {
+  // #W8-MODELS-1: Keep `$DSH_HOME/cordis.patch.yml` strictly for disabling non-Studio DeepSeek
+  // coder/account chrome. NEVER place `llm-pi-ai` or `agent-default-model` in the home patch,
+  // because home patches override `profiles/web/cordis.patch.yml` and block users from adding
+  // their own models/keys in Settings → Models (`ui-settings-models`).
+  return `# Suppress upstream DeepSeek account, coder-only chrome & sandbox decider in Studio Desktop
 - id: deepseek-account
   disabled: true
 
@@ -133,10 +137,11 @@ function buildHomeCordisPatchYaml(preset) {
 - id: ui-workflow-run
   disabled: true
 `
+}
 
+function buildWebLlmProvidersYaml(preset) {
   if (!preset) {
-    return `${disableDeepseekBlock}
-- id: llm-pi-ai
+    return `- id: llm-pi-ai
   config:
     providers:
       openrouter:
@@ -151,12 +156,10 @@ function buildHomeCordisPatchYaml(preset) {
         baseURL: http://127.0.0.1:11434/v1
         compat:
           supportsDeveloperRole: false
-          maxTokensField: max_tokens
-`
+          maxTokensField: max_tokens`
   }
 
-  return `${disableDeepseekBlock}
-- id: agent-default-model
+  return `- id: agent-default-model
   config:
     provider: ${preset.providerId}
     model: ${JSON.stringify(preset.assistantModelId)}
@@ -303,8 +306,7 @@ function buildHomeCordisPatchYaml(preset) {
         displayName: OpenRouter (Optional)
         apiKeyEnv: OPENROUTER_API_KEY
         api: openai-completions
-        baseURL: https://openrouter.ai/api/v1
-`
+        baseURL: https://openrouter.ai/api/v1`
 }
 
 function buildWebProfileCordisPatchYaml(preset) {
@@ -378,8 +380,11 @@ function buildWebProfileCordisPatchYaml(preset) {
               maxOverflowRetries: 2`
 
   const localePref = preset?.locale || 'en'
+  const llmProvidersBlock = buildWebLlmProvidersYaml(preset)
 
-  return `- id: ui-chat
+  return `${llmProvidersBlock}
+
+- id: ui-chat
   name: "@deepseek-ai/dsh-client-ui-chat"
   config:
     transcriptView: compact
@@ -539,7 +544,7 @@ writeFileSync(
   'utf8',
 )
 
-const homePatchContent = buildHomeCordisPatchYaml(bakedPreset)
+const homePatchContent = buildHomeCordisPatchYaml()
 const webPatchContent = buildWebProfileCordisPatchYaml(bakedPreset)
 writeFileSync(join(seedDir, 'cordis.patch.yml'), homePatchContent, 'utf8')
 

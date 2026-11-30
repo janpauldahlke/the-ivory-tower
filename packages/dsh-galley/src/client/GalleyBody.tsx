@@ -38,7 +38,7 @@ import {
 } from './paneModel.ts'
 
 type UseSessions = <T>(selector: (state: {
-  byId: Record<string, { cwd?: string | null } | undefined>
+  byId: Record<string, { cwd?: string | null; title?: string | null } | undefined>
 }) => T) => T
 
 function useNoopSessions<T>(selector: (state: { byId: Record<string, never> }) => T): T {
@@ -85,6 +85,11 @@ export function GalleyBody(props: {
     if (!cleanSessionId) return null
     const cwd = sessions.byId[cleanSessionId]?.cwd
     return typeof cwd === 'string' && cwd.trim() ? cwd.trim() : null
+  })
+  const sessionTitle = useSessions((sessions) => {
+    if (!cleanSessionId) return null
+    const title = sessions.byId[cleanSessionId]?.title
+    return typeof title === 'string' && title.trim() ? title.trim() : null
   })
 
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -400,7 +405,10 @@ export function GalleyBody(props: {
 
   const handleExport = async (format: 'pdf' | 'typ' | 'md' | 'tex' | 'docx') => {
     setShowExportMenu(false)
-    const res = await postJson(EXPORT_ROUTE, { format })
+    const res = await postJson(EXPORT_ROUTE, {
+      format,
+      ...(sessionTitle ? { sessionTitle } : {}),
+    })
     if (res && Array.isArray(res.files)) {
       setExportedFiles(res.files as ExportFileReceipt[])
     }

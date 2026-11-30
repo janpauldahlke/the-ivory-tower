@@ -76,7 +76,7 @@ export const EN_MESSAGES = Object.freeze({
   reportIssueSubmit: 'Send report',
   reportIssueCancel: 'Cancel',
   reportIssueWorking: 'Writing…',
-  reportIssueDone: 'Bundle ready — send the opened folder to Jan.',
+  reportIssueDone: 'Diagnostic bundle saved under Courses/_diagnostics.',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Interface scale',
 } as const)
@@ -155,7 +155,7 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   reportIssueSubmit: 'Bericht senden',
   reportIssueCancel: 'Abbrechen',
   reportIssueWorking: 'Schreibt…',
-  reportIssueDone: 'Paket bereit — bitte den geöffneten Ordner an Jan schicken.',
+  reportIssueDone: 'Diagnostik-Paket unter Courses/_diagnostics gespeichert.',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Oberflächengröße',
 })

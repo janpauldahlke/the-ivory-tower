@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.4";
+var VERSION = "0.1.5";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {
@@ -2845,7 +2845,7 @@ var PlateStore = class {
   insertPlateIntoGalley(plateId, opts) {
     return this.insertPlateIntoPacket(plateId, opts);
   }
-  exportPlate(plateId, filename) {
+  exportPlate(plateId, filename, opts) {
     if (!PLATE_ID_RE.test(plateId)) {
       throw new PlateCompileError("PLATES_INVALID_ID", `Invalid plateId "${plateId}".`);
     }
@@ -2853,12 +2853,17 @@ var PlateStore = class {
     if (!record) throw new PlateCompileError("PLATES_NOT_FOUND", `Plate "${plateId}" not found.`);
     const svg = this.readSvg(plateId);
     if (!svg) throw new PlateCompileError("PLATES_NOT_FOUND", `SVG for "${plateId}" missing.`);
-    const exportDir = path.join(this.cwd, "plates-exports");
+    const rawSubdir = typeof opts?.exportSubdir === "string" ? opts.exportSubdir.trim() : "";
+    if (rawSubdir && (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(rawSubdir) || rawSubdir.includes(".."))) {
+      throw new PlateCompileError("PLATES_EXPORT_PATH", `Invalid exportSubdir "${rawSubdir}".`);
+    }
+    const baseExportDir = path.resolve(this.cwd, "plates-exports");
+    const exportDir = rawSubdir ? path.join(baseExportDir, rawSubdir) : baseExportDir;
     fs.mkdirSync(exportDir, { recursive: true });
     const slug = filename?.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || `${record.title.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 48) || plateId}.svg`;
     const safeName = slug.endsWith(".svg") ? slug : `${slug}.svg`;
     const exportPath = path.resolve(exportDir, safeName);
-    if (!exportPath.startsWith(path.resolve(exportDir) + path.sep) && exportPath !== path.resolve(exportDir)) {
+    if (!exportPath.startsWith(baseExportDir + path.sep) && exportPath !== baseExportDir) {
       throw new PlateCompileError("PLATES_EXPORT_PATH", "Export path escapes plates-exports/.");
     }
     atomicWriteFileSync(exportPath, svg);
@@ -2866,7 +2871,7 @@ var PlateStore = class {
       ok: true,
       plateId,
       exportPath,
-      relativePath: path.relative(this.cwd, exportPath),
+      relativePath: path.relative(this.cwd, exportPath).replace(/\\/g, "/"),
       bytesSha256: record.bytesSha256
     };
   }
@@ -3543,7 +3548,8 @@ function createPlatesService(opts) {
             if (!plateId) {
               return asReceipt({ ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });
             }
-            return asReceipt(store.exportPlate(plateId, str(args.filename)));
+            const exportSubdir = exec?.sessionId && galley?.getSessionExportFolder ? galley.getSessionExportFolder(store.cwd, exec.sessionId) ?? void 0 : void 0;
+            return asReceipt(store.exportPlate(plateId, str(args.filename), { exportSubdir }));
           }
           if (op === "delete") {
             const plateId = str(args.plateId);
@@ -3752,7 +3758,13 @@ function createPlatesHttpHandler(deps) {
             sendJson(res, 400, { ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });
             return;
           }
-          result = store.exportPlate(plateId, filename);
+          const sessionTitle = typeof body.sessionTitle === "string" ? body.sessionTitle.trim() : "";
+          let exportSubdir = sessionId && galley?.getSessionExportFolder ? galley.getSessionExportFolder(cwd, sessionId) ?? void 0 : void 0;
+          if (!exportSubdir && sessionTitle) {
+            const slug = sessionTitle.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").toLowerCase().replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/g, "");
+            if (slug) exportSubdir = slug;
+          }
+          result = store.exportPlate(plateId, filename, { exportSubdir });
         } else if (op === "delete") {
           if (!plateId) {
             sendJson(res, 400, { ok: false, code: "PLATES_INVALID_ID", message: "plateId required." });

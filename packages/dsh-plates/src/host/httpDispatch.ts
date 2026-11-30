@@ -155,7 +155,31 @@ export function createPlatesHttpHandler(deps: PlatesHttpDeps) {
             sendJson(res, 400, { ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })
             return
           }
-          result = store.exportPlate(plateId, filename) as unknown as Record<string, unknown>
+          const sessionTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.trim() : ''
+          let exportSubdir =
+            sessionId && galley?.getSessionExportFolder
+              ? galley.getSessionExportFolder(cwd, sessionId) ?? undefined
+              : undefined
+          if (!exportSubdir && sessionTitle) {
+            const slug = sessionTitle
+              .replace(/ä/g, 'ae')
+              .replace(/ö/g, 'oe')
+              .replace(/ü/g, 'ue')
+              .replace(/Ä/g, 'Ae')
+              .replace(/Ö/g, 'Oe')
+              .replace(/Ü/g, 'Ue')
+              .replace(/ß/g, 'ss')
+              .normalize('NFKD')
+              .replace(/[^\w\s-]/g, '')
+              .trim()
+              .replace(/[\s_]+/g, '-')
+              .toLowerCase()
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 64)
+              .replace(/-+$/g, '')
+            if (slug) exportSubdir = slug
+          }
+          result = store.exportPlate(plateId, filename, { exportSubdir }) as unknown as Record<string, unknown>
         } else if (op === 'delete') {
           if (!plateId) {
             sendJson(res, 400, { ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })

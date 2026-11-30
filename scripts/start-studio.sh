@@ -3,7 +3,7 @@
 #
 # Architecture:
 # 1. Builds all workspace packages (`packages/*`) in < 1.5s (unless `--no-build`).
-# 2. Computes a deterministic SHA-256 over all 9 Studio bricks' built artifacts in `packages/*`.
+# 2. Computes a deterministic SHA-256 over all 10 Studio bricks' built artifacts in `packages/*`.
 #    - If any brick changed (or `--sync` / `--fresh` / `--sync-packages` was passed), packs fresh
 #      `.tgz` tarballs via `pnpm pack` (rewriting `"workspace:*"` -> concrete versions) and installs
 #      them into `$DSH_IVORY_HOME/profiles/web` with ZERO symlinks.
@@ -15,7 +15,7 @@
 # Usage:
 #   pnpm start                     # (or `local-ivory`) build if needed, auto-sync if changed, boot :3088
 #   pnpm start -- --no-open        # boot :3088 without opening browser tab
-#   ./scripts/start-studio.sh --sync-packages   # force rebuild + repack + install 9 tarballs, then exit
+#   ./scripts/start-studio.sh --sync-packages   # force rebuild + repack + install 10 tarballs, then exit
 #   ./scripts/start-studio.sh --dump-config     # print composed Cordis config for :3088
 set -eu
 

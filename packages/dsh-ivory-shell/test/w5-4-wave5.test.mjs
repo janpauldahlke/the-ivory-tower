@@ -210,7 +210,21 @@ describe('W5-4 #E15 — studio_report_issue + secret redaction', () => {
     assert.ok(fs.existsSync(result.ticketPath))
     assert.ok(fs.existsSync(result.trajectoryPath))
     assert.ok(result.windowPngPath && fs.existsSync(result.windowPngPath))
-    assert.deepEqual(opened, [result.bundleDir])
+    // #W8-SILENT-TICKET: writeIssueReport must NOT auto-open OS file manager unless reveal: true
+    assert.equal(result.revealed, false)
+    assert.deepEqual(opened, [])
+
+    const explicitReveal = await writeIssueReport(coursesRoot, {
+      title: 'Explicit reveal test',
+      summary: 'Opt-in reveal check',
+      reveal: true,
+      openDirFn: (dir) => {
+        opened.push(dir)
+      },
+      now: new Date('2026-11-29T12:01:00.000Z'),
+    })
+    assert.equal(explicitReveal.revealed, true)
+    assert.deepEqual(opened, [explicitReveal.bundleDir])
 
     const ticket = fs.readFileSync(result.ticketPath, 'utf8')
     assert.match(ticket, /Export stuck/)
@@ -232,6 +246,7 @@ describe('W5-4 #E15 — studio_report_issue + secret redaction', () => {
     assert.ok(REPORT_ISSUE_SEARCH_TERMS.includes('fehler'))
     assert.ok(REPORT_ISSUE_SEARCH_TERMS.includes('jan'))
 
+    let toolOpened = false
     const provider = createIvoryTailToolProvider({
       ensureCourseAndSync: async (input) => {
         const { course, created } = store.ensureCourse(input)
@@ -241,7 +256,9 @@ describe('W5-4 #E15 — studio_report_issue + secret redaction', () => {
       resolveActiveCourse: () => store.listCourses()[0],
       getOrganStatus: () => ({ galleyMounted: false }),
       dshHome: () => dshHome,
-      openDirFn: () => {},
+      openDirFn: () => {
+        toolOpened = true
+      },
     })
     const report = provider.listTailTools().find((t) => t.name === 'studio_report_issue')
     assert.ok(report)
@@ -251,6 +268,8 @@ describe('W5-4 #E15 — studio_report_issue + secret redaction', () => {
       summary: 'Tool failed with sk-SHOULDNOTLEAK0001',
     })
     assert.equal(toolRes.ok, true)
+    assert.equal(toolRes.revealed, false)
+    assert.equal(toolOpened, false, 'studio_report_issue must never auto-open Finder/Files')
     const ticket2 = fs.readFileSync(toolRes.ticketPath, 'utf8')
     assert.doesNotMatch(ticket2, /sk-SHOULDNOTLEAK/)
   })

@@ -532,7 +532,11 @@ export class PlateStore {
     return this.insertPlateIntoPacket(plateId, opts)
   }
 
-  exportPlate(plateId: string, filename?: string): ExportResult {
+  exportPlate(
+    plateId: string,
+    filename?: string,
+    opts?: { exportSubdir?: string },
+  ): ExportResult {
     if (!PLATE_ID_RE.test(plateId)) {
       throw new PlateCompileError('PLATES_INVALID_ID', `Invalid plateId "${plateId}".`)
     }
@@ -541,14 +545,22 @@ export class PlateStore {
     const svg = this.readSvg(plateId)
     if (!svg) throw new PlateCompileError('PLATES_NOT_FOUND', `SVG for "${plateId}" missing.`)
 
-    const exportDir = path.join(this.cwd, 'plates-exports')
+    const rawSubdir = typeof opts?.exportSubdir === 'string' ? opts.exportSubdir.trim() : ''
+    if (
+      rawSubdir &&
+      (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(rawSubdir) || rawSubdir.includes('..'))
+    ) {
+      throw new PlateCompileError('PLATES_EXPORT_PATH', `Invalid exportSubdir "${rawSubdir}".`)
+    }
+    const baseExportDir = path.resolve(this.cwd, 'plates-exports')
+    const exportDir = rawSubdir ? path.join(baseExportDir, rawSubdir) : baseExportDir
     fs.mkdirSync(exportDir, { recursive: true })
     const slug =
       filename?.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') ||
       `${record.title.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 48) || plateId}.svg`
     const safeName = slug.endsWith('.svg') ? slug : `${slug}.svg`
     const exportPath = path.resolve(exportDir, safeName)
-    if (!exportPath.startsWith(path.resolve(exportDir) + path.sep) && exportPath !== path.resolve(exportDir)) {
+    if (!exportPath.startsWith(baseExportDir + path.sep) && exportPath !== baseExportDir) {
       throw new PlateCompileError('PLATES_EXPORT_PATH', 'Export path escapes plates-exports/.')
     }
     atomicWriteFileSync(exportPath, svg)
@@ -556,7 +568,7 @@ export class PlateStore {
       ok: true,
       plateId,
       exportPath,
-      relativePath: path.relative(this.cwd, exportPath),
+      relativePath: path.relative(this.cwd, exportPath).replace(/\\/g, '/'),
       bytesSha256: record.bytesSha256,
     }
   }

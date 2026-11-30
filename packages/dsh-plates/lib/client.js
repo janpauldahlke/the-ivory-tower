@@ -191,13 +191,18 @@ function usePlatesSlotContext(props) {
     const raw = s?.byId?.[sessionId]?.cwd;
     return typeof raw === "string" && raw.trim() && raw.trim() !== "/" ? raw.trim() : void 0;
   });
+  const sessionTitle = useSessions((s) => {
+    if (!sessionId) return void 0;
+    const raw = s?.byId?.[sessionId]?.title;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
+  });
   const workspaceCwd = useWorkspaces((w) => {
     const raw = w?.items?.[0]?.path;
     return typeof raw === "string" && raw.trim() && raw.trim() !== "/" ? raw.trim() : void 0;
   });
   const explicitCwd = typeof props.cwd === "string" && props.cwd.trim() && props.cwd.trim() !== "/" ? props.cwd.trim() : void 0;
   const cwd = sessionCwd ?? explicitCwd ?? workspaceCwd;
-  return { cwd, sessionId };
+  return { cwd, sessionId, sessionTitle };
 }
 async function apiJson(url, init) {
   const res = await fetch(url, init);
@@ -251,7 +256,7 @@ function PlatesPane(props = {}) {
     }
   }, [props.ctx]);
   const ui = platesUi(locale);
-  const { cwd, sessionId } = usePlatesSlotContext(props);
+  const { cwd, sessionId, sessionTitle } = usePlatesSlotContext(props);
   const [plates, setPlates] = (0, import_react.useState)([]);
   const [activePacketId, setActivePacketId] = (0, import_react.useState)(null);
   const [note, setNote] = (0, import_react.useState)("");
@@ -304,6 +309,7 @@ function PlatesPane(props = {}) {
     const payload = { op };
     if (cwd) payload.cwd = cwd;
     if (sessionId) payload.sessionId = sessionId;
+    if (op === "export" && sessionTitle) payload.sessionTitle = sessionTitle;
     if (plateId) payload.plateId = plateId;
     const data = await apiJson("/api/plates/action", {
       method: "POST",

@@ -21,6 +21,7 @@ export interface SessionsSnapshotLike {
       | {
           readonly id?: string
           readonly cwd?: string | null
+          readonly title?: string | null
           readonly retainedBy?: { readonly mainView?: number }
         }
       | undefined
@@ -132,7 +133,11 @@ export interface PlatesSlotProps {
  * Never falls back to `/` (root filesystem); returns `undefined` when no workspace/session cwd is bound yet
  * so the host uses its own `process.cwd()`.
  */
-export function usePlatesSlotContext(props: PlatesSlotProps): { cwd?: string; sessionId?: string } {
+export function usePlatesSlotContext(props: PlatesSlotProps): {
+  cwd?: string
+  sessionId?: string
+  sessionTitle?: string
+} {
   const useSessions =
     typeof props.useSessions === 'function' ? props.useSessions : useNoopSessions
   const useWorkspaces =
@@ -154,6 +159,12 @@ export function usePlatesSlotContext(props: PlatesSlotProps): { cwd?: string; se
     return typeof raw === 'string' && raw.trim() && raw.trim() !== '/' ? raw.trim() : undefined
   })
 
+  const sessionTitle = useSessions((s) => {
+    if (!sessionId) return undefined
+    const raw = s?.byId?.[sessionId]?.title
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+  })
+
   const workspaceCwd = useWorkspaces((w) => {
     const raw = w?.items?.[0]?.path
     return typeof raw === 'string' && raw.trim() && raw.trim() !== '/' ? raw.trim() : undefined
@@ -164,7 +175,7 @@ export function usePlatesSlotContext(props: PlatesSlotProps): { cwd?: string; se
       ? props.cwd.trim()
       : undefined
   const cwd = sessionCwd ?? explicitCwd ?? workspaceCwd
-  return { cwd, sessionId }
+  return { cwd, sessionId, sessionTitle }
 }
 
 async function apiJson(
@@ -231,7 +242,7 @@ export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
   }, [props.ctx])
 
   const ui = platesUi(locale)
-  const { cwd, sessionId } = usePlatesSlotContext(props)
+  const { cwd, sessionId, sessionTitle } = usePlatesSlotContext(props)
   const [plates, setPlates] = useState<PlateRow[]>([])
   const [activePacketId, setActivePacketId] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -291,6 +302,7 @@ export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
     const payload: Record<string, unknown> = { op }
     if (cwd) payload.cwd = cwd
     if (sessionId) payload.sessionId = sessionId
+    if (op === 'export' && sessionTitle) payload.sessionTitle = sessionTitle
     if (plateId) payload.plateId = plateId
     const data = await apiJson('/api/plates/action', {
       method: 'POST',

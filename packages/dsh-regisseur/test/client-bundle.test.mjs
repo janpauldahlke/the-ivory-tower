@@ -138,7 +138,7 @@ describe('M3 — Client ModuleLoader CJS Bundle, Slot Wiring & Selector Hooks', 
       pluginExports.apply(ctx)
 
       assert.equal(appendedStyles.length, 1)
-      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.3')
+      assert.equal(appendedStyles[0].getAttribute('data-dsh-regisseur'), '0.1.4')
       assert.doesNotMatch(appendedStyles[0].textContent, /position\s*:\s*fixed/i)
       assert.equal(registeredSlots.length, 1)
       assert.deepEqual({ ...registeredSlots[0].options }, {

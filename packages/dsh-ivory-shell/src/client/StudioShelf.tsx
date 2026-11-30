@@ -265,7 +265,11 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
 
     const handleRevealFolder = (): void => {
       if (!runtime.activeCwd) return
-      void deskStore.revealOnDisk({ cwd: runtime.activeCwd })
+      void deskStore.revealOnDisk({
+        cwd: runtime.activeCwd,
+        ...(runtime.activeSessionId ? { sessionId: runtime.activeSessionId } : {}),
+        ...(runtime.activeSession?.title ? { sessionTitle: runtime.activeSession.title } : {}),
+      })
     }
 
     const renderCompanionSection = (

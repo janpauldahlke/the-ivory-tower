@@ -14,6 +14,7 @@ import {
   PLUGIN,
   VERSION,
   buildDeskSnapshot,
+  slugifyCourseTitle,
   writeIssueReport,
   type ApiErrorPayload,
   type CompanionShelfItem,
@@ -380,12 +381,41 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
           }
         }
       } else {
-        // Default: prefer `<cwd>/galley-exports` when present, else `<cwd>`.
+        // Default: prefer active chat's `<cwd>/galley-exports/<chat-folder>` when present,
+        // else `<cwd>/galley-exports`, else `<cwd>`.
         const defaultExports = path.join(baseReal, 'galley-exports')
         if (fs.existsSync(defaultExports) && fs.statSync(defaultExports).isDirectory()) {
           const exportsReal = fs.realpathSync(defaultExports)
           if (isInsideRealRoot(exportsReal, baseReal)) {
             targetDir = exportsReal
+            const sid = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+            const rawTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.trim() : ''
+            let pinnedSubfolder = sid
+              ? deps.getGalley()?.getSessionExportFolder?.(baseReal, sid) ?? null
+              : null
+            if (!pinnedSubfolder && rawTitle) {
+              try {
+                pinnedSubfolder = slugifyCourseTitle(rawTitle)
+              } catch {
+                pinnedSubfolder = null
+              }
+            }
+            if (
+              pinnedSubfolder &&
+              !pinnedSubfolder.includes('\0') &&
+              !pinnedSubfolder.includes('/') &&
+              !pinnedSubfolder.includes('\\') &&
+              pinnedSubfolder !== '..' &&
+              pinnedSubfolder !== '.'
+            ) {
+              const chatExportsDir = path.join(exportsReal, pinnedSubfolder)
+              if (fs.existsSync(chatExportsDir) && fs.statSync(chatExportsDir).isDirectory()) {
+                const chatReal = fs.realpathSync(chatExportsDir)
+                if (isInsideRealRoot(chatReal, exportsReal)) {
+                  targetDir = chatReal
+                }
+              }
+            }
           }
         }
       }
@@ -454,6 +484,7 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
           workspaceRegistryMounted: Boolean(deps.getWorkspaceRegistry()),
         },
         dshHome: deps.getDshHome?.(),
+        reveal: body.reveal === true,
         openDirFn: opener,
       })
 

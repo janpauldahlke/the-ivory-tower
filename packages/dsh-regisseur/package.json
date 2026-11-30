@@ -1,6 +1,6 @@
 {
   "name": "dsh-regisseur",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Cache-safe single-agent Studio orchestrator for DeepSeek Harness: Functional Gears, tail compass, exit gates, strict tool schemas, and BM25 Tail Tool Gateway.",
   "type": "module",
   "main": "lib/index.js",

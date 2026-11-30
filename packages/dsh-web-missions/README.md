@@ -27,7 +27,7 @@ calls inside the plugin.
 This package: [`dsh-web-missions`](https://www.npmjs.com/package/dsh-web-missions)
 · source [`the-ivory-tower/packages/dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions).
 
-Verified against DeepSeek Harness **`0.2.1-alpha.2`** (`dsh web`).
+Verified against DeepSeek Harness **`0.2.2-rc.5`** (`dsh web`).
 
 ---
 

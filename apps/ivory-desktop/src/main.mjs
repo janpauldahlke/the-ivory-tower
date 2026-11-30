@@ -12,6 +12,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmS
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { mergeWebProfileCordisPatch } from './profile-merge.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
@@ -21,7 +22,7 @@ const DESKTOP_ICON_ID = 'io.github.janpauldahlke.ivorytower'
 
 const PAPER_BG = '#FAF7F2'
 const INK_FG = '#1C1917'
-const ZOOM_PRESETS = [1.0, 1.1, 1.25, 1.4]
+const ZOOM_PRESETS = [0.85, 0.9, 1.0, 1.1, 1.25, 1.4]
 
 app.setName('Ivory Tower')
 if (typeof app.setDesktopName === 'function') {
@@ -160,6 +161,21 @@ function readOnboardingMeta(seedDir) {
   }
 }
 
+function resolveKeyDialogMeta(onboardingMeta) {
+  if (onboardingMeta) return onboardingMeta
+  return {
+    providerId: 'openrouter',
+    compactProviderId: '',
+    displayName: 'OpenRouter',
+    apiKeyEnv: 'OPENROUTER_API_KEY',
+    serperApiKeyEnv: 'SERPER_API_KEY',
+    baseURL: 'https://openrouter.ai/api/v1',
+    assistantDisplayName: 'OpenRouter Cloud Models',
+    compactionDisplayName: 'Automatic Context Compaction',
+    locale: 'en',
+  }
+}
+
 function parseDotEnvFile(envPath) {
   /** @type {Record<string, string>} */
   const out = {}
@@ -271,23 +287,32 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
 
   const seedHomePatch = join(seedDir, 'cordis.patch.yml')
   const userHomePatch = join(dshHome, 'cordis.patch.yml')
+  const seedWebPatch = join(seedDir, 'profiles', 'web', 'cordis.patch.yml')
+  const userWebPatch = join(dshHome, 'profiles', 'web', 'cordis.patch.yml')
   const expectedCompactProvider =
     onboardingMeta?.compactProviderId ||
     (onboardingMeta?.providerId ? `${onboardingMeta.providerId}-compact` : null)
 
-  const homePatchText = existsSync(userHomePatch) ? readFileSync(userHomePatch, 'utf8') : ''
+  const legacyHomePatchText = existsSync(userHomePatch) ? readFileSync(userHomePatch, 'utf8') : ''
+  const existingWebPatchText = existsSync(userWebPatch) ? readFileSync(userWebPatch, 'utf8') : ''
+  // #W8-MODELS-1: Detect 0.2.4 installs where `llm-pi-ai` lived in `$DSH_HOME/cordis.patch.yml`
+  // so we automatically migrate custom providers into `profiles/web/cordis.patch.yml` and clear the home override!
+  const hasLegacyHomeLlmOverride = /^- id:\s*llm-pi-ai\b/m.test(legacyHomePatchText)
   const needsPresetUpgrade = Boolean(
     onboardingMeta?.providerId &&
-      (!homePatchText.includes(`${onboardingMeta.providerId}:`) ||
-        (expectedCompactProvider && !homePatchText.includes(`${expectedCompactProvider}:`))),
+      (!existingWebPatchText.includes(`${onboardingMeta.providerId}:`) ||
+        (expectedCompactProvider && !existingWebPatchText.includes(`${expectedCompactProvider}:`))),
   )
   const stampChanged = seedStamp !== userStamp
 
-  if (existsSync(seedHomePatch) && (!existsSync(userHomePatch) || stampChanged || needsPresetUpgrade)) {
+  if (
+    existsSync(seedHomePatch) &&
+    (!existsSync(userHomePatch) || stampChanged || hasLegacyHomeLlmOverride)
+  ) {
     cpSync(seedHomePatch, userHomePatch)
   }
 
-  if (!existsSync(webPkgJson) || stampChanged || needsPresetUpgrade) {
+  if (!existsSync(webPkgJson) || stampChanged || needsPresetUpgrade || hasLegacyHomeLlmOverride) {
     mkdirSync(join(dshHome, 'profiles', 'web'), { recursive: true })
     if (existsSync(join(seedDir, 'tarballs'))) {
       rmSync(join(dshHome, 'tarballs'), { recursive: true, force: true })
@@ -301,10 +326,30 @@ function seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta) {
         cpSync(src, dst, { recursive: true, dereference: true })
       }
     }
-    const seedWebPatch = join(seedDir, 'profiles', 'web', 'cordis.patch.yml')
-    const userWebPatch = join(dshHome, 'profiles', 'web', 'cordis.patch.yml')
     if (existsSync(seedWebPatch)) {
-      cpSync(seedWebPatch, userWebPatch)
+      const seedWebText = readFileSync(seedWebPatch, 'utf8')
+      const managedIds = new Set(
+        [
+          onboardingMeta?.providerId || 'pauline',
+          expectedCompactProvider || 'pauline-compact',
+          'llama-local',
+        ].filter(Boolean),
+      )
+      const mergedWebText =
+        existingWebPatchText || legacyHomePatchText
+          ? mergeWebProfileCordisPatch({
+              seedWebPatchYaml: seedWebText,
+              existingWebPatchYaml: existingWebPatchText,
+              legacyHomePatchYaml: legacyHomePatchText,
+              managedProviderIds: managedIds,
+            })
+          : seedWebText
+      writeFileSync(userWebPatch, mergedWebText, 'utf8')
+      if (process.platform !== 'win32') {
+        try {
+          chmodSync(userWebPatch, 0o600)
+        } catch {}
+      }
     }
     writeFileSync(userStampFile, `${seedStamp}\n`, 'utf8')
   }
@@ -400,6 +445,9 @@ function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = fals
     : isDe
       ? 'Überspringen (später eintragen)'
       : 'Skip (configure later)'
+  const customModelsHint = isDe
+    ? 'Tipp: Eigene Anbieter & Zusatzmodelle (OpenRouter, Ollama, kompatible APIs) lassen sich jederzeit direkt im Studio unter Einstellungen → Modelle hinzufügen.'
+    : 'Tip: Additional providers & custom APIs (OpenRouter, Ollama, OpenAI-compatible) can be added anytime inside Settings → Models.'
 
   const html = `<!doctype html>
 <html lang="${isDe ? 'de' : 'en'}">
@@ -471,6 +519,7 @@ function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = fals
     <div class="field-row">
       <input id="sk" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(serperPlaceholder)}" />
     </div>
+    <p style="font-size:12px;color:#6B645C;margin:2px 0 12px;line-height:1.45;">${esc(customModelsHint)}</p>
     <button type="submit" class="primary" id="sub">${esc(btnText)}</button>
     <div class="err" id="err"></div>
     <button type="button" class="skip" id="skp">${esc(skipText)}</button>
@@ -679,21 +728,17 @@ function syncWindowTitle() {
   mainWindow.setTitle(activeCourseTitle ? `${activeCourseTitle} — Ivory Tower` : 'Ivory Tower')
 }
 
-function installMenu({ coursesRoot, dshHome, onboardingMeta, currentZoom, applyZoom, onChangeKey, onReload }) {
+function installMenu({ coursesRoot, dshHome, currentZoom, applyZoom, onChangeKey, onReload }) {
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const fileItems = [
-    ...(onboardingMeta
-      ? [
-          {
-            label: 'Studio-Schlüssel ändern… (API Keys)',
-            accelerator: 'CmdOrCtrl+Shift+K',
-            click: () => {
-              void onChangeKey()
-            },
-          },
-          { type: 'separator' },
-        ]
-      : []),
+    {
+      label: 'Studio-Schlüssel ändern… (API Keys)',
+      accelerator: 'CmdOrCtrl+Shift+K',
+      click: () => {
+        void onChangeKey()
+      },
+    },
+    { type: 'separator' },
     {
       label: 'Kurs-Ordner öffnen (Courses)',
       click: () => {
@@ -913,6 +958,7 @@ async function bootStudioApp() {
   const dshBinPath = join(resourcesRoot, 'dsh-cli', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
   const seedDir = join(resourcesRoot, 'studio-seed')
   const onboardingMeta = readOnboardingMeta(seedDir)
+  const keyDialogMeta = resolveKeyDialogMeta(onboardingMeta)
   const { dshHome, coursesRoot } = resolveUserPaths()
   mkdirSync(coursesRoot, { recursive: true })
   let prefs = readDesktopPrefs(dshHome)
@@ -930,12 +976,12 @@ async function bootStudioApp() {
   }
 
   ipcMain.handle('ivory:submit-studio-key', async (evt, rawKey, rawSerperKey) => {
-    if (!isTrustedIpcSender(evt) || !onboardingGateOpen || !onboardingMeta) {
+    if (!isTrustedIpcSender(evt) || !onboardingGateOpen || !keyDialogMeta) {
       return { ok: false, error: 'Kein Schlüsseldialog aktiv.' }
     }
     const trimmedKey = cleanSecretInput(rawKey)
     const trimmedSerper = cleanSecretInput(rawSerperKey)
-    const alreadyHasPrimary = hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)
+    const alreadyHasPrimary = hasConfiguredKey(dshHome, keyDialogMeta.apiKeyEnv)
 
     if (!trimmedKey && !alreadyHasPrimary) {
       return { ok: false, error: 'Bitte gib deinen Studio-KI-Schlüssel ein.' }
@@ -948,14 +994,14 @@ async function bootStudioApp() {
     }
 
     if (trimmedKey) {
-      const check = await verifyKeyAgainstGateway(onboardingMeta.baseURL, trimmedKey)
+      const check = await verifyKeyAgainstGateway(keyDialogMeta.baseURL, trimmedKey)
       if (!check.ok) {
         return check
       }
-      writeDotEnvKey(dshHome, onboardingMeta.apiKeyEnv, trimmedKey)
+      writeDotEnvKey(dshHome, keyDialogMeta.apiKeyEnv, trimmedKey)
     }
     if (trimmedSerper) {
-      const serperEnv = onboardingMeta.serperApiKeyEnv || 'SERPER_API_KEY'
+      const serperEnv = keyDialogMeta.serperApiKeyEnv || 'SERPER_API_KEY'
       writeDotEnvKey(dshHome, serperEnv, trimmedSerper)
     }
 
@@ -1053,13 +1099,12 @@ async function bootStudioApp() {
     installMenu({
       coursesRoot,
       dshHome,
-      onboardingMeta,
       currentZoom: prefs.zoomFactor,
       applyZoom,
       onChangeKey: async () => {
-        if (!mainWindow || mainWindow.isDestroyed() || !onboardingMeta) return
+        if (!mainWindow || mainWindow.isDestroyed()) return
         await stopDshHost()
-        await promptForStudioKey(mainWindow, dshHome, onboardingMeta, true)
+        await promptForStudioKey(mainWindow, dshHome, keyDialogMeta, true)
         await launchOrRestartHost()
       },
       onReload: () => {

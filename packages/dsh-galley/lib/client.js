@@ -2678,6 +2678,11 @@ function GalleyBody(props = {}) {
     const cwd = sessions.byId[cleanSessionId]?.cwd;
     return typeof cwd === "string" && cwd.trim() ? cwd.trim() : null;
   });
+  const sessionTitle = useSessions((sessions) => {
+    if (!cleanSessionId) return null;
+    const title = sessions.byId[cleanSessionId]?.title;
+    return typeof title === "string" && title.trim() ? title.trim() : null;
+  });
   const rootRef = (0, import_react4.useRef)(null);
   const [paneWidth, setPaneWidth] = (0, import_react4.useState)(520);
   const [layoutOverride, setLayoutOverride] = (0, import_react4.useState)(() => readStoredOverride());
@@ -2948,7 +2953,10 @@ function GalleyBody(props = {}) {
   };
   const handleExport = async (format) => {
     setShowExportMenu(false);
-    const res = await postJson(EXPORT_ROUTE, { format });
+    const res = await postJson(EXPORT_ROUTE, {
+      format,
+      ...sessionTitle ? { sessionTitle } : {}
+    });
     if (res && Array.isArray(res.files)) {
       setExportedFiles(res.files);
     }

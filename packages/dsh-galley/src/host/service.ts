@@ -191,6 +191,7 @@ export interface GalleyService {
   getStore(cwd?: string): GalleyStore
   getSessionPacketId(cwd: string | undefined, sessionId: string): PacketId | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: PacketId): void
+  getSessionExportFolder(cwd: string | undefined, sessionId: string): string | null
 }
 
 export class GalleyServiceRegistry {
@@ -649,6 +650,10 @@ export class GalleyServiceRegistry {
           throw new StoreError('not_found', `packet ${packetId} not found`)
         }
         setSessionActivePacket(root, sessionId, packetId)
+      },
+      getSessionExportFolder: (cwd, sessionId) => {
+        const { store } = getStoreForCwd(cwd)
+        return store.getSessionExportFolder(sessionId)
       },
     }
   }

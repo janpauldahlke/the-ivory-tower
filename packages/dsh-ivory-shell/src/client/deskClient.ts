@@ -87,7 +87,9 @@ export interface IvoryDeskStore {
   }): Promise<SelectPacketPayload | null>
   revealOnDisk(params: {
     cwd: string
-    subpath?: 'galley-exports' | 'plates-exports' | ''
+    subpath?: string
+    sessionId?: string
+    sessionTitle?: string
   }): Promise<RevealFolderPayload | null>
   dispose(): void
 }
@@ -252,7 +254,9 @@ export function createIvoryDeskStore(fetchImpl?: typeof fetch): IvoryDeskStore {
 
   const revealOnDisk = async (params: {
     cwd: string
-    subpath?: 'galley-exports' | 'plates-exports' | ''
+    subpath?: string
+    sessionId?: string
+    sessionTitle?: string
   }): Promise<RevealFolderPayload | null> => {
     const f = getFetch()
     if (!f || disposed) return null
@@ -325,7 +329,7 @@ export function useDeskSnapshot(
 }
 
 export const UI_ZOOM_STORAGE_KEY = 'ivory-shell:ui-zoom'
-export const UI_ZOOM_FACTORS = Object.freeze([1, 1.1, 1.25, 1.4] as const)
+export const UI_ZOOM_FACTORS = Object.freeze([0.85, 0.9, 1, 1.1, 1.25, 1.4] as const)
 export type UiZoomFactor = (typeof UI_ZOOM_FACTORS)[number]
 
 export interface IvoryDesktopBridge {

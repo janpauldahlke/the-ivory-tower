@@ -614,7 +614,11 @@ export function createPlatesService(opts?: {
             if (!plateId) {
               return asReceipt({ ok: false, code: 'PLATES_INVALID_ID', message: 'plateId required.' })
             }
-            return asReceipt(store.exportPlate(plateId, str(args.filename)))
+            const exportSubdir =
+              exec?.sessionId && galley?.getSessionExportFolder
+                ? galley.getSessionExportFolder(store.cwd, exec.sessionId) ?? undefined
+                : undefined
+            return asReceipt(store.exportPlate(plateId, str(args.filename), { exportSubdir }))
           }
           if (op === 'delete') {
             const plateId = str(args.plateId)

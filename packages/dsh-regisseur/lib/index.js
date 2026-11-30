@@ -3,7 +3,7 @@ import path4 from "node:path";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
-var VERSION = "0.1.3";
+var VERSION = "0.1.4";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/regisseur/health",
   STATE: "/api/regisseur/state",
@@ -2602,7 +2602,7 @@ function apply(ctx, rawConfig) {
       if (typeof tools.register !== "function") return;
       const disposeFind = tools.register({
         name: "studio_find_tool",
-        description: 'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, course creation, editorial journal replay via morgue_audit) via BM25. Pass "*" to list all available tools.',
+        description: 'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, course creation, diagnostic tickets via studio_report_issue, editorial journal replay via morgue_audit) via BM25. Pass "*" to list all available tools.',
         parameters: {
           type: "object",
           additionalProperties: false,

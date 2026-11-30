@@ -51,7 +51,7 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.2.0";
+var VERSION = "0.2.1";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",
@@ -126,7 +126,7 @@ var EN_MESSAGES = Object.freeze({
   reportIssueSubmit: "Send report",
   reportIssueCancel: "Cancel",
   reportIssueWorking: "Writing\u2026",
-  reportIssueDone: "Bundle ready \u2014 send the opened folder to Jan.",
+  reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale"
 });
@@ -194,7 +194,7 @@ var DE_MESSAGES = Object.freeze({
   reportIssueSubmit: "Bericht senden",
   reportIssueCancel: "Abbrechen",
   reportIssueWorking: "Schreibt\u2026",
-  reportIssueDone: "Paket bereit \u2014 bitte den ge\xF6ffneten Ordner an Jan schicken.",
+  reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
 });
@@ -1147,7 +1147,7 @@ function useDeskSnapshot(store, cwd, sessionId, isTurnBusy) {
   return clientState.deskByKey[key] ?? fallbackDeskSnapshot(cwd);
 }
 var UI_ZOOM_STORAGE_KEY = "ivory-shell:ui-zoom";
-var UI_ZOOM_FACTORS = Object.freeze([1, 1.1, 1.25, 1.4]);
+var UI_ZOOM_FACTORS = Object.freeze([0.85, 0.9, 1, 1.1, 1.25, 1.4]);
 function getIvoryDesktopBridge() {
   try {
     return globalThis.__IVORY_DESKTOP__;
@@ -1699,7 +1699,11 @@ function createStudioShelf(ctx, deskStore) {
     };
     const handleRevealFolder = () => {
       if (!runtime.activeCwd) return;
-      void deskStore.revealOnDisk({ cwd: runtime.activeCwd });
+      void deskStore.revealOnDisk({
+        cwd: runtime.activeCwd,
+        ...runtime.activeSessionId ? { sessionId: runtime.activeSessionId } : {},
+        ...runtime.activeSession?.title ? { sessionTitle: runtime.activeSession.title } : {}
+      });
     };
     const renderCompanionSection = (headingKey, items) => {
       if (items.length === 0) return null;

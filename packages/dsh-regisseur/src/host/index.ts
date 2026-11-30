@@ -346,7 +346,7 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       const disposeFind = tools.register({
         name: 'studio_find_tool',
         description:
-          'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, course creation, editorial journal replay via morgue_audit) via BM25. Pass "*" to list all available tools.',
+          'Search specialized Studio capabilities (SVG timelines/charts/flows/exercises, archive ingestion, course creation, diagnostic tickets via studio_report_issue, editorial journal replay via morgue_audit) via BM25. Pass "*" to list all available tools.',
         parameters: {
           type: 'object',
           additionalProperties: false,

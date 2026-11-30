@@ -8,7 +8,7 @@ alwaysApply: true
 1. **Path-Scoped Search & Read Rules:**
    - **NEVER** read or search inside `packages/*/lib/` (compiled bundles/sourcemaps) or `apps/*/.staged/` / `apps/*/dist/`.
    - During single-brick feature/bug tasks, scope `glob`/`grep`/`read` to `packages/<target-pkg>` + `lib/index.d.ts` (avoid trawling `operator/` unless referenced).
-   - **When the operator explicitly references `@operator/...` or requests a cross-package architecture / security review:** you have **full read permission** across `operator/**` (excluding `operator/profiles/`), `techtalk/**`, `apps/ivory-desktop/**`, `scripts/**`, and `packages/*/src/**`.
+   - **When the operator explicitly references `@operator/...` or requests a cross-package architecture / security review:** you have **full read permission** across `operator/**` (excluding `operator/profiles/`), `apps/ivory-desktop/**`, `scripts/**`, and `packages/*/src/**`.
 2. **Canonical Contract Docs:**
    - Upstream `dsh` (`0.2.2-rc.5`) Cordis, JSON Schema, Two-Shape GBNF, waterfall `return next()`, HTTP, and UI-slot rules: `docs/agent/DSH_PLUGIN_CONTRACT.md`
    - Cross-organ TypeScript seam interfaces: `lib/index.d.ts`

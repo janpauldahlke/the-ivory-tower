@@ -19,7 +19,7 @@
   <a href="#the-eleven-monorepo-packages">Packages</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#studio-laws">Studio Laws</a> ·
-  <a href="#typescript-seam-contracts-the-ivory-tower024">SDK &amp; Contracts</a>
+  <a href="#typescript-seam-contracts-the-ivory-tower025">SDK &amp; Contracts</a>
 </p>
 
 ---
@@ -82,10 +82,10 @@ flowchart TB
     DESK --> REG
     DESK -.-> CS
     WD --> WM --> FUN
-    GT -->|"registerTemplate"| GAL
-    FUN -->|"fundus-quotes + stageMedia"| GAL
-    PLT -->|"plates-layout + stageMedia"| GAL
-    REG -->|"Compass + Exit Gate"| GAL
+    GT -->|"registerTemplate + preflight"| GAL
+    FUN -->|"fundus-quotes + stageMedia + registerAssetResolver"| GAL
+    PLT -->|"plates-layout + stageMedia + registerAssetResolver"| GAL
+    REG <-->|"Compass + Exit Gate + Housekeeper"| GAL
     REG -->|"studio_call_tool"| PLT
     REG -->|"studio_call_tool + admitAttachment"| FUN
     GAL -.->|"tools/result + ivory:galley-action"| MOR
@@ -101,12 +101,12 @@ All `10` runtime Studio organs and `1` shared build-tooling package live togethe
 
 | Package | Role in the Studio | Layer | Version |
 |---|---|---|---:|
-| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, reactive Course shelf (`studio_create_course`), Start Desk, UI zoom & diagnostic issue reporter | Shell | `0.2.0` |
-| [`dsh-regisseur`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur) | **Editorial Conductor:** `Plan · Build · Review` posture pill & FS/tool guard, APFS-safe `.dsh/*` store shield, BM25 specialist tool gateway, traceable chat-attachment admission, `StudioBrief` & bounded self-repair gate | Control | `0.1.3` |
+| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, reactive Course shelf (`studio_create_course`), Start Desk, UI zoom & silent diagnostic issue reporter | Shell | `0.2.1` |
+| [`dsh-regisseur`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur) | **Editorial Conductor:** `Plan · Build · Review` posture pill & FS/tool guard, APFS-safe `.dsh/*` store shield, BM25 specialist tool gateway, traceable chat-attachment admission, `StudioBrief` & bounded self-repair gate | Control | `0.1.4` |
 | [`dsh-compaction-studio`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-compaction-studio) | **Editorial Memory:** Language-preserving (EN/DE) 7-section session compaction retaining active document, source, and figure references | Control | `0.1.1` |
-| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, HiDPI paper zoom, human-edit proposal protection, editable margin notes, header crest slots, human-only `eu-ai-reviewed` sign-off (`eu-ai-draft` agent default), local Typst proofing & `.pdf`/`.docx` export | Craft | `0.2.8` |
+| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, HiDPI paper zoom, human-edit proposal protection, editable margin notes, header crest slots, human-only `eu-ai-reviewed` sign-off (`eu-ai-draft` agent default), local Typst proofing & per-chat `.pdf`/`.docx` export | Craft | `0.2.9` |
 | [`dsh-galley-templates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley-templates) | **Domain Blueprints:** Selectable `teaching-de` (*Arbeitsblatt*, *Verlaufsplan*, *Quellensammlung*) & `academic` (*Seminar Handout*, *Literature Matrix*) packs | Craft | `0.1.0` |
-| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.4` |
+| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.5` |
 | [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over `.docx`/`.odt`/`.pdf`/`.md`/`.wiki`/`.csv`, web-mission imports & images, with verbatim/`adapted` quote verification & media staging | Knowledge | `0.2.0` |
 | [`dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions) | **Receipted Web Research:** Budgeted, SSRF-guarded local `browser39` crawl store with deterministic citation and number verification (`mission_verify`) | Knowledge | `1.0.0` |
 | [`dsh-web-discovery`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery) | **Search URL Supply:** `serper.dev` → `browser39` → `searxng` candidate URL discovery companion feeding `dsh-web-missions` | Knowledge | `1.1.0` |
@@ -129,7 +129,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.4`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS, `.exe` on Windows — zero local Node, Python, or CLI required for end users):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.5`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS; Windows `.exe` target configured for `v0.3` — zero local Node, Python, or CLI required for end users):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio brick tarballs
@@ -168,7 +168,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.4`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.2.5`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`) alongside the frozen `10`-organ Studio manifest:
 

@@ -1,9 +1,9 @@
 /**
- * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.4`).
+ * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.5`).
  */
 
 export declare const NAME = 'the-ivory-tower'
-export declare const VERSION = '0.2.4'
+export declare const VERSION = '0.2.5'
 
 export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge' | 'compliance'
 
@@ -270,6 +270,7 @@ export interface GalleyServiceLike {
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
+  getSessionExportFolder?(cwd: string | undefined, sessionId: string): string | null
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
