@@ -21,17 +21,17 @@ node techtalk/log-slice.mjs \
 
 ---
 
-## Snapshot Summary (Through Wave-7 `IvoryTower-0.2.4` Hardening Station)
+## Snapshot Summary (Alpha Station `IvoryTower-0.2.4` — `$229.45` OpenRouter Closeout)
 
 ### 1. Slice-Level Division of Labor (`ledger.jsonl`)
 
 | Engine Lane | Slices | Wall Min | Incremental Tests | Review/Seam Defects Caught | Out-of-Pocket / Sub Pool |
 |---|---:|---:|---:|---:|---:|
-| `carbon` | 41 | 981.0 | 218 | 122 | `$221.00` (OpenRouter) |
+| `carbon` | 42 | 1016.0 | 218 | 123 | `$229.45` (OpenRouter) |
 | `cursor-auto` | 19 | 264.9 | 126 | 16 | `$0.00` (Cursor Pro Included) |
 | `fable-5.2-max` | 2 | 45.2 | 0 | 38 | `$0.00` overage (`$16.80` of `$20` sub) |
-| `qwen38-local` | 3 | 50.0 | 5 | 5 | `$0.00` (Local GPU / RZ) |
-| **Total** | **65** | **1341.1** | **349** | **181** | **`$221.00` OpenRouter + `$20/mo` Cursor (`$0` overage)** |
+| `qwen38-local` | 4 | 80.0 | 5 | 6 | `$0.00` (Local GPU / RZ) |
+| **Total** | **67** | **1406.1** | **349** | **183** | **`$229.45` OpenRouter + `$20/mo` Cursor (`$0` overage)** |
 
 ### 2. Verified Cursor Pro Token & Cache Export (`cursor-usage-events-2026-11-29.csv`)
 
