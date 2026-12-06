@@ -554,66 +554,11 @@ export function FundusPane(props: FundusSlotProps = {}) {
   ]
 
   const isDeUi = locale === 'de'
-  const openStudioOrgan = (organ: 'galley' | 'fundus' | 'plates') => {
-    if (organ === 'fundus') return
-    try {
-      window.dispatchEvent(new CustomEvent('ivory:open-organ', { detail: { organ } }))
-    } catch {
-      /* ignore */
-    }
-  }
 
   return (
     <div className="dsh-fundus-pane">
       <div className="dsh-fundus-head">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span
-            data-testid="fundus-organ-header-strip"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: 2,
-              borderRadius: 7,
-              background: 'var(--ivory-desk, #EFE9DF)',
-              border: '1px solid var(--ivory-line, #E3DCD0)',
-            }}
-          >
-            {(
-              [
-                { id: 'galley', icon: '📄', label: isDeUi ? 'Setzerei' : 'Galley' },
-                { id: 'fundus', icon: '🏛️', label: 'Fundus' },
-                { id: 'plates', icon: '📐', label: isDeUi ? 'Bildtafeln' : 'Plates' },
-              ] as const
-            ).map((org) => {
-              const active = org.id === 'fundus'
-              return (
-                <button
-                  key={org.id}
-                  type="button"
-                  onClick={() => openStudioOrgan(org.id)}
-                  style={{
-                    color: active ? 'var(--ivory-ink, #1C1917)' : 'var(--ivory-ink-muted, #57534E)',
-                    background: active ? 'var(--ivory-paper, #FAF7F2)' : 'transparent',
-                    border: active
-                      ? '1px solid var(--ivory-line-strong, #CFC6B8)'
-                      : '1px solid transparent',
-                    borderRadius: 5,
-                    padding: '2px 6px',
-                    fontSize: 11,
-                    fontWeight: active ? 600 : 500,
-                    cursor: active ? 'default' : 'pointer',
-                    lineHeight: 1.25,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {org.icon} {org.label}
-                </button>
-              )
-            })}
-          </span>
-          <span>{formatStats(locale, stats)}</span>
-        </span>
+        <span>{formatStats(locale, stats)}</span>
         <span style={{ display: 'inline-flex', gap: 4 }}>
           <button
             type="button"

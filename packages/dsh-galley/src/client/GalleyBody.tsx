@@ -524,61 +524,6 @@ export function GalleyBody(props: {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-          {/* Quick 3-Organ Studio Header Switcher (Law #7 decoupled via ivory:open-organ event) */}
-          <div
-            data-testid="galley-organ-header-strip"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: 2,
-              borderRadius: 7,
-              background: 'var(--ivory-desk, #EFE9DF)',
-              border: '1px solid var(--ivory-line, #E3DCD0)',
-              flexShrink: 0,
-            }}
-          >
-            {(
-              [
-                { id: 'galley', icon: '📄', label: isDeUi ? 'Setzerei' : 'Galley' },
-                { id: 'fundus', icon: '🏛️', label: 'Fundus' },
-                { id: 'plates', icon: '📐', label: isDeUi ? 'Bildtafeln' : 'Plates' },
-              ] as const
-            ).map((org) => {
-              const isCurrent = org.id === 'galley'
-              return (
-                <button
-                  key={org.id}
-                  type="button"
-                  onClick={() => {
-                    if (isCurrent) return
-                    try {
-                      window.dispatchEvent(new CustomEvent('ivory:open-organ', { detail: { organ: org.id } }))
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  style={{
-                    color: isCurrent ? 'var(--ivory-ink, #1C1917)' : 'var(--ivory-ink-muted, #57534E)',
-                    background: isCurrent ? 'var(--ivory-paper, #FAF7F2)' : 'transparent',
-                    border: isCurrent
-                      ? '1px solid var(--ivory-line-strong, #CFC6B8)'
-                      : '1px solid transparent',
-                    borderRadius: 5,
-                    padding: '2px 6px',
-                    fontSize: 11,
-                    fontWeight: isCurrent ? 600 : 500,
-                    cursor: isCurrent ? 'default' : 'pointer',
-                    lineHeight: 1.25,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {org.icon} {org.label}
-                </button>
-              )
-            })}
-          </div>
-
           {activeData && !renamingPacket && (
             <>
               <span

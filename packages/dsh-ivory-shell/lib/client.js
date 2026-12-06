@@ -2663,6 +2663,8 @@ function createStatusBar(ctx, deskStore) {
       if (autoOpenedSessionRef.current === sid) return;
       autoOpenedSessionRef.current = sid;
       setActiveOrgan("galley");
+      openRightTabSafe(ctx, "fundus");
+      openRightTabSafe(ctx, "plates");
       openRightTabSafe(ctx, "galley");
       collapseSidebarIfOpen();
     }, [runtime.activeSessionId, runtime.activeSession?.blank, desk.activePacketId]);

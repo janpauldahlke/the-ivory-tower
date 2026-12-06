@@ -3785,60 +3785,6 @@ function GalleyBody(props = {}) {
             },
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                  "div",
-                  {
-                    "data-testid": "galley-organ-header-strip",
-                    style: {
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 2,
-                      padding: 2,
-                      borderRadius: 7,
-                      background: "var(--ivory-desk, #EFE9DF)",
-                      border: "1px solid var(--ivory-line, #E3DCD0)",
-                      flexShrink: 0
-                    },
-                    children: [
-                      { id: "galley", icon: "\u{1F4C4}", label: isDeUi ? "Setzerei" : "Galley" },
-                      { id: "fundus", icon: "\u{1F3DB}\uFE0F", label: "Fundus" },
-                      { id: "plates", icon: "\u{1F4D0}", label: isDeUi ? "Bildtafeln" : "Plates" }
-                    ].map((org) => {
-                      const isCurrent = org.id === "galley";
-                      return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-                        "button",
-                        {
-                          type: "button",
-                          onClick: () => {
-                            if (isCurrent) return;
-                            try {
-                              window.dispatchEvent(new CustomEvent("ivory:open-organ", { detail: { organ: org.id } }));
-                            } catch {
-                            }
-                          },
-                          style: {
-                            color: isCurrent ? "var(--ivory-ink, #1C1917)" : "var(--ivory-ink-muted, #57534E)",
-                            background: isCurrent ? "var(--ivory-paper, #FAF7F2)" : "transparent",
-                            border: isCurrent ? "1px solid var(--ivory-line-strong, #CFC6B8)" : "1px solid transparent",
-                            borderRadius: 5,
-                            padding: "2px 6px",
-                            fontSize: 11,
-                            fontWeight: isCurrent ? 600 : 500,
-                            cursor: isCurrent ? "default" : "pointer",
-                            lineHeight: 1.25,
-                            whiteSpace: "nowrap"
-                          },
-                          children: [
-                            org.icon,
-                            " ",
-                            org.label
-                          ]
-                        },
-                        org.id
-                      );
-                    })
-                  }
-                ),
                 activeData && !renamingPacket && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
                   /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "span",

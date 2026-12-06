@@ -428,7 +428,8 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       }
     }
 
-    // When switching to an existing chat that has a pinned Galley packet, auto-open Galley in center & fold sidebar
+    // When switching to an existing chat that has a pinned Galley packet, pre-open all 3 Studio tabs
+    // (Fundus, Plates, then Galley active) so all 3 are visible side-by-side in the top tab strip, and fold sidebar
     useEffect(() => {
       const sid = runtime.activeSessionId
       if (!sid || runtime.activeSession?.blank) return
@@ -436,6 +437,8 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       if (autoOpenedSessionRef.current === sid) return
       autoOpenedSessionRef.current = sid
       setActiveOrgan('galley')
+      openRightTabSafe(ctx, 'fundus')
+      openRightTabSafe(ctx, 'plates')
       openRightTabSafe(ctx, 'galley')
       collapseSidebarIfOpen()
     }, [runtime.activeSessionId, runtime.activeSession?.blank, desk.activePacketId])
