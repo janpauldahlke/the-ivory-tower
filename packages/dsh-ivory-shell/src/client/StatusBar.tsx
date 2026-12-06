@@ -452,11 +452,19 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       const onFocusPaperEdit = () => {
         collapseSidebarIfOpen()
       }
+      const onWorkbenchPointerDown = (ev: Event) => {
+        const target = ev.target as { closest?: (sel: string) => Element | null } | null
+        if (target && typeof target.closest === 'function' && target.closest('[data-rightbar-col]')) {
+          collapseSidebarIfOpen()
+        }
+      }
       window.addEventListener('ivory:open-organ', onOpenOrgan)
       window.addEventListener('ivory:focus-paper-edit', onFocusPaperEdit)
+      document.addEventListener('pointerdown', onWorkbenchPointerDown, true)
       return () => {
         window.removeEventListener('ivory:open-organ', onOpenOrgan)
         window.removeEventListener('ivory:focus-paper-edit', onFocusPaperEdit)
+        document.removeEventListener('pointerdown', onWorkbenchPointerDown, true)
       }
     }, [ctx])
 

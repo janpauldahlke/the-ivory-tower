@@ -2682,6 +2682,10 @@ function ProofView(props) {
       {
         "data-testid": "galley-proof-scroll",
         onWheel: onPaperWheel,
+        onMouseDown: () => {
+          if (sheetMenuOpen) setSheetMenuOpen(false);
+          if (insertPickerAnchor) setInsertPickerAnchor(null);
+        },
         style: {
           flex: 1,
           minHeight: 0,
