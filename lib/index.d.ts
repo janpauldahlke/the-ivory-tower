@@ -95,10 +95,20 @@ export interface StudioTailToolProvider {
 
 export interface SourceProvenanceLike {
   readonly sourceId: string
+  readonly passageId?: string
   readonly quoteSha256?: string
   readonly citation?: string
   readonly locator?: string
   readonly mode?: 'verbatim' | 'adapted'
+}
+
+export interface GalleyResolvedPassageLike {
+  readonly passageId: string
+  readonly sourceId: string
+  readonly body: string
+  readonly quoteSha256: string
+  readonly citation?: string
+  readonly locator?: string
 }
 
 export type GalleyInlineLike =
@@ -266,6 +276,13 @@ export interface GalleyServiceLike {
       assetOrRefId: string,
       ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
     ) => Promise<GalleyStagedMediaReceiptLike | null> | GalleyStagedMediaReceiptLike | null,
+  ): () => void
+  registerPassageResolver?(
+    prefix: string,
+    fn: (
+      passageId: string,
+      ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+    ) => Promise<GalleyResolvedPassageLike | null> | GalleyResolvedPassageLike | null,
   ): () => void
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null

@@ -173,6 +173,20 @@ function extForStageMime(mimeType: string): string {
   }
 }
 
+export interface GalleyResolvedPassage {
+  readonly passageId: string
+  readonly sourceId: string
+  readonly body: string
+  readonly quoteSha256: string
+  readonly citation?: string
+  readonly locator?: string
+}
+
+export type GalleyPassageResolverFn = (
+  passageId: string,
+  ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+) => Promise<GalleyResolvedPassage | null> | GalleyResolvedPassage | null
+
 export interface GalleyService {
   registerTemplate(blueprint: GalleyTemplateBlueprint): () => void
   listTemplates(cwd?: string): GalleyTemplateBlueprint[]
@@ -184,6 +198,7 @@ export interface GalleyService {
   ): GalleyPreflightWarning[]
   stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt
   registerAssetResolver(prefix: string, fn: GalleyAssetResolverFn): () => void
+  registerPassageResolver(prefix: string, fn: GalleyPassageResolverFn): () => void
   runHousekeeping(
     cwd?: string,
     opts?: { dryRun?: boolean; nowMs?: number; maxEmptyAgeMs?: number },
@@ -198,6 +213,7 @@ export class GalleyServiceRegistry {
   private readonly pluginTemplates = new Map<string, GalleyTemplateBlueprint>()
   private readonly preflightChecks = new Map<string, GalleyPreflightCheckFn>()
   private readonly assetResolvers = new Map<string, GalleyAssetResolverFn>()
+  private readonly passageResolvers = new Map<string, GalleyPassageResolverFn>()
 
   registerAssetResolver(prefix: string, fn: GalleyAssetResolverFn): () => void {
     const key = prefix.trim()
@@ -208,6 +224,39 @@ export class GalleyServiceRegistry {
         this.assetResolvers.delete(key)
       }
     }
+  }
+
+  registerPassageResolver(prefix: string, fn: GalleyPassageResolverFn): () => void {
+    const key = prefix.trim()
+    if (!key) throw new Error('passage resolver requires a non-empty prefix')
+    this.passageResolvers.set(key, fn)
+    return () => {
+      if (this.passageResolvers.get(key) === fn) {
+        this.passageResolvers.delete(key)
+      }
+    }
+  }
+
+  async tryResolvePassage(
+    passageId: string,
+    ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+  ): Promise<GalleyResolvedPassage | null> {
+    const id = passageId.trim()
+    if (!id || this.passageResolvers.size === 0) return null
+    const matches = [...this.passageResolvers.entries()]
+      .filter(([prefix]) => id.startsWith(prefix))
+      .sort(([a], [b]) => b.length - a.length)
+    for (const [, fn] of matches) {
+      try {
+        const res = await fn(id, ctx)
+        if (res && typeof res.body === 'string' && res.body.length > 0 && typeof res.quoteSha256 === 'string') {
+          return res
+        }
+      } catch {
+        // Resolver failure falls through cleanly
+      }
+    }
+    return null
   }
 
   hasAssetResolverFor(assetOrRefId: string): boolean {
@@ -638,6 +687,7 @@ export class GalleyServiceRegistry {
       },
       stageMedia: (input) => this.stageMedia(input),
       registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
+      registerPassageResolver: (prefix, fn) => this.registerPassageResolver(prefix, fn),
       runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
@@ -662,6 +712,7 @@ export class GalleyServiceRegistry {
     this.pluginTemplates.clear()
     this.preflightChecks.clear()
     this.assetResolvers.clear()
+    this.passageResolvers.clear()
   }
 }
 

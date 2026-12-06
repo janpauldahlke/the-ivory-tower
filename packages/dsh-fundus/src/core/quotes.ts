@@ -133,7 +133,7 @@ export function verifyQuote(
   const reCanonExpectedSha = sourceId.startsWith('pas-') ? computeQuoteSha256(expectedBody) : undefined
   const provHash = input.provenance.quoteSha256
   const hashMismatchMessage =
-    `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId}).` +
+    `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" does not match stored passage hash (pass provenance: { passageId: "${sourceId}" } to hydrate the exact verbatim passage from Fundus, or omit quoteSha256 to verify verbatim text against ${sourceId}).` +
     MULTI_PASSAGE_TIP
 
   if (

@@ -73,7 +73,11 @@ export interface BlockTrayProps {
     alt?: string
     widthCm?: number
   }) => Promise<void>
-  onDecideProposal: (proposalId: string, action: 'accept' | 'revert') => Promise<void>
+  onDecideProposal: (
+    proposalId: string,
+    action: 'accept' | 'revert',
+    opts?: { reExport?: boolean },
+  ) => Promise<void>
   onAddAnnotation: (blockId: BlockId, body: string) => Promise<void>
   onResolveAnnotation: (blockId: BlockId, annotationId: string) => Promise<void>
   onUnresolveAnnotation?: (blockId: BlockId, annotationId: string) => Promise<void>
@@ -226,14 +230,25 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
         </div>
         <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
           {prop.status === 'pending' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { void onDecideProposal(prop.id, 'accept') }}
-              style={{ ...iconBtn, borderColor: '#16a34a', color: '#16a34a', fontWeight: 600 }}
-            >
-              ✓ Accept
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void onDecideProposal(prop.id, 'accept') }}
+                style={{ ...iconBtn, borderColor: '#16a34a', color: '#16a34a', fontWeight: 600 }}
+              >
+                ✓ Accept
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                title="Accept proposal and immediately refresh exported PDF (no AI call)"
+                onClick={() => { void onDecideProposal(prop.id, 'accept', { reExport: true }) }}
+                style={{ ...iconBtn, borderColor: '#3D6B4F', color: '#3D6B4F', fontWeight: 600 }}
+              >
+                ✓ Accept & PDF
+              </button>
+            </>
           )}
           <button
             type="button"

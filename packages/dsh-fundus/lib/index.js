@@ -1660,7 +1660,7 @@ function verifyQuote(input, lookup) {
   }
   const reCanonExpectedSha = sourceId.startsWith("pas-") ? computeQuoteSha256(expectedBody) : void 0;
   const provHash = input.provenance.quoteSha256;
-  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" (either set provenance.quoteSha256 to "${actualHash}" or omit quoteSha256 to verify verbatim text against ${sourceId}).` + MULTI_PASSAGE_TIP;
+  const hashMismatchMessage = `quoteSha256 mismatch for ${sourceId}: computedQuoteSha256="${actualHash}" does not match stored passage hash (pass provenance: { passageId: "${sourceId}" } to hydrate the exact verbatim passage from Fundus, or omit quoteSha256 to verify verbatim text against ${sourceId}).` + MULTI_PASSAGE_TIP;
   if (sourceId.startsWith("pas-") && (actualHash === expectedSha || reCanonExpectedSha !== void 0 && actualHash === reCanonExpectedSha)) {
     if (provHash === void 0 || provHash === expectedSha || provHash === reCanonExpectedSha || provHash === actualHash) {
       return {
@@ -2240,10 +2240,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           entry_id, entry_kind, source_id, title, tags_text, caption_or_heading, body
         ) VALUES (?,?,?,?,?,?,?)`
       );
+      const passageIds = [];
       opts.passages.forEach((p, ordinal) => {
         const canonical = canonicalizeQuote(p.body);
         const qsha = computeQuoteSha256(p.body);
         const pid = passageIdFor(opts.sourceId, ordinal, qsha);
+        passageIds.push(pid);
         insertPas.run(
           pid,
           opts.sourceId,
@@ -2284,7 +2286,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         insertFts.run(opts.sourceId, "passage", opts.sourceId, title, tagsText, "", "");
       }
       this.db.exec("COMMIT");
-      return { created: !existing, passageCount: opts.passages.length };
+      return { created: !existing, passageCount: opts.passages.length, passageIds };
     } catch (err) {
       try {
         this.db.exec("ROLLBACK");
@@ -2853,6 +2855,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const root = resolveMissionsRoot(args.cwd, args.missionsDir);
     const ids = listMissionIds(root, args.missionId, args.importAll ?? !args.missionId);
     const sourceIds = [];
+    const importedMap = [];
     let importedSources = 0;
     let importedPassages = 0;
     let skippedNonFull = 0;
@@ -2896,6 +2899,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           }))
         });
         sourceIds.push(sourceId);
+        importedMap.push({
+          artifactId: art.page.artifact_id,
+          missionId: art.missionId,
+          sourceId,
+          title: art.page.title || art.page.artifact_id,
+          passageIds: result.passageIds
+        });
         importedSources += 1;
         importedPassages += result.passageCount;
         importedMissions.add(art.missionId);
@@ -2907,7 +2917,30 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       importedSources,
       importedPassages,
       skippedNonFull,
-      sourceIds
+      sourceIds,
+      importedMap
+    };
+  }
+  resolvePassageForGalley(passageId) {
+    const cleanId = passageId.trim();
+    if (!cleanId.startsWith("pas-")) return null;
+    const row = this.db.prepare(
+      `SELECT p.passage_id, p.source_id, p.body, p.quote_sha256, p.locator,
+                s.citation, s.title
+         FROM passages p
+         JOIN sources s ON s.source_id = p.source_id
+         WHERE p.passage_id = ?`
+    ).get(cleanId);
+    if (!row || !row.body) return null;
+    const citation = (row.citation || row.title || "").trim() || void 0;
+    const locator = (row.locator || "").trim() || void 0;
+    return {
+      passageId: row.passage_id,
+      sourceId: row.source_id,
+      body: row.body,
+      quoteSha256: row.quote_sha256,
+      ...citation ? { citation } : {},
+      ...locator ? { locator } : {}
     };
   }
   tagMedia(args) {
@@ -4178,13 +4211,18 @@ function attachGalley(ctx, vault) {
       if (!staged.ok) return null;
       return staged;
     }) : void 0;
+    const disposePassageResolver = typeof galley.registerPassageResolver === "function" ? galley.registerPassageResolver(
+      "pas-",
+      (passageId) => vault.resolvePassageForGalley(passageId)
+    ) : void 0;
     innerCtx.effect(
       () => () => {
+        disposePassageResolver?.();
         disposeResolver?.();
         disposePreflight?.();
         vault.setGalleyAdapter(null);
       },
-      "fundus: galley quote preflight & stageMedia"
+      "fundus: galley quote preflight, passage hydration & stageMedia"
     );
   });
 }

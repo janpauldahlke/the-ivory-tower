@@ -65,8 +65,8 @@ function resolveBakedPresetConfig() {
     defaultReasoning: fileCfg.defaultReasoning || 'medium',
     assistantModelId: fileCfg.assistantModelId || 'qwen3.6:27b',
     assistantDisplayName: fileCfg.assistantDisplayName || 'Qwen 3.8 27B (Pauline Default)',
-    compactionModelId: fileCfg.compactionModelId || 'qwen3.6:35b-a3b',
-    compactionDisplayName: fileCfg.compactionDisplayName || 'Qwen 3.6 35B-A3B (Fast Draft & Compaction)',
+    compactionModelId: fileCfg.compactionModelId || 'qwen3.6:27b',
+    compactionDisplayName: fileCfg.compactionDisplayName || 'Qwen 3.8 27B (Fast Non-Thinking Compaction)',
     includeLocalLlama,
   }
 }

@@ -594,22 +594,51 @@ export function GalleyBody(props: {
               </button>
 
               {pendingProposalCount > 0 && (
-                <button
-                  type="button"
-                  data-testid="galley-accept-all-btn"
-                  disabled={busy}
-                  onClick={() => {
-                    void postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, { action: 'accept-all' })
-                  }}
-                  style={{
-                    ...headerBtn,
-                    borderColor: '#16a34a',
-                    color: '#16a34a',
-                    fontWeight: 600,
-                  }}
-                >
-                  ✓ Accept All ({pendingProposalCount})
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="galley-accept-all-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      void postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, { action: 'accept-all' })
+                    }}
+                    style={{
+                      ...headerBtn,
+                      borderColor: '#16a34a',
+                      color: '#16a34a',
+                      fontWeight: 600,
+                    }}
+                  >
+                    ✓ Accept All ({pendingProposalCount})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="galley-accept-all-pdf-btn"
+                    title="Accept all pending proposals and immediately refresh exported PDF (no AI call)"
+                    disabled={busy}
+                    onClick={() => {
+                      void (async () => {
+                        const res = await postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, {
+                          action: 'accept-all',
+                          reExport: true,
+                          ...(sessionTitle ? { sessionTitle } : {}),
+                        })
+                        const exported = res?.exported as { ok?: boolean; files?: ExportFileReceipt[] } | undefined
+                        if (exported?.ok && Array.isArray(exported.files)) {
+                          setExportedFiles(exported.files)
+                        }
+                      })()
+                    }}
+                    style={{
+                      ...headerBtn,
+                      borderColor: '#3D6B4F',
+                      color: '#3D6B4F',
+                      fontWeight: 600,
+                    }}
+                  >
+                    ✓ Accept All & PDF
+                  </button>
+                </>
               )}
 
               <button
@@ -1529,8 +1558,20 @@ export function GalleyBody(props: {
                       ...uploadArgs,
                     })
                   }}
-                  onDecideProposal={async (proposalId, action) => {
-                    await postJson(`${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`, { action })
+                  onDecideProposal={async (proposalId, action, opts) => {
+                    const res = await postJson(
+                      `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
+                      {
+                        action,
+                        ...(opts?.reExport
+                          ? { reExport: true, ...(sessionTitle ? { sessionTitle } : {}) }
+                          : {}),
+                      },
+                    )
+                    const exported = res?.exported as { ok?: boolean; files?: ExportFileReceipt[] } | undefined
+                    if (exported?.ok && Array.isArray(exported.files)) {
+                      setExportedFiles(exported.files)
+                    }
                   }}
                   onAddAnnotation={async (blockId, body) => {
                     await postJson(EDIT_ROUTE, { op: 'annotate-add', blockId, body })

@@ -200,13 +200,20 @@ function attachGalley(ctx: Context, vault: FundusVault): void {
             return staged as unknown as GalleyStagedMediaReceiptLike
           })
         : undefined
+    const disposePassageResolver =
+      typeof galley.registerPassageResolver === 'function'
+        ? galley.registerPassageResolver('pas-', (passageId) =>
+            vault.resolvePassageForGalley(passageId),
+          )
+        : undefined
     innerCtx.effect(
       () => () => {
+        disposePassageResolver?.()
         disposeResolver?.()
         disposePreflight?.()
         vault.setGalleyAdapter(null)
       },
-      'fundus: galley quote preflight & stageMedia',
+      'fundus: galley quote preflight, passage hydration & stageMedia',
     )
   })
 }

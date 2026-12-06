@@ -1150,6 +1150,60 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
     }
 
     const action = typeof body.action === 'string' ? body.action : ''
+    const wantsReExport = body.reExport === true
+    const runOptionalReExport = async (reloadedPacket: GalleyPacket) => {
+      if (!wantsReExport) return undefined
+      const exportFormat =
+        typeof body.exportFormat === 'string' &&
+        (body.exportFormat === 'pdf' ||
+          body.exportFormat === 'docx' ||
+          body.exportFormat === 'typ' ||
+          body.exportFormat === 'tex' ||
+          body.exportFormat === 'md')
+          ? body.exportFormat
+          : 'pdf'
+      const sessionTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.trim() : ''
+      const exportSubdir = sessionId
+        ? deps.store.resolveSessionExportFolder(sessionId, sessionTitle || null) ?? undefined
+        : undefined
+      const force = body.force === true
+      const exportRes = await galleyExport(
+        { ...deps, registry },
+        {
+          packetId: pid,
+          format: exportFormat,
+          outDir: cwd,
+          ...(exportSubdir ? { exportSubdir } : {}),
+          origin: 'human',
+          force,
+        },
+      )
+      if (!exportRes.ok) {
+        return {
+          ok: false as const,
+          code: exportRes.code,
+          message: exportRes.message,
+        }
+      }
+      emitProposalAction({
+        actor: 'human',
+        kind: 'document-exported',
+        packetId: pid,
+        rev: reloadedPacket.rev,
+        colophon: reloadedPacket.colophon,
+        format: exportRes.format,
+        files: exportRes.files ?? [],
+        preflightWarnings: exportRes.preflightWarnings,
+        forced: force,
+      })
+      return {
+        ok: true as const,
+        format: exportRes.format,
+        files: exportRes.files ?? [],
+        preflightWarnings: exportRes.preflightWarnings,
+      }
+    }
+
     if (proposalId === '_all' || action === 'accept-all') {
       const summary = store.acceptAllProposals(pid)
       const reloaded = store.load(pid)!
@@ -1163,12 +1217,14 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
           acceptedProposalIds: summary.accepted.join(','),
         })
       }
+      const exported = summary.accepted.length > 0 ? await runOptionalReExport(reloaded) : undefined
       sendJson(res, 200, {
         ok: true,
         accepted: summary.accepted,
         conflicted: summary.conflicted,
         rev: summary.rev,
         proofs,
+        ...(exported ? { exported } : {}),
       })
       return
     }
@@ -1221,12 +1277,14 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
         blockId: accepted.targetBlockId,
         op: accepted.op ?? 'patch',
       })
+      const exported = await runOptionalReExport(reloaded)
       sendJson(res, 200, {
         ok: true,
         proposal: accepted,
         block: located ? blockOutline(located.block) : null,
         rev: reloaded.rev,
         proof: located ? proofs.find((p) => p.sheetId === located.sheet.id) ?? null : null,
+        ...(exported ? { exported } : {}),
       })
     } catch (error) {
       if (error instanceof StoreError && error.code === 'conflict') {

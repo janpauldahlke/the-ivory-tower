@@ -164,6 +164,15 @@ export interface GalleyStagedMediaReceiptLike {
   }
 }
 
+export interface GalleyResolvedPassageLike {
+  readonly passageId: string
+  readonly sourceId: string
+  readonly body: string
+  readonly quoteSha256: string
+  readonly citation?: string
+  readonly locator?: string
+}
+
 export interface GalleyServiceLike {
   registerPreflight(
     id: string,
@@ -178,6 +187,13 @@ export interface GalleyServiceLike {
       assetOrRefId: string,
       ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
     ) => Promise<GalleyStagedMediaReceiptLike | null> | GalleyStagedMediaReceiptLike | null,
+  ): () => void
+  registerPassageResolver?(
+    prefix: string,
+    fn: (
+      passageId: string,
+      ctx: { readonly cwd: string; readonly packetId: string; readonly sessionId?: string },
+    ) => Promise<GalleyResolvedPassageLike | null> | GalleyResolvedPassageLike | null,
   ): () => void
   getSessionPacketId?(cwd: string | undefined, sessionId: string): string | null
   getStore(cwd?: string): {

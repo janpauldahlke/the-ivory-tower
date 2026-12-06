@@ -1131,6 +1131,75 @@ async function maybeResolveSlotAsset(
   return false
 }
 
+async function maybeHydratePassageSource(
+  deps: GalleyToolsDeps,
+  packetId: string,
+  rawObj: Record<string, unknown> | undefined,
+  isSourceTextContext = false,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return { ok: true }
+  const prov = rawObj.provenance
+  if (!prov || typeof prov !== 'object' || Array.isArray(prov)) return { ok: true }
+  const provRec = prov as Record<string, unknown>
+  if (provRec.mode === 'adapted') return { ok: true }
+
+  const explicitPassageId =
+    typeof provRec.passageId === 'string' && provRec.passageId.trim().length > 0
+      ? provRec.passageId.trim()
+      : null
+  const isSourceText = rawObj.type === 'source_text' || isSourceTextContext
+  const rawBodyEmpty =
+    rawObj.body === undefined ||
+    rawObj.body === null ||
+    (typeof rawObj.body === 'string' && rawObj.body.trim().length === 0) ||
+    (Array.isArray(rawObj.body) && rawObj.body.length === 0)
+  const fallbackPassageId =
+    !explicitPassageId &&
+    isSourceText &&
+    rawBodyEmpty &&
+    typeof provRec.sourceId === 'string' &&
+    provRec.sourceId.trim().startsWith('pas-')
+      ? provRec.sourceId.trim()
+      : null
+
+  const targetPassageId = explicitPassageId ?? fallbackPassageId
+  if (!targetPassageId) return { ok: true }
+
+  const registry = deps.registry ?? defaultGalleyRegistry
+  const resolved = await registry.tryResolvePassage(targetPassageId, {
+    cwd: deps.cwd ?? process.cwd(),
+    packetId,
+    ...(deps.sessionId ? { sessionId: deps.sessionId } : {}),
+  })
+  if (!resolved) {
+    if (explicitPassageId) {
+      return {
+        ok: false,
+        message: `Passage "${targetPassageId}" could not be resolved from archive (ensure Fundus is mounted and the passage ID exists).`,
+      }
+    }
+    return { ok: true }
+  }
+
+  rawObj.body = resolved.body
+  provRec.sourceId = resolved.passageId
+  provRec.quoteSha256 = resolved.quoteSha256
+  if (
+    (typeof provRec.citation !== 'string' || !provRec.citation.trim()) &&
+    resolved.citation
+  ) {
+    provRec.citation = resolved.citation
+  }
+  if (
+    (typeof provRec.locator !== 'string' || !provRec.locator.trim()) &&
+    resolved.locator
+  ) {
+    provRec.locator = resolved.locator
+  }
+  delete provRec.passageId
+  return { ok: true }
+}
+
 // ── Tool 1: galley_open ─────────────────────────────────────────────────────
 
 export interface OpenArgs {
@@ -1472,6 +1541,12 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       const normalizedBlocks: Record<string, unknown>[] = []
       for (const raw of args.blocks ?? []) {
         const cloned = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
+        const hydrated = await maybeHydratePassageSource(deps, id, cloned)
+        if (!hydrated.ok) {
+          store.delete(id)
+          createdOnDisk = false
+          return fail(Err.INVALID_PARAMS, hydrated.message)
+        }
         await maybeResolveSlotAsset(deps, id, cloned.slot)
         normalizedBlocks.push(cloned)
       }
@@ -1503,6 +1578,8 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       const firstSheet = packet.sheets[packet.sheetOrder[0]]
       for (const raw of args.blocks ?? []) {
         const normalizedRaw = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>
+        const hydrated = await maybeHydratePassageSource(deps, id, normalizedRaw)
+        if (!hydrated.ok) return fail(Err.INVALID_PARAMS, hydrated.message)
         const rawSlot = normalizedRaw.slot as { asset?: { id?: string; path?: string } } | undefined
         if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
           rawSlot.asset.path = packet.assets[rawSlot.asset.id].path
@@ -2571,6 +2648,11 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
       let stagedAnyAsset = false
       for (const item of batchOps) {
         if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const bh = await maybeHydratePassageSource(deps, pid, item.block)
+          if (!bh.ok) return fail(Err.INVALID_PARAMS, bh.message)
+          const existingBlockType = item.blockId ? findBlock(packet, item.blockId)?.block.type : undefined
+          const ph = await maybeHydratePassageSource(deps, pid, item.patch, existingBlockType === 'source_text')
+          if (!ph.ok) return fail(Err.INVALID_PARAMS, ph.message)
           if (await maybeResolveSlotAsset(deps, pid, item.block?.slot)) stagedAnyAsset = true
           if (await maybeResolveSlotAsset(deps, pid, item.patch?.slot)) stagedAnyAsset = true
         }
@@ -2714,6 +2796,11 @@ export async function galleyEditBlock(deps: GalleyToolsDeps, args: EditBlockArgs
   try {
     const clonedBlock = args.block ? (JSON.parse(JSON.stringify(args.block)) as Record<string, unknown>) : undefined
     const clonedPatch = args.patch ? (JSON.parse(JSON.stringify(args.patch)) as Record<string, unknown>) : undefined
+    const bh = await maybeHydratePassageSource(deps, pid, clonedBlock)
+    if (!bh.ok) return fail(Err.INVALID_PARAMS, bh.message)
+    const existingBlockType = args.blockId ? findBlock(packet, args.blockId)?.block.type : undefined
+    const ph = await maybeHydratePassageSource(deps, pid, clonedPatch, existingBlockType === 'source_text')
+    if (!ph.ok) return fail(Err.INVALID_PARAMS, ph.message)
     let stagedSingleAsset = false
     if (clonedBlock && (await maybeResolveSlotAsset(deps, pid, clonedBlock.slot))) stagedSingleAsset = true
     if (clonedPatch && (await maybeResolveSlotAsset(deps, pid, clonedPatch.slot))) stagedSingleAsset = true

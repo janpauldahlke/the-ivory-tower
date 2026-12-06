@@ -3851,6 +3851,7 @@ var GalleyServiceRegistry = class {
   pluginTemplates = /* @__PURE__ */ new Map();
   preflightChecks = /* @__PURE__ */ new Map();
   assetResolvers = /* @__PURE__ */ new Map();
+  passageResolvers = /* @__PURE__ */ new Map();
   registerAssetResolver(prefix, fn) {
     const key = prefix.trim();
     if (!key) throw new Error("asset resolver requires a non-empty prefix");
@@ -3860,6 +3861,31 @@ var GalleyServiceRegistry = class {
         this.assetResolvers.delete(key);
       }
     };
+  }
+  registerPassageResolver(prefix, fn) {
+    const key = prefix.trim();
+    if (!key) throw new Error("passage resolver requires a non-empty prefix");
+    this.passageResolvers.set(key, fn);
+    return () => {
+      if (this.passageResolvers.get(key) === fn) {
+        this.passageResolvers.delete(key);
+      }
+    };
+  }
+  async tryResolvePassage(passageId, ctx) {
+    const id = passageId.trim();
+    if (!id || this.passageResolvers.size === 0) return null;
+    const matches = [...this.passageResolvers.entries()].filter(([prefix]) => id.startsWith(prefix)).sort(([a], [b]) => b.length - a.length);
+    for (const [, fn] of matches) {
+      try {
+        const res = await fn(id, ctx);
+        if (res && typeof res.body === "string" && res.body.length > 0 && typeof res.quoteSha256 === "string") {
+          return res;
+        }
+      } catch {
+      }
+    }
+    return null;
   }
   hasAssetResolverFor(assetOrRefId) {
     const id = assetOrRefId.trim();
@@ -4220,6 +4246,7 @@ var GalleyServiceRegistry = class {
       },
       stageMedia: (input) => this.stageMedia(input),
       registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
+      registerPassageResolver: (prefix, fn) => this.registerPassageResolver(prefix, fn),
       runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
@@ -4243,6 +4270,7 @@ var GalleyServiceRegistry = class {
     this.pluginTemplates.clear();
     this.preflightChecks.clear();
     this.assetResolvers.clear();
+    this.passageResolvers.clear();
   }
 };
 var defaultGalleyRegistry = new GalleyServiceRegistry();
@@ -5189,6 +5217,49 @@ function createGalleyHttpDispatcher(hostDeps) {
       return;
     }
     const action = typeof body.action === "string" ? body.action : "";
+    const wantsReExport = body.reExport === true;
+    const runOptionalReExport = async (reloadedPacket) => {
+      if (!wantsReExport) return void 0;
+      const exportFormat = typeof body.exportFormat === "string" && (body.exportFormat === "pdf" || body.exportFormat === "docx" || body.exportFormat === "typ" || body.exportFormat === "tex" || body.exportFormat === "md") ? body.exportFormat : "pdf";
+      const sessionTitle = typeof body.sessionTitle === "string" ? body.sessionTitle.trim() : "";
+      const exportSubdir = sessionId ? deps.store.resolveSessionExportFolder(sessionId, sessionTitle || null) ?? void 0 : void 0;
+      const force = body.force === true;
+      const exportRes = await galleyExport(
+        { ...deps, registry },
+        {
+          packetId: pid,
+          format: exportFormat,
+          outDir: cwd,
+          ...exportSubdir ? { exportSubdir } : {},
+          origin: "human",
+          force
+        }
+      );
+      if (!exportRes.ok) {
+        return {
+          ok: false,
+          code: exportRes.code,
+          message: exportRes.message
+        };
+      }
+      emitProposalAction({
+        actor: "human",
+        kind: "document-exported",
+        packetId: pid,
+        rev: reloadedPacket.rev,
+        colophon: reloadedPacket.colophon,
+        format: exportRes.format,
+        files: exportRes.files ?? [],
+        preflightWarnings: exportRes.preflightWarnings,
+        forced: force
+      });
+      return {
+        ok: true,
+        format: exportRes.format,
+        files: exportRes.files ?? [],
+        preflightWarnings: exportRes.preflightWarnings
+      };
+    };
     if (proposalId === "_all" || action === "accept-all") {
       const summary2 = store.acceptAllProposals(pid);
       const reloaded = store.load(pid);
@@ -5202,12 +5273,14 @@ function createGalleyHttpDispatcher(hostDeps) {
           acceptedProposalIds: summary2.accepted.join(",")
         });
       }
+      const exported = summary2.accepted.length > 0 ? await runOptionalReExport(reloaded) : void 0;
       sendJson(res, 200, {
         ok: true,
         accepted: summary2.accepted,
         conflicted: summary2.conflicted,
         rev: summary2.rev,
-        proofs
+        proofs,
+        ...exported ? { exported } : {}
       });
       return;
     }
@@ -5258,12 +5331,14 @@ function createGalleyHttpDispatcher(hostDeps) {
         blockId: accepted.targetBlockId,
         op: accepted.op ?? "patch"
       });
+      const exported = await runOptionalReExport(reloaded);
       sendJson(res, 200, {
         ok: true,
         proposal: accepted,
         block: located ? blockOutline(located.block) : null,
         rev: reloaded.rev,
-        proof: located ? proofs.find((p) => p.sheetId === located.sheet.id) ?? null : null
+        proof: located ? proofs.find((p) => p.sheetId === located.sheet.id) ?? null : null,
+        ...exported ? { exported } : {}
       });
     } catch (error) {
       if (error instanceof StoreError && error.code === "conflict") {
@@ -6211,6 +6286,45 @@ async function maybeResolveSlotAsset(deps, packetId, rawSlot) {
   }
   return false;
 }
+async function maybeHydratePassageSource(deps, packetId, rawObj, isSourceTextContext = false) {
+  if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) return { ok: true };
+  const prov = rawObj.provenance;
+  if (!prov || typeof prov !== "object" || Array.isArray(prov)) return { ok: true };
+  const provRec = prov;
+  if (provRec.mode === "adapted") return { ok: true };
+  const explicitPassageId = typeof provRec.passageId === "string" && provRec.passageId.trim().length > 0 ? provRec.passageId.trim() : null;
+  const isSourceText = rawObj.type === "source_text" || isSourceTextContext;
+  const rawBodyEmpty = rawObj.body === void 0 || rawObj.body === null || typeof rawObj.body === "string" && rawObj.body.trim().length === 0 || Array.isArray(rawObj.body) && rawObj.body.length === 0;
+  const fallbackPassageId = !explicitPassageId && isSourceText && rawBodyEmpty && typeof provRec.sourceId === "string" && provRec.sourceId.trim().startsWith("pas-") ? provRec.sourceId.trim() : null;
+  const targetPassageId = explicitPassageId ?? fallbackPassageId;
+  if (!targetPassageId) return { ok: true };
+  const registry = deps.registry ?? defaultGalleyRegistry;
+  const resolved = await registry.tryResolvePassage(targetPassageId, {
+    cwd: deps.cwd ?? process.cwd(),
+    packetId,
+    ...deps.sessionId ? { sessionId: deps.sessionId } : {}
+  });
+  if (!resolved) {
+    if (explicitPassageId) {
+      return {
+        ok: false,
+        message: `Passage "${targetPassageId}" could not be resolved from archive (ensure Fundus is mounted and the passage ID exists).`
+      };
+    }
+    return { ok: true };
+  }
+  rawObj.body = resolved.body;
+  provRec.sourceId = resolved.passageId;
+  provRec.quoteSha256 = resolved.quoteSha256;
+  if ((typeof provRec.citation !== "string" || !provRec.citation.trim()) && resolved.citation) {
+    provRec.citation = resolved.citation;
+  }
+  if ((typeof provRec.locator !== "string" || !provRec.locator.trim()) && resolved.locator) {
+    provRec.locator = resolved.locator;
+  }
+  delete provRec.passageId;
+  return { ok: true };
+}
 function isPathInsideRoot(candidatePath, allowedRoot) {
   const rel = resolve4(candidatePath);
   const root = resolve4(allowedRoot);
@@ -6454,6 +6568,12 @@ async function galleyOpen(deps, args) {
       const normalizedBlocks = [];
       for (const raw of args.blocks ?? []) {
         const cloned = JSON.parse(JSON.stringify(raw));
+        const hydrated = await maybeHydratePassageSource(deps, id, cloned);
+        if (!hydrated.ok) {
+          store.delete(id);
+          createdOnDisk = false;
+          return fail(Err.INVALID_PARAMS, hydrated.message);
+        }
         await maybeResolveSlotAsset(deps, id, cloned.slot);
         normalizedBlocks.push(cloned);
       }
@@ -6484,6 +6604,8 @@ async function galleyOpen(deps, args) {
       const firstSheet = packet.sheets[packet.sheetOrder[0]];
       for (const raw of args.blocks ?? []) {
         const normalizedRaw = JSON.parse(JSON.stringify(raw));
+        const hydrated = await maybeHydratePassageSource(deps, id, normalizedRaw);
+        if (!hydrated.ok) return fail(Err.INVALID_PARAMS, hydrated.message);
         const rawSlot = normalizedRaw.slot;
         if (rawSlot?.asset?.id && packet.assets[rawSlot.asset.id]) {
           rawSlot.asset.path = packet.assets[rawSlot.asset.id].path;
@@ -7306,6 +7428,11 @@ async function galleyEditBlock(deps, args) {
       let stagedAnyAsset = false;
       for (const item of batchOps) {
         if (item && typeof item === "object" && !Array.isArray(item)) {
+          const bh = await maybeHydratePassageSource(deps, pid, item.block);
+          if (!bh.ok) return fail(Err.INVALID_PARAMS, bh.message);
+          const existingBlockType = item.blockId ? findBlock(packet, item.blockId)?.block.type : void 0;
+          const ph = await maybeHydratePassageSource(deps, pid, item.patch, existingBlockType === "source_text");
+          if (!ph.ok) return fail(Err.INVALID_PARAMS, ph.message);
           if (await maybeResolveSlotAsset(deps, pid, item.block?.slot)) stagedAnyAsset = true;
           if (await maybeResolveSlotAsset(deps, pid, item.patch?.slot)) stagedAnyAsset = true;
         }
@@ -7440,6 +7567,11 @@ async function galleyEditBlock(deps, args) {
   try {
     const clonedBlock = args.block ? JSON.parse(JSON.stringify(args.block)) : void 0;
     const clonedPatch = args.patch ? JSON.parse(JSON.stringify(args.patch)) : void 0;
+    const bh = await maybeHydratePassageSource(deps, pid, clonedBlock);
+    if (!bh.ok) return fail(Err.INVALID_PARAMS, bh.message);
+    const existingBlockType = args.blockId ? findBlock(packet, args.blockId)?.block.type : void 0;
+    const ph = await maybeHydratePassageSource(deps, pid, clonedPatch, existingBlockType === "source_text");
+    if (!ph.ok) return fail(Err.INVALID_PARAMS, ph.message);
     let stagedSingleAsset = false;
     if (clonedBlock && await maybeResolveSlotAsset(deps, pid, clonedBlock.slot)) stagedSingleAsset = true;
     if (clonedPatch && await maybeResolveSlotAsset(deps, pid, clonedPatch.slot)) stagedSingleAsset = true;

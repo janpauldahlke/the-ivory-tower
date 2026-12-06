@@ -1527,18 +1527,33 @@ function BlockTray(props) {
             summarizePatchSide(prop.proposedPatch)
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", gap: 6, marginTop: 2 }, children: [
-            prop.status === "pending" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "button",
-              {
-                type: "button",
-                disabled: busy,
-                onClick: () => {
-                  void onDecideProposal(prop.id, "accept");
-                },
-                style: { ...iconBtn, borderColor: "#16a34a", color: "#16a34a", fontWeight: 600 },
-                children: "\u2713 Accept"
-              }
-            ),
+            prop.status === "pending" && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  disabled: busy,
+                  onClick: () => {
+                    void onDecideProposal(prop.id, "accept");
+                  },
+                  style: { ...iconBtn, borderColor: "#16a34a", color: "#16a34a", fontWeight: 600 },
+                  children: "\u2713 Accept"
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  disabled: busy,
+                  title: "Accept proposal and immediately refresh exported PDF (no AI call)",
+                  onClick: () => {
+                    void onDecideProposal(prop.id, "accept", { reExport: true });
+                  },
+                  style: { ...iconBtn, borderColor: "#3D6B4F", color: "#3D6B4F", fontWeight: 600 },
+                  children: "\u2713 Accept & PDF"
+                }
+              )
+            ] }),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               "button",
               {
@@ -3132,28 +3147,59 @@ function GalleyBody(props = {}) {
                       children: activeData.reviewMode === "review" ? "\u{1F512} Review" : "\u{1F513} Auto"
                     }
                   ),
-                  pendingProposalCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-                    "button",
-                    {
-                      type: "button",
-                      "data-testid": "galley-accept-all-btn",
-                      disabled: busy,
-                      onClick: () => {
-                        void postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, { action: "accept-all" });
-                      },
-                      style: {
-                        ...headerBtn,
-                        borderColor: "#16a34a",
-                        color: "#16a34a",
-                        fontWeight: 600
-                      },
-                      children: [
-                        "\u2713 Accept All (",
-                        pendingProposalCount,
-                        ")"
-                      ]
-                    }
-                  ),
+                  pendingProposalCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                      "button",
+                      {
+                        type: "button",
+                        "data-testid": "galley-accept-all-btn",
+                        disabled: busy,
+                        onClick: () => {
+                          void postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, { action: "accept-all" });
+                        },
+                        style: {
+                          ...headerBtn,
+                          borderColor: "#16a34a",
+                          color: "#16a34a",
+                          fontWeight: 600
+                        },
+                        children: [
+                          "\u2713 Accept All (",
+                          pendingProposalCount,
+                          ")"
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        "data-testid": "galley-accept-all-pdf-btn",
+                        title: "Accept all pending proposals and immediately refresh exported PDF (no AI call)",
+                        disabled: busy,
+                        onClick: () => {
+                          void (async () => {
+                            const res = await postJson(`${PROPOSAL_ROUTE_PREFIX}/_all/decide`, {
+                              action: "accept-all",
+                              reExport: true,
+                              ...sessionTitle ? { sessionTitle } : {}
+                            });
+                            const exported = res?.exported;
+                            if (exported?.ok && Array.isArray(exported.files)) {
+                              setExportedFiles(exported.files);
+                            }
+                          })();
+                        },
+                        style: {
+                          ...headerBtn,
+                          borderColor: "#3D6B4F",
+                          color: "#3D6B4F",
+                          fontWeight: 600
+                        },
+                        children: "\u2713 Accept All & PDF"
+                      }
+                    )
+                  ] }),
                   /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
@@ -4137,8 +4183,18 @@ function GalleyBody(props = {}) {
                     ...uploadArgs
                   });
                 },
-                onDecideProposal: async (proposalId, action) => {
-                  await postJson(`${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`, { action });
+                onDecideProposal: async (proposalId, action, opts) => {
+                  const res = await postJson(
+                    `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
+                    {
+                      action,
+                      ...opts?.reExport ? { reExport: true, ...sessionTitle ? { sessionTitle } : {} } : {}
+                    }
+                  );
+                  const exported = res?.exported;
+                  if (exported?.ok && Array.isArray(exported.files)) {
+                    setExportedFiles(exported.files);
+                  }
                 },
                 onAddAnnotation: async (blockId, body) => {
                   await postJson(EDIT_ROUTE, { op: "annotate-add", blockId, body });

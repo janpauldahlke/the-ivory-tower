@@ -542,7 +542,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       caption: string
       attribution: string
     }
-  }): { created: boolean; passageCount: number } {
+  }): { created: boolean; passageCount: number; passageIds: string[] } {
     const ts = nowIso()
     const existing = this.db
       .prepare('SELECT * FROM sources WHERE source_id = ?')
@@ -653,10 +653,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ) VALUES (?,?,?,?,?,?,?)`,
       )
 
+      const passageIds: string[] = []
       opts.passages.forEach((p, ordinal) => {
         const canonical = canonicalizeQuote(p.body)
         const qsha = computeQuoteSha256(p.body)
         const pid = passageIdFor(opts.sourceId, ordinal, qsha)
+        passageIds.push(pid)
         insertPas.run(
           pid,
           opts.sourceId,
@@ -701,7 +703,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
 
       this.db.exec('COMMIT')
-      return { created: !existing, passageCount: opts.passages.length }
+      return { created: !existing, passageCount: opts.passages.length, passageIds }
     } catch (err) {
       try {
         this.db.exec('ROLLBACK')
@@ -1338,6 +1340,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const root = resolveMissionsRoot(args.cwd, args.missionsDir)
     const ids = listMissionIds(root, args.missionId, args.importAll ?? !args.missionId)
     const sourceIds: string[] = []
+    const importedMap: Array<{
+      artifactId: string
+      missionId: string
+      sourceId: string
+      title: string
+      passageIds: string[]
+    }> = []
     let importedSources = 0
     let importedPassages = 0
     let skippedNonFull = 0
@@ -1382,6 +1391,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           })),
         })
         sourceIds.push(sourceId)
+        importedMap.push({
+          artifactId: art.page.artifact_id,
+          missionId: art.missionId,
+          sourceId,
+          title: art.page.title || art.page.artifact_id,
+          passageIds: result.passageIds,
+        })
         importedSources += 1
         importedPassages += result.passageCount
         importedMissions.add(art.missionId)
@@ -1395,6 +1411,49 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       importedPassages,
       skippedNonFull,
       sourceIds,
+      importedMap,
+    }
+  }
+
+  resolvePassageForGalley(passageId: string): {
+    passageId: string
+    sourceId: string
+    body: string
+    quoteSha256: string
+    citation?: string
+    locator?: string
+  } | null {
+    const cleanId = passageId.trim()
+    if (!cleanId.startsWith('pas-')) return null
+    const row = this.db
+      .prepare(
+        `SELECT p.passage_id, p.source_id, p.body, p.quote_sha256, p.locator,
+                s.citation, s.title
+         FROM passages p
+         JOIN sources s ON s.source_id = p.source_id
+         WHERE p.passage_id = ?`,
+      )
+      .get(cleanId) as
+      | {
+          passage_id: string
+          source_id: string
+          body: string
+          quote_sha256: string
+          locator: string | null
+          citation: string | null
+          title: string | null
+        }
+      | undefined
+    if (!row || !row.body) return null
+    const citation = (row.citation || row.title || '').trim() || undefined
+    const locator = (row.locator || '').trim() || undefined
+    return {
+      passageId: row.passage_id,
+      sourceId: row.source_id,
+      body: row.body,
+      quoteSha256: row.quote_sha256,
+      ...(citation ? { citation } : {}),
+      ...(locator ? { locator } : {}),
     }
   }
 
