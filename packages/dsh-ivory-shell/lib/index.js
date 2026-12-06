@@ -81,7 +81,16 @@ var EN_MESSAGES = Object.freeze({
   reportIssueWorking: "Writing\u2026",
   reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
   uiScaleLabel: "Aa",
-  uiScaleTooltip: "Interface scale"
+  uiScaleTooltip: "Interface scale",
+  paperFocusLabel: "Full",
+  paperSplitLabel: "Split View",
+  paperFocusTooltip: "Full-width paper workbench",
+  layout70Tooltip: "Wide workbench (70%) + compact chat (30%)",
+  layout50Tooltip: "Balanced split (50% workbench / 50% chat)",
+  organGalleyLabel: "Galley",
+  organFundusLabel: "Fundus",
+  organPlatesLabel: "Plates",
+  organChangedTooltip: "Updated by assistant \u2014 click to view"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -149,7 +158,16 @@ var DE_MESSAGES = Object.freeze({
   reportIssueWorking: "Schreibt\u2026",
   reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
   uiScaleLabel: "Aa",
-  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
+  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
+  paperFocusLabel: "Vollbild",
+  paperSplitLabel: "Geteilt",
+  paperFocusTooltip: "Setzerei auf volle Breite erweitern",
+  layout70Tooltip: "Breite Setzerei (70 %) + kompakter Chat (30 %)",
+  layout50Tooltip: "Ausgeglichen (50 % Setzerei / 50 % Chat)",
+  organGalleyLabel: "Setzerei",
+  organFundusLabel: "Fundus",
+  organPlatesLabel: "Bildtafeln",
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,

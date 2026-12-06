@@ -36,6 +36,7 @@ export interface BlockEditorProps {
   allBlockIds: BlockId[]
   assets: Record<AssetId, AssetMeta>
   busy: boolean
+  locale?: string | null
   /** Monotonic counter incremented when `ProofView` paper click requests immediate `<textarea>` focus. */
   focusNonce?: number
   onCommitPatch: (blockId: BlockId, patch: Record<string, unknown>, baseHash?: string) => Promise<CommitOutcome>
@@ -91,7 +92,11 @@ function readFileAsBase64(file: File): Promise<{ mimeType: string; dataBase64: s
 }
 
 export function BlockEditor(props: BlockEditorProps): ReactNode {
-  const { block, allBlockIds, assets, busy, focusNonce, onCommitPatch, onUploadAsset, onDirtyChange } = props
+  const { block, allBlockIds, assets, busy, locale, focusNonce, onCommitPatch, onUploadAsset, onDirtyChange } = props
+  const isDe =
+    locale === 'de' ||
+    (typeof document !== 'undefined' &&
+      Boolean(document.documentElement?.lang?.toLowerCase().startsWith('de')))
 
   const [draft, setDraft] = useState<BlockDraftBuffer>(() => blockToDraftBuffer(block))
   const [dropActive, setDropActive] = useState(false)
@@ -711,9 +716,9 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               style={smallBtn}
-              title="Upload, drop, or Ctrl+V paste an image"
+              title={isDe ? 'Bild hochladen, ablegen oder mit Strg+V einfügen' : 'Upload, drop, or Ctrl+V paste an image'}
             >
-              🖼 Upload / Drop Image
+              🖼 {isDe ? 'Bild hochladen / ablegen' : 'Upload / Drop Image'}
             </button>
           </div>
 
@@ -789,7 +794,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
               checked={draft.pageBreakBefore}
               onChange={(e) => updateDraft((p) => ({ ...p, pageBreakBefore: e.target.checked }))}
             />
-            <span>⤓ Start new page before this block</span>
+            <span>⤓ {isDe ? 'Neue Seite vor diesem Block beginnen' : 'Start new page before this block'}</span>
           </label>
 
           <button
@@ -797,13 +802,15 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
             onClick={() => setShowDeps((v) => !v)}
             style={{ ...smallBtn, opacity: 0.85 }}
           >
-            Depends on ({draft.dependsOnIds.length}) {showDeps ? '▴' : '▾'}
+            {isDe ? 'Verknüpft' : 'Depends on'} ({draft.dependsOnIds.length}) {showDeps ? '▴' : '▾'}
           </button>
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {draft.dirty && !mediaMissingAsset && (
-            <span style={{ fontSize: 10, opacity: 0.7 }}>Unsaved · Ctrl+Enter</span>
+            <span style={{ fontSize: 10, opacity: 0.7 }}>
+              {isDe ? 'Ungespeichert · Strg+Enter' : 'Unsaved · Ctrl+Enter'}
+            </span>
           )}
           <button
             type="button"
@@ -813,11 +820,12 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
               ...smallBtn,
               fontWeight: 600,
               opacity: !draft.dirty || mediaMissingAsset || busy ? 0.45 : 1,
-              background: draft.dirty && !mediaMissingAsset ? 'rgba(22,163,74,0.16)' : 'transparent',
-              borderColor: draft.dirty && !mediaMissingAsset ? '#16a34a' : 'rgba(128,128,128,0.32)',
+              background: draft.dirty && !mediaMissingAsset ? 'rgba(61,107,79,0.16)' : 'transparent',
+              borderColor: draft.dirty && !mediaMissingAsset ? '#3D6B4F' : 'rgba(128,128,128,0.32)',
+              color: draft.dirty && !mediaMissingAsset ? '#3D6B4F' : 'inherit',
             }}
           >
-            Apply
+            {isDe ? 'Übernehmen' : 'Apply'}
           </button>
         </div>
       </div>

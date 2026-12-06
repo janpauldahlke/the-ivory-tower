@@ -128,7 +128,16 @@ var EN_MESSAGES = Object.freeze({
   reportIssueWorking: "Writing\u2026",
   reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
   uiScaleLabel: "Aa",
-  uiScaleTooltip: "Interface scale"
+  uiScaleTooltip: "Interface scale",
+  paperFocusLabel: "Full",
+  paperSplitLabel: "Split View",
+  paperFocusTooltip: "Full-width paper workbench",
+  layout70Tooltip: "Wide workbench (70%) + compact chat (30%)",
+  layout50Tooltip: "Balanced split (50% workbench / 50% chat)",
+  organGalleyLabel: "Galley",
+  organFundusLabel: "Fundus",
+  organPlatesLabel: "Plates",
+  organChangedTooltip: "Updated by assistant \u2014 click to view"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -196,7 +205,16 @@ var DE_MESSAGES = Object.freeze({
   reportIssueWorking: "Schreibt\u2026",
   reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
   uiScaleLabel: "Aa",
-  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe"
+  uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
+  paperFocusLabel: "Vollbild",
+  paperSplitLabel: "Geteilt",
+  paperFocusTooltip: "Setzerei auf volle Breite erweitern",
+  layout70Tooltip: "Breite Setzerei (70 %) + kompakter Chat (30 %)",
+  layout50Tooltip: "Ausgeglichen (50 % Setzerei / 50 % Chat)",
+  organGalleyLabel: "Setzerei",
+  organFundusLabel: "Fundus",
+  organPlatesLabel: "Bildtafeln",
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -759,25 +777,34 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 19px;
-  padding: 0 7px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--ivory-line-strong);
+  border: 1px solid var(--ivory-line);
   background: var(--ivory-paper);
   color: var(--ivory-ink);
   font-family: var(--ivory-font-sans);
   font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .ivory-status-pill:hover {
   background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-status-pill[data-active="true"] {
+  border-color: var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
 }
 
 .ivory-status-pill[data-active="false"] {
-  opacity: 0.58;
+  opacity: 0.72;
   background: transparent;
 }
 
@@ -858,6 +885,111 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   font-size: 13px;
   line-height: 1.45;
   color: var(--ivory-ink);
+}
+
+/* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
+/* Moves Galley/Fundus/Plates ([data-rightbar-col]) to Column 2 (main stage)
+   and docks Chat (the sibling immediately preceding [data-rightbar-col]) to Column 3.
+   Automatically yields when rightbar is collapsed (Start Desk stays full center) or fullscreen. */
+html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+}
+
+html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+}
+
+html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+}
+
+html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  position: relative !important;
+  min-width: 0 !important;
+  border-right: 1px solid var(--ivory-line);
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] [data-sidebar-right-panel="push"] {
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  --dsh-sidebar-width: 100% !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > div:has(+ [data-rightbar-col]) {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  min-width: 0 !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-side="rightbar"] {
+  display: none !important;
+}
+
+/* \u2500\u2500 Organ Switcher Strip with Live Amber/Green Activity Dots \u2500\u2500 */
+.ivory-organ-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--ivory-desk);
+  border: 1px solid var(--ivory-line);
+}
+
+.ivory-organ-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-organ-tab:hover {
+  color: var(--ivory-ink);
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-organ-tab[data-active="true"] {
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  border-color: var(--ivory-line-strong);
+  font-weight: 600;
+}
+
+.ivory-organ-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.ivory-organ-dot[data-state="changed"] {
+  background: #D97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+}
+
+.ivory-organ-dot[data-state="fresh"] {
+  background: var(--ivory-verified);
+  box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 `.trim();
 }
@@ -1683,6 +1815,12 @@ function createStudioShelf(ctx, deskStore) {
         });
       }
       openRightTabSafe(ctx, "galley");
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        try {
+          window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
+        } catch {
+        }
+      }
     };
     const handleCompanionClick = (item) => {
       restoreMainConversationPanel(ctx);
@@ -2432,6 +2570,108 @@ function createStatusBar(ctx, deskStore) {
         setReportBusy(false);
       }
     };
+    const [paperFocus, setPaperFocus] = (0, import_react5.useState)(false);
+    const [layoutRatio, setLayoutRatio] = (0, import_react5.useState)(() => {
+      try {
+        const stored = globalThis.localStorage?.getItem("ivory:layout-ratio");
+        if (stored === "workbench-50" || stored === "workbench-70") return stored;
+      } catch {
+      }
+      return "workbench-70";
+    });
+    const [activeOrgan, setActiveOrgan] = (0, import_react5.useState)("galley");
+    const [organState, setOrganState] = (0, import_react5.useState)({ galley: "none", fundus: "none", plates: "none" });
+    (0, import_react5.useEffect)(() => {
+      if (typeof document === "undefined") return;
+      document.documentElement?.setAttribute("data-ivory-layout", layoutRatio);
+      try {
+        globalThis.localStorage?.setItem("ivory:layout-ratio", layoutRatio);
+      } catch {
+      }
+    }, [layoutRatio]);
+    (0, import_react5.useEffect)(() => {
+      const org = liveActivity?.organ;
+      if (org === "galley" || org === "fundus" || org === "plates") {
+        setOrganState((prev) => ({
+          ...prev,
+          [org]: runtime.isTurnBusy ? "changed" : org === activeOrgan ? "none" : "fresh"
+        }));
+      }
+    }, [liveActivity?.organ, liveActivity?.stepCount, runtime.isTurnBusy, activeOrgan]);
+    (0, import_react5.useEffect)(() => {
+      if (activeDoc?.statusDot === "staged") {
+        setOrganState((prev) => prev.galley === "changed" ? prev : { ...prev, galley: "changed" });
+      } else if (activeDoc?.statusDot === "clean") {
+        setOrganState((prev) => prev.galley === "changed" ? { ...prev, galley: "fresh" } : prev);
+      }
+    }, [activeDoc?.statusDot]);
+    const selectOrgan = (organ) => {
+      setActiveOrgan(organ);
+      setOrganState((prev) => ({ ...prev, [organ]: "none" }));
+      openRightTabSafe(ctx, organ);
+      if (organ === "galley") {
+        collapseSidebarIfOpen();
+      }
+    };
+    const autoOpenedSessionRef = (0, import_react5.useRef)(null);
+    const collapseSidebarIfOpen = () => {
+      try {
+        const frame = document.querySelector("[data-rightbar-col]")?.parentElement;
+        const alreadyCollapsed = frame?.hasAttribute("data-sidebar-collapsed");
+        const layout = ctx?.layout;
+        if (!alreadyCollapsed && layout && typeof layout.toggleSidebar === "function") {
+          layout.toggleSidebar();
+        }
+      } catch {
+      }
+    };
+    (0, import_react5.useEffect)(() => {
+      const sid = runtime.activeSessionId;
+      if (!sid || runtime.activeSession?.blank) return;
+      if (!desk.activePacketId) return;
+      if (autoOpenedSessionRef.current === sid) return;
+      autoOpenedSessionRef.current = sid;
+      setActiveOrgan("galley");
+      openRightTabSafe(ctx, "galley");
+      collapseSidebarIfOpen();
+    }, [runtime.activeSessionId, runtime.activeSession?.blank, desk.activePacketId]);
+    (0, import_react5.useEffect)(() => {
+      if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+      const onOpenOrgan = (ev) => {
+        const organ = ev.detail?.organ;
+        if (organ === "galley" || organ === "fundus" || organ === "plates") {
+          selectOrgan(organ);
+        }
+      };
+      const onFocusPaperEdit = () => {
+        collapseSidebarIfOpen();
+      };
+      window.addEventListener("ivory:open-organ", onOpenOrgan);
+      window.addEventListener("ivory:focus-paper-edit", onFocusPaperEdit);
+      return () => {
+        window.removeEventListener("ivory:open-organ", onOpenOrgan);
+        window.removeEventListener("ivory:focus-paper-edit", onFocusPaperEdit);
+      };
+    }, [ctx]);
+    const setLayoutPreset = (preset) => {
+      try {
+        const layout = ctx?.layout;
+        if (preset === "fullscreen") {
+          setPaperFocus(true);
+          openRightTabSafe(ctx, activeOrgan);
+          if (layout && typeof layout.openRightbar === "function") {
+            layout.openRightbar(true, true);
+          }
+        } else {
+          setPaperFocus(false);
+          setLayoutRatio(preset);
+          if (layout && typeof layout.openRightbar === "function") {
+            layout.openRightbar(true, false);
+          }
+        }
+      } catch {
+      }
+    };
     return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
@@ -2441,7 +2681,77 @@ function createStatusBar(ctx, deskStore) {
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
           ] }) : null
         ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-organ-strip", "data-testid": "ivory-organ-switcher", role: "tablist", children: [
+          { id: "galley", icon: "\u{1F4C4}", label: translate(locale, "organGalleyLabel") },
+          { id: "fundus", icon: "\u{1F3DB}\uFE0F", label: translate(locale, "organFundusLabel") },
+          { id: "plates", icon: "\u{1F4D0}", label: translate(locale, "organPlatesLabel") }
+        ].map((item) => {
+          const dotState = organState[item.id];
+          return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+            "button",
+            {
+              type: "button",
+              role: "tab",
+              className: "ivory-organ-tab",
+              "data-testid": `ivory-organ-tab-${item.id}`,
+              "data-active": activeOrgan === item.id ? "true" : "false",
+              title: dotState !== "none" ? translate(locale, "organChangedTooltip") : item.label,
+              onClick: () => selectOrgan(item.id),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: item.icon }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: item.label }),
+                dotState !== "none" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "span",
+                  {
+                    className: "ivory-organ-dot",
+                    "data-state": dotState,
+                    "aria-label": dotState
+                  }
+                ) : null
+              ]
+            },
+            item.id
+          );
+        }) }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-organ-strip", "data-testid": "ivory-layout-ratio-strip", role: "group", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-organ-tab",
+                "data-testid": "ivory-layout-70-btn",
+                "data-active": !paperFocus && layoutRatio === "workbench-70" ? "true" : "false",
+                title: translate(locale, "layout70Tooltip"),
+                onClick: () => setLayoutPreset("workbench-70"),
+                children: "70/30"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-organ-tab",
+                "data-testid": "ivory-layout-50-btn",
+                "data-active": !paperFocus && layoutRatio === "workbench-50" ? "true" : "false",
+                title: translate(locale, "layout50Tooltip"),
+                onClick: () => setLayoutPreset("workbench-50"),
+                children: "50/50"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-organ-tab",
+                "data-testid": "ivory-paper-focus-btn",
+                "data-active": paperFocus ? "true" : "false",
+                title: translate(locale, "paperFocusTooltip"),
+                onClick: () => setLayoutPreset(paperFocus ? layoutRatio : "fullscreen"),
+                children: translate(locale, "paperFocusLabel")
+              }
+            )
+          ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
             "button",
             {

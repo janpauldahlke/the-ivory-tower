@@ -54,6 +54,7 @@ export interface GalleyUiStrings {
   addSheet: string
   proof: string
   blocks: string
+  structure: string
   addBlock: string
   noBlocksYet: string
   template: string
@@ -64,6 +65,37 @@ export interface GalleyUiStrings {
   zoomFit: string
   zoomOut: string
   zoomIn: string
+  portrait: string
+  landscape: string
+  targetLabel: string
+  targetUnbounded: string
+  pageUnit: (n: number) => string
+  exportBtn: string
+  footerLabel: string
+  undoTitle: string
+  redoTitle: string
+  reviewLocked: string
+  autoUnlocked: string
+  reviewTooltip: string
+  autoTooltip: string
+  accept: string
+  acceptAndPdf: string
+  acceptAll: (n: number) => string
+  acceptAllAndPdf: string
+  revert: string
+  editBlock: string
+  closeOverlay: string
+  clickToEditPaper: string
+  proposalBadge: string
+  openNoteBadge: string
+  renameSheet: string
+  removeSheet: string
+  renamePacketHint: string
+  preflightLabel: (n: number) => string
+  detailsLabel: string
+  hideLabel: string
+  openFolder: string
+  downloadFile: string
 }
 
 export interface GalleyLocaleBundle {
@@ -111,6 +143,7 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       addSheet: '+ Sheet',
       proof: 'Galley Proof',
       blocks: 'Blocks',
+      structure: 'Outline',
       addBlock: '+ Add Block',
       noBlocksYet: 'No blocks on this sheet yet — click "+ Add Block" to start.',
       template: 'Template',
@@ -121,6 +154,37 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       zoomFit: 'Fit',
       zoomOut: '−',
       zoomIn: '+',
+      portrait: 'Portrait',
+      landscape: 'Landscape',
+      targetLabel: 'Target',
+      targetUnbounded: 'Auto',
+      pageUnit: (n) => (n === 1 ? '1 page' : `${n} pages`),
+      exportBtn: 'Export',
+      footerLabel: 'Footer',
+      undoTitle: 'Undo',
+      redoTitle: 'Redo',
+      reviewLocked: '🔒 Review',
+      autoUnlocked: '🔓 Auto',
+      reviewTooltip: 'Review mode: every agent edit is staged as a diff proposal',
+      autoTooltip: 'Auto mode: agent edits its own blocks directly (human blocks still propose)',
+      accept: '✓ Accept',
+      acceptAndPdf: '✓ Accept & PDF',
+      acceptAll: (n) => `✓ Accept All (${n})`,
+      acceptAllAndPdf: '✓ Accept All & PDF',
+      revert: '✕ Revert',
+      editBlock: 'Edit',
+      closeOverlay: 'Done',
+      clickToEditPaper: 'Click directly on text to edit',
+      proposalBadge: 'Proposal',
+      openNoteBadge: 'Note',
+      renameSheet: 'Rename sheet',
+      removeSheet: 'Remove sheet',
+      renamePacketHint: 'Click to rename document',
+      preflightLabel: (n) => `Preflight (${n})`,
+      detailsLabel: 'Details',
+      hideLabel: 'Hide',
+      openFolder: 'Open Folder',
+      downloadFile: 'Download',
     },
   },
   // Stubbed German bundle (used for `locale: 'de'` print labels on German domain templates;
@@ -163,16 +227,48 @@ export const GALLEY_I18N: Record<GalleyLocale, GalleyLocaleBundle> = {
       addSheet: '+ Bogen',
       proof: 'Fahnenabzug',
       blocks: 'Blöcke',
-      addBlock: '+ Block anfügen',
-      noBlocksYet: 'Noch keine Blöcke auf diesem Bogen — über „+ Block anfügen“ starten.',
+      structure: 'Gliederung',
+      addBlock: '+ Block',
+      noBlocksYet: 'Noch keine Blöcke auf diesem Bogen — über „+ Block“ starten.',
       template: 'Vorlage',
       saveAsTemplate: '★ Als Vorlage speichern',
       overflowOverTarget: (lines, tp) => `+${lines} Zeilen über ${tp} ${tp === 1 ? 'Seite' : 'Seiten'}`,
       overflowGeneric: (lines) => `+${lines} Zeilen Überlauf`,
       overflowHint: 'Text kürzen oder Zielseiten erhöhen',
-      zoomFit: 'Fit',
+      zoomFit: 'Einpassen',
       zoomOut: '−',
       zoomIn: '+',
+      portrait: 'Hochformat',
+      landscape: 'Querformat',
+      targetLabel: 'Ziel',
+      targetUnbounded: 'Frei',
+      pageUnit: (n) => (n === 1 ? '1 Seite' : `${n} Seiten`),
+      exportBtn: 'Exportieren',
+      footerLabel: 'Fußzeile',
+      undoTitle: 'Rückgängig',
+      redoTitle: 'Wiederherstellen',
+      reviewLocked: '🔒 Prüfen',
+      autoUnlocked: '🔓 Auto',
+      reviewTooltip: 'Prüfmodus aktiv: jede KI-Änderung wird als Vorschlag vorgelegt',
+      autoTooltip: 'Auto-Modus: KI bearbeitet eigene Blöcke direkt (eigene Blöcke bleiben geschützt)',
+      accept: '✓ Übernehmen',
+      acceptAndPdf: '✓ Übernehmen & PDF',
+      acceptAll: (n) => `✓ Alle übernehmen (${n})`,
+      acceptAllAndPdf: '✓ Alle & PDF',
+      revert: '✕ Verwerfen',
+      editBlock: 'Bearbeiten',
+      closeOverlay: 'Fertig',
+      clickToEditPaper: 'Direkt auf den Text klicken zum Bearbeiten',
+      proposalBadge: 'Vorschlag',
+      openNoteBadge: 'Notiz',
+      renameSheet: 'Bogen umbenennen',
+      removeSheet: 'Bogen entfernen',
+      renamePacketHint: 'Klicken zum Umbenennen',
+      preflightLabel: (n) => `Prüfung (${n})`,
+      detailsLabel: 'Details',
+      hideLabel: 'Ausblenden',
+      openFolder: 'Ordner öffnen',
+      downloadFile: 'Herunterladen',
     },
   },
 }

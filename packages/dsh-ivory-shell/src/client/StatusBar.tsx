@@ -357,6 +357,128 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       }
     }
 
+    const [paperFocus, setPaperFocus] = useState(false)
+    const [layoutRatio, setLayoutRatio] = useState<'workbench-70' | 'workbench-50'>(() => {
+      try {
+        const stored = globalThis.localStorage?.getItem('ivory:layout-ratio')
+        if (stored === 'workbench-50' || stored === 'workbench-70') return stored
+      } catch {
+        /* ignore */
+      }
+      return 'workbench-70'
+    })
+    const [activeOrgan, setActiveOrgan] = useState<'galley' | 'fundus' | 'plates'>('galley')
+    const [organState, setOrganState] = useState<
+      Record<'galley' | 'fundus' | 'plates', 'none' | 'changed' | 'fresh'>
+    >({ galley: 'none', fundus: 'none', plates: 'none' })
+
+    // Apply workspace ratio attribute (`workbench-70` default = 70% workbench / 30% chat; `workbench-50` = 50/50)
+    useEffect(() => {
+      if (typeof document === 'undefined') return
+      document.documentElement?.setAttribute('data-ivory-layout', layoutRatio)
+      try {
+        globalThis.localStorage?.setItem('ivory:layout-ratio', layoutRatio)
+      } catch {
+        /* ignore */
+      }
+    }, [layoutRatio])
+
+    // Track live organ activity -> amber (`changed`) while active or proposals staged, green (`fresh`) on clean update
+    useEffect(() => {
+      const org = liveActivity?.organ
+      if (org === 'galley' || org === 'fundus' || org === 'plates') {
+        setOrganState((prev) => ({
+          ...prev,
+          [org]: runtime.isTurnBusy ? 'changed' : org === activeOrgan ? 'none' : 'fresh',
+        }))
+      }
+    }, [liveActivity?.organ, liveActivity?.stepCount, runtime.isTurnBusy, activeOrgan])
+
+    // Reflect pending Galley proposals as amber `changed` dot even when idle
+    useEffect(() => {
+      if (activeDoc?.statusDot === 'staged') {
+        setOrganState((prev) => (prev.galley === 'changed' ? prev : { ...prev, galley: 'changed' }))
+      } else if (activeDoc?.statusDot === 'clean') {
+        setOrganState((prev) => (prev.galley === 'changed' ? { ...prev, galley: 'fresh' } : prev))
+      }
+    }, [activeDoc?.statusDot])
+
+    const selectOrgan = (organ: 'galley' | 'fundus' | 'plates') => {
+      setActiveOrgan(organ)
+      setOrganState((prev) => ({ ...prev, [organ]: 'none' }))
+      openRightTabSafe(ctx, organ)
+      if (organ === 'galley') {
+        collapseSidebarIfOpen()
+      }
+    }
+
+    const autoOpenedSessionRef = useRef<string | null>(null)
+    const collapseSidebarIfOpen = () => {
+      try {
+        const frame = document.querySelector('[data-rightbar-col]')?.parentElement
+        const alreadyCollapsed = frame?.hasAttribute('data-sidebar-collapsed')
+        const layout = (ctx as any)?.layout
+        if (!alreadyCollapsed && layout && typeof layout.toggleSidebar === 'function') {
+          layout.toggleSidebar()
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    // When switching to an existing chat that has a pinned Galley packet, auto-open Galley in center & fold sidebar
+    useEffect(() => {
+      const sid = runtime.activeSessionId
+      if (!sid || runtime.activeSession?.blank) return
+      if (!desk.activePacketId) return
+      if (autoOpenedSessionRef.current === sid) return
+      autoOpenedSessionRef.current = sid
+      setActiveOrgan('galley')
+      openRightTabSafe(ctx, 'galley')
+      collapseSidebarIfOpen()
+    }, [runtime.activeSessionId, runtime.activeSession?.blank, desk.activePacketId])
+
+    // Listen for Law #7 decoupled cross-organ events (`ivory:open-organ` + `ivory:focus-paper-edit`)
+    useEffect(() => {
+      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+      const onOpenOrgan = (ev: Event) => {
+        const organ = (ev as CustomEvent<{ organ?: string }>).detail?.organ
+        if (organ === 'galley' || organ === 'fundus' || organ === 'plates') {
+          selectOrgan(organ)
+        }
+      }
+      const onFocusPaperEdit = () => {
+        collapseSidebarIfOpen()
+      }
+      window.addEventListener('ivory:open-organ', onOpenOrgan)
+      window.addEventListener('ivory:focus-paper-edit', onFocusPaperEdit)
+      return () => {
+        window.removeEventListener('ivory:open-organ', onOpenOrgan)
+        window.removeEventListener('ivory:focus-paper-edit', onFocusPaperEdit)
+      }
+    }, [ctx])
+
+    const setLayoutPreset = (preset: 'workbench-70' | 'workbench-50' | 'fullscreen') => {
+      try {
+        const layout = (ctx as any)?.layout
+        if (preset === 'fullscreen') {
+          setPaperFocus(true)
+          openRightTabSafe(ctx, activeOrgan)
+          if (layout && typeof layout.openRightbar === 'function') {
+            layout.openRightbar(true, true)
+          }
+        } else {
+          setPaperFocus(false)
+          setLayoutRatio(preset)
+          if (layout && typeof layout.openRightbar === 'function') {
+            layout.openRightbar(true, false)
+          }
+        }
+      } catch {
+        /* non-fatal outside full dsh shell */
+      }
+    }
+
     return (
       <>
         <footer className="ivory-status-bar" data-testid="ivory-status-bar">
@@ -372,7 +494,74 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
             ) : null}
           </div>
 
+          <div className="ivory-organ-strip" data-testid="ivory-organ-switcher" role="tablist">
+            {(
+              [
+                { id: 'galley', icon: '📄', label: translate(locale, 'organGalleyLabel') },
+                { id: 'fundus', icon: '🏛️', label: translate(locale, 'organFundusLabel') },
+                { id: 'plates', icon: '📐', label: translate(locale, 'organPlatesLabel') },
+              ] as const
+            ).map((item) => {
+              const dotState = organState[item.id]
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  className="ivory-organ-tab"
+                  data-testid={`ivory-organ-tab-${item.id}`}
+                  data-active={activeOrgan === item.id ? 'true' : 'false'}
+                  title={dotState !== 'none' ? translate(locale, 'organChangedTooltip') : item.label}
+                  onClick={() => selectOrgan(item.id)}
+                >
+                  <span>{item.icon}</span>
+                  <span>{item.label}</span>
+                  {dotState !== 'none' ? (
+                    <span
+                      className="ivory-organ-dot"
+                      data-state={dotState}
+                      aria-label={dotState}
+                    />
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+
           <div className="ivory-status-side" data-testid="ivory-status-right">
+            <div className="ivory-organ-strip" data-testid="ivory-layout-ratio-strip" role="group">
+              <button
+                type="button"
+                className="ivory-organ-tab"
+                data-testid="ivory-layout-70-btn"
+                data-active={!paperFocus && layoutRatio === 'workbench-70' ? 'true' : 'false'}
+                title={translate(locale, 'layout70Tooltip')}
+                onClick={() => setLayoutPreset('workbench-70')}
+              >
+                70/30
+              </button>
+              <button
+                type="button"
+                className="ivory-organ-tab"
+                data-testid="ivory-layout-50-btn"
+                data-active={!paperFocus && layoutRatio === 'workbench-50' ? 'true' : 'false'}
+                title={translate(locale, 'layout50Tooltip')}
+                onClick={() => setLayoutPreset('workbench-50')}
+              >
+                50/50
+              </button>
+              <button
+                type="button"
+                className="ivory-organ-tab"
+                data-testid="ivory-paper-focus-btn"
+                data-active={paperFocus ? 'true' : 'false'}
+                title={translate(locale, 'paperFocusTooltip')}
+                onClick={() => setLayoutPreset(paperFocus ? layoutRatio : 'fullscreen')}
+              >
+                {translate(locale, 'paperFocusLabel')}
+              </button>
+            </div>
+
             <button
               type="button"
               className="ivory-status-pill"

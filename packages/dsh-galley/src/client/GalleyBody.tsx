@@ -25,8 +25,9 @@ import {
   type StateActivePayload,
   type StateResponsePayload,
 } from '../shared/types.ts'
-import { BlockTray } from './BlockTray.tsx'
+import { BlockTray, insertBlockRefInComposer } from './BlockTray.tsx'
 import { ProofView } from './ProofView.tsx'
+import { getGalleyStrings } from '../shared/i18n.ts'
 import {
   computePaneMode,
   nextPollDelayMs,
@@ -65,14 +66,17 @@ function readStoredOverride(): PaneLayoutOverride {
 }
 
 const headerBtn: CSSProperties = {
-  color: 'inherit',
+  color: 'var(--ivory-ink, inherit)',
   background: 'transparent',
-  border: '1px solid rgba(128,128,128,0.32)',
-  borderRadius: 5,
-  padding: '2px 7px',
+  border: '1px solid var(--ivory-line, rgba(128,128,128,0.28))',
+  borderRadius: 6,
+  padding: '3px 8px',
   fontSize: 11,
+  fontWeight: 500,
   cursor: 'pointer',
-  lineHeight: 1.4,
+  lineHeight: 1.35,
+  whiteSpace: 'nowrap',
+  transition: 'background 120ms ease, border-color 120ms ease',
 }
 
 export function GalleyBody(props: {
@@ -118,6 +122,8 @@ export function GalleyBody(props: {
   const [showExportMenu, setShowExportMenu] = useState(false)
   const [exportedFiles, setExportedFiles] = useState<ExportFileReceipt[] | null>(null)
   const [showPreflightDetails, setShowPreflightDetails] = useState(false)
+  // 2026 Paper-First default: hide CMS BlockTray drawer until explicitly toggled
+  const [showStructureDrawer, setShowStructureDrawer] = useState(false)
 
   const localRevRef = useRef<number | null>(null)
   const localPacketIdRef = useRef<string | null>(null)
@@ -130,18 +136,35 @@ export function GalleyBody(props: {
     localPacketIdRef.current = null
   }, [sessionCwd, cleanSessionId])
 
-  // Track container width for auto wide/narrow split (480 px threshold, Spec 04 §3)
+  // Track container width for auto wide/narrow split (rAF-throttled + >=4px threshold to prevent resize lag)
   useEffect(() => {
     const el = rootRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const update = () => {
-      const w = el.getBoundingClientRect().width
-      if (w > 0) setPaneWidth(w)
+    let rafId: number | null = null
+    let lastW = 0
+    const measure = () => {
+      rafId = null
+      const w = Math.round(el.getBoundingClientRect().width)
+      if (w > 0 && Math.abs(w - lastW) >= 4) {
+        lastW = w
+        setPaneWidth(w)
+      }
     }
-    update()
-    const ro = new ResizeObserver(update)
+    measure()
+    const ro = new ResizeObserver(() => {
+      if (rafId === null && typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(measure)
+      } else if (typeof requestAnimationFrame !== 'function') {
+        measure()
+      }
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+      }
+    }
   }, [])
 
   const pollOnce = useCallback(async (forceFull = false): Promise<{ hadError: boolean; revAdvanced: boolean }> => {
@@ -423,6 +446,7 @@ export function GalleyBody(props: {
     activeData?.locale === 'de' ||
     (typeof document !== 'undefined' &&
       Boolean(document.documentElement?.lang?.toLowerCase().startsWith('de')))
+  const ui = getGalleyStrings(isDeUi ? 'de' : 'en').ui
 
   const handleRevealExportFolder = async (relPath: string) => {
     const effectiveCwd = sessionCwd || activeData?.cwd || ''
@@ -480,44 +504,119 @@ export function GalleyBody(props: {
           justifyContent: 'space-between',
           gap: 6,
           flexWrap: 'wrap',
-          padding: '6px 10px',
-          borderBottom: '1px solid rgba(128,128,128,0.22)',
+          padding: '7px 10px',
+          background: 'var(--ivory-paper, #FAF7F2)',
+          borderBottom: '1px solid var(--ivory-line, rgba(128,128,128,0.22))',
           fontSize: 12,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-          <strong>Galley</strong>
+          {/* Quick 3-Organ Studio Header Switcher (Law #7 decoupled via ivory:open-organ event) */}
+          <div
+            data-testid="galley-organ-header-strip"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 2,
+              padding: 2,
+              borderRadius: 7,
+              background: 'var(--ivory-desk, #EFE9DF)',
+              border: '1px solid var(--ivory-line, #E3DCD0)',
+              flexShrink: 0,
+            }}
+          >
+            {(
+              [
+                { id: 'galley', icon: '📄', label: isDeUi ? 'Setzerei' : 'Galley' },
+                { id: 'fundus', icon: '🏛️', label: 'Fundus' },
+                { id: 'plates', icon: '📐', label: isDeUi ? 'Bildtafeln' : 'Plates' },
+              ] as const
+            ).map((org) => {
+              const isCurrent = org.id === 'galley'
+              return (
+                <button
+                  key={org.id}
+                  type="button"
+                  onClick={() => {
+                    if (isCurrent) return
+                    try {
+                      window.dispatchEvent(new CustomEvent('ivory:open-organ', { detail: { organ: org.id } }))
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  style={{
+                    color: isCurrent ? 'var(--ivory-ink, #1C1917)' : 'var(--ivory-ink-muted, #57534E)',
+                    background: isCurrent ? 'var(--ivory-paper, #FAF7F2)' : 'transparent',
+                    border: isCurrent
+                      ? '1px solid var(--ivory-line-strong, #CFC6B8)'
+                      : '1px solid transparent',
+                    borderRadius: 5,
+                    padding: '2px 6px',
+                    fontSize: 11,
+                    fontWeight: isCurrent ? 600 : 500,
+                    cursor: isCurrent ? 'default' : 'pointer',
+                    lineHeight: 1.25,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {org.icon} {org.label}
+                </button>
+              )
+            })}
+          </div>
+
           {activeData && !renamingPacket && (
             <>
               <span
-                title="Click to rename packet"
+                title={ui.renamePacketHint}
                 onClick={() => {
                   setPacketTitleDraft(activeData.title)
                   setRenamingPacket(true)
                 }}
                 style={{
                   fontWeight: 600,
-                  maxWidth: 150,
+                  fontSize: 13,
+                  maxWidth: 210,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                   cursor: 'pointer',
+                  color: 'var(--ivory-ink, inherit)',
                 }}
               >
                 {activeData.title}
               </span>
-              <code style={{ fontSize: 11, opacity: 0.72 }}>rev {activeData.rev}</code>
-              <code style={{ fontSize: 10, opacity: 0.55 }} title="Active packet ID">
-                {activeData.packetId}
-              </code>
+              <span
+                title={`${activeData.packetId} · ${health?.ok ? health.arm ?? 'native' : 'offline'}${payload?.cwd ? ` · ${shortCwdLabel(payload.cwd)}` : ''}`}
+                style={{
+                  fontSize: 10,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: 'var(--ivory-desk, #EFE9DF)',
+                  color: 'var(--ivory-ink-muted, #57534E)',
+                  border: '1px solid var(--ivory-line, #E3DCD0)',
+                  fontWeight: 600,
+                  cursor: 'default',
+                }}
+              >
+                v{activeData.rev}
+              </span>
             </>
+          )}
+
+          {!activeData && (
+            <strong style={{ fontSize: 13, color: 'var(--ivory-ink, inherit)' }}>
+              {isDeUi ? 'Setzerei' : 'Galley'}
+            </strong>
           )}
 
           {activeData && renamingPacket && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
               <input
-                aria-label="Rename packet"
+                aria-label={ui.renamePacketHint}
                 value={packetTitleDraft}
+                autoFocus
                 onChange={(e) => setPacketTitleDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && packetTitleDraft.trim()) {
@@ -529,12 +628,12 @@ export function GalleyBody(props: {
                 }}
                 style={{
                   color: 'inherit',
-                  background: 'transparent',
-                  border: '1px solid rgba(128,128,128,0.4)',
-                  borderRadius: 4,
-                  padding: '1px 5px',
-                  fontSize: 11,
-                  width: 130,
+                  background: 'var(--ivory-paper, #FAF7F2)',
+                  border: '1px solid var(--ivory-line-strong, #CFC6B8)',
+                  borderRadius: 5,
+                  padding: '2px 6px',
+                  fontSize: 12,
+                  width: 150,
                 }}
               />
               <button
@@ -551,19 +650,6 @@ export function GalleyBody(props: {
               </button>
             </span>
           )}
-
-          {/* Arm health badge */}
-          <span
-            title={payload?.cwd ? `Store: ${payload.cwd}` : undefined}
-            style={{ fontSize: 11, opacity: 0.8 }}
-          >
-            {health?.ok ? (
-              <span style={{ color: '#16a34a' }}>● {health.arm ?? 'native'}</span>
-            ) : (
-              <span style={{ color: '#d97706' }}>● offline</span>
-            )}
-            {payload?.cwd ? <span style={{ opacity: 0.65, marginLeft: 5 }}>{shortCwdLabel(payload.cwd)}</span> : null}
-          </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -573,11 +659,7 @@ export function GalleyBody(props: {
               <button
                 type="button"
                 data-testid="galley-review-mode-btn"
-                title={
-                  activeData.reviewMode === 'review'
-                    ? 'Review mode active: every agent edit is staged as a diff proposal'
-                    : 'Auto mode active: agent can insert/edit its own blocks directly (human blocks still propose)'
-                }
+                title={activeData.reviewMode === 'review' ? ui.reviewTooltip : ui.autoTooltip}
                 disabled={busy}
                 onClick={() => {
                   const nextMode = activeData.reviewMode === 'review' ? 'auto' : 'review'
@@ -585,12 +667,13 @@ export function GalleyBody(props: {
                 }}
                 style={{
                   ...headerBtn,
-                  borderColor: activeData.reviewMode === 'review' ? '#d97706' : 'rgba(128,128,128,0.32)',
-                  color: activeData.reviewMode === 'review' ? '#d97706' : 'inherit',
-                  fontWeight: activeData.reviewMode === 'review' ? 600 : 400,
+                  borderColor: activeData.reviewMode === 'review' ? '#d97706' : 'var(--ivory-line, #E3DCD0)',
+                  background: activeData.reviewMode === 'review' ? 'rgba(217,119,6,0.10)' : 'transparent',
+                  color: activeData.reviewMode === 'review' ? '#b45309' : 'var(--ivory-ink-muted, inherit)',
+                  fontWeight: activeData.reviewMode === 'review' ? 600 : 500,
                 }}
               >
-                {activeData.reviewMode === 'review' ? '🔒 Review' : '🔓 Auto'}
+                {activeData.reviewMode === 'review' ? ui.reviewLocked : ui.autoUnlocked}
               </button>
 
               {pendingProposalCount > 0 && (
@@ -604,17 +687,17 @@ export function GalleyBody(props: {
                     }}
                     style={{
                       ...headerBtn,
-                      borderColor: '#16a34a',
-                      color: '#16a34a',
+                      borderColor: '#3D6B4F',
+                      color: '#3D6B4F',
                       fontWeight: 600,
                     }}
                   >
-                    ✓ Accept All ({pendingProposalCount})
+                    {ui.acceptAll(pendingProposalCount)}
                   </button>
                   <button
                     type="button"
                     data-testid="galley-accept-all-pdf-btn"
-                    title="Accept all pending proposals and immediately refresh exported PDF (no AI call)"
+                    title={ui.acceptAllAndPdf}
                     disabled={busy}
                     onClick={() => {
                       void (async () => {
@@ -631,19 +714,20 @@ export function GalleyBody(props: {
                     }}
                     style={{
                       ...headerBtn,
+                      background: '#3D6B4F',
                       borderColor: '#3D6B4F',
-                      color: '#3D6B4F',
+                      color: '#FAF7F2',
                       fontWeight: 600,
                     }}
                   >
-                    ✓ Accept All & PDF
+                    {ui.acceptAllAndPdf}
                   </button>
                 </>
               )}
 
               <button
                 type="button"
-                title="Undo"
+                title={ui.undoTitle}
                 disabled={activeData.undoDepth === 0 || busy}
                 onClick={() => { void postJson(EDIT_ROUTE, { op: 'undo' }) }}
                 style={{ ...headerBtn, opacity: activeData.undoDepth === 0 ? 0.35 : 1 }}
@@ -652,7 +736,7 @@ export function GalleyBody(props: {
               </button>
               <button
                 type="button"
-                title="Redo"
+                title={ui.redoTitle}
                 disabled={activeData.redoDepth === 0 || busy}
                 onClick={() => { void postJson(EDIT_ROUTE, { op: 'redo' }) }}
                 style={{ ...headerBtn, opacity: activeData.redoDepth === 0 ? 0.35 : 1 }}
@@ -668,65 +752,72 @@ export function GalleyBody(props: {
             onClick={() => setShowMappenDrawer((v) => !v)}
             style={headerBtn}
           >
-            Packets ({payload?.packets?.length ?? 0}) ▾
+            {ui.packets} ({payload?.packets?.length ?? 0}) ▾
           </button>
 
           {activeData && (
-            <label
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}
-              title="EU AI Act / document footer disclosure across all pages"
-            >
-              <span style={{ opacity: 0.72 }}>Footer:</span>
-              <select
-                aria-label="Footer disclosure"
-                data-testid="galley-footer-preset-select"
-                disabled={busy}
-                value={activeFooterMode}
-                onChange={(e) => {
-                  const next = e.target.value
-                  if (next === 'off') {
-                    setEditingCustomColophon(false)
-                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: false })
-                  } else if (next === 'eu-ai-reviewed' || next === 'eu-ai-draft') {
-                    setEditingCustomColophon(false)
-                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: next })
-                  } else if (next === 'default') {
-                    setEditingCustomColophon(false)
-                    void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: true })
-                  } else if (next === 'custom') {
-                    setEditingCustomColophon(true)
-                    if (
-                      typeof activeData.colophon === 'string' &&
-                      activeData.colophon !== 'eu-ai-reviewed' &&
-                      activeData.colophon !== 'eu-ai-draft'
-                    ) {
-                      setColophonDraft(activeData.colophon)
-                    }
+            <select
+              aria-label={ui.footerLabel}
+              data-testid="galley-footer-preset-select"
+              title={ui.footerLabel}
+              disabled={busy}
+              value={activeFooterMode}
+              onChange={(e) => {
+                const next = e.target.value
+                if (next === 'off') {
+                  setEditingCustomColophon(false)
+                  void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: false })
+                } else if (next === 'eu-ai-reviewed' || next === 'eu-ai-draft') {
+                  setEditingCustomColophon(false)
+                  void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: next })
+                } else if (next === 'default') {
+                  setEditingCustomColophon(false)
+                  void postJson(EDIT_ROUTE, { op: 'packet-update', colophon: true })
+                } else if (next === 'custom') {
+                  setEditingCustomColophon(true)
+                  if (
+                    typeof activeData.colophon === 'string' &&
+                    activeData.colophon !== 'eu-ai-reviewed' &&
+                    activeData.colophon !== 'eu-ai-draft'
+                  ) {
+                    setColophonDraft(activeData.colophon)
                   }
-                }}
-                style={{
-                  color: 'inherit',
-                  background: 'transparent',
-                  border: '1px solid rgba(128,128,128,0.32)',
-                  borderRadius: 5,
-                  padding: '2px 5px',
-                  fontSize: 11,
-                  maxWidth: 165,
-                }}
-              >
-                <option value="off" style={{ color: '#111' }}>Off</option>
-                <option value="eu-ai-reviewed" style={{ color: '#111' }}>
-                  {activeData.locale === 'de' ? 'KI-gestützt & geprüft' : 'AI-assisted & expert-reviewed'}
-                </option>
-                <option value="eu-ai-draft" style={{ color: '#111' }}>
-                  {activeData.locale === 'de' ? 'KI-Entwurf (Prüfung offen)' : 'Draft'}
-                </option>
-                {activeFooterMode === 'default' && (
-                  <option value="default" style={{ color: '#111' }}>Typeset with dsh-galley</option>
-                )}
-                <option value="custom" style={{ color: '#111' }}>Custom…</option>
-              </select>
-            </label>
+                }
+              }}
+              style={{
+                color:
+                  activeFooterMode === 'eu-ai-reviewed'
+                    ? '#3D6B4F'
+                    : activeFooterMode === 'eu-ai-draft'
+                      ? '#92400e'
+                      : 'var(--ivory-ink-muted, inherit)',
+                background:
+                  activeFooterMode === 'eu-ai-reviewed'
+                    ? 'var(--ivory-verified-soft, #E8F0EB)'
+                    : activeFooterMode === 'eu-ai-draft'
+                      ? 'rgba(217,119,6,0.09)'
+                      : 'transparent',
+                border: '1px solid var(--ivory-line, #E3DCD0)',
+                borderRadius: 6,
+                padding: '3px 6px',
+                fontSize: 11,
+                fontWeight: 500,
+                maxWidth: 168,
+                cursor: 'pointer',
+              }}
+            >
+              <option value="off" style={{ color: '#111' }}>{isDeUi ? 'Fußzeile: Aus' : 'Footer: Off'}</option>
+              <option value="eu-ai-reviewed" style={{ color: '#111' }}>
+                {isDeUi ? '✓ KI-gestützt & geprüft' : '✓ AI-assisted & reviewed'}
+              </option>
+              <option value="eu-ai-draft" style={{ color: '#111' }}>
+                {isDeUi ? 'KI-Entwurf (Prüfung offen)' : 'AI Draft (unreviewed)'}
+              </option>
+              {activeFooterMode === 'default' && (
+                <option value="default" style={{ color: '#111' }}>dsh-galley</option>
+              )}
+              <option value="custom" style={{ color: '#111' }}>{isDeUi ? 'Eigener Text…' : 'Custom…'}</option>
+            </select>
           )}
 
           {activeData && (
@@ -734,28 +825,34 @@ export function GalleyBody(props: {
               type="button"
               data-testid="galley-export-btn"
               onClick={() => setShowExportMenu((v) => !v)}
-              style={headerBtn}
+              style={{
+                ...headerBtn,
+                background: 'var(--ivory-ink, #1C1917)',
+                color: 'var(--ivory-paper, #FAF7F2)',
+                borderColor: 'var(--ivory-ink, #1C1917)',
+                fontWeight: 600,
+              }}
             >
-              Export ▾
+              {ui.exportBtn} ▾
             </button>
           )}
 
-          <button
-            type="button"
-            title="Switch layout mode (Auto / Split / Tabs)"
-            onClick={() =>
-              setOverridePersisted(
-                layoutOverride === 'auto' ? 'wide' : layoutOverride === 'wide' ? 'narrow' : 'auto',
-              )
-            }
-            style={{ ...headerBtn, opacity: 0.8 }}
-          >
-            {layoutOverride === 'auto'
-              ? `Auto (${paneMode === 'wide' ? 'Split' : 'Tabs'})`
-              : layoutOverride === 'wide'
-                ? 'Split'
-                : 'Tabs'}
-          </button>
+          {activeData && activeSheet && (
+            <button
+              type="button"
+              data-testid="galley-structure-toggle"
+              title={ui.structure}
+              onClick={() => setShowStructureDrawer((v) => !v)}
+              style={{
+                ...headerBtn,
+                background: showStructureDrawer ? 'var(--ivory-surface-hover, #E6DFD3)' : 'transparent',
+                borderColor: showStructureDrawer ? 'var(--ivory-line-strong, #CFC6B8)' : 'var(--ivory-line, #E3DCD0)',
+                fontWeight: showStructureDrawer ? 600 : 500,
+              }}
+            >
+              ≡ {ui.structure} ({activeSheet.blocks.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -933,14 +1030,14 @@ export function GalleyBody(props: {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 600, color: '#d97706' }}>
-              ⚑ Preflight ({activeData.preflight.length})
+              ⚑ {ui.preflightLabel(activeData.preflight.length)}
             </span>
             <button
               type="button"
               onClick={() => setShowPreflightDetails((v) => !v)}
               style={{ ...headerBtn, padding: '0 6px', fontSize: 10 }}
             >
-              {showPreflightDetails ? 'Hide ▴' : 'Details ▾'}
+              {showPreflightDetails ? `${ui.hideLabel} ▴` : `${ui.detailsLabel} ▾`}
             </button>
           </div>
           {showPreflightDetails &&
@@ -1431,162 +1528,176 @@ export function GalleyBody(props: {
         </div>
       )}
 
-      {/* 4. Active Packet Workspace: Narrow segmented tabs OR Wide 55/45 vertical split */}
+      {/* 4. Active Packet Workspace: 2026 Paper-First Canvas + Collapsible Structure Drawer */}
       {activeData && activeSheet && (
-        <>
-          {paneMode === 'narrow' && (
-            <div
-              data-testid="galley-narrow-tabs"
-              style={{
-                display: 'flex',
-                gap: 4,
-                padding: '5px 10px',
-                borderBottom: '1px solid rgba(128,128,128,0.2)',
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div
+            style={{
+              flex: showStructureDrawer ? '0 0 58%' : '1 1 auto',
+              minHeight: 0,
+              borderBottom: showStructureDrawer ? '1px solid var(--ivory-line, #E3DCD0)' : undefined,
+            }}
+          >
+            <ProofView
+              sheets={activeData.sheets}
+              proofs={activeData.proofs}
+              selectedSheetId={activeSheet.id}
+              selectedBlockId={selectedBlockId}
+              busy={busy}
+              locale={isDeUi ? 'de' : 'en'}
+              assets={activeData.assets}
+              proposals={activeSheet.proposals}
+              onSelectSheet={(sid) => setSelectedSheetId(sid)}
+              onSelectBlock={(bid, opts) => {
+                setSelectedBlockId(bid)
+                if (opts?.focusEditor) {
+                  setFocusRequest((prev) => ({ blockId: bid, nonce: (prev?.nonce ?? 0) + 1 }))
+                }
               }}
-            >
-              <button
-                type="button"
-                onClick={() => setNarrowTab('proof')}
-                style={{
-                  ...headerBtn,
-                  flex: 1,
-                  fontWeight: narrowTab === 'proof' ? 700 : 400,
-                  background: narrowTab === 'proof' ? 'rgba(128,128,128,0.2)' : 'transparent',
+              onUpdateTargetPages={(sid, tp) => {
+                void postJson(EDIT_ROUTE, { op: 'update-geometry', sheetId: sid, targetPages: tp })
+              }}
+              onUpdateOrientation={(sid, orientation) => {
+                void postJson(EDIT_ROUTE, { op: 'update-geometry', sheetId: sid, orientation })
+              }}
+              onAddSheet={(title) => {
+                void (async () => {
+                  const res = await postJson(EDIT_ROUTE, { op: 'sheet-add', title })
+                  if (res && typeof res.sheetId === 'string') setSelectedSheetId(res.sheetId)
+                })()
+              }}
+              onRenameSheet={(sid, title) => {
+                void postJson(EDIT_ROUTE, { op: 'sheet-rename', sheetId: sid, title })
+              }}
+              onRemoveSheet={(sid) => {
+                void postJson(EDIT_ROUTE, { op: 'sheet-remove', sheetId: sid })
+              }}
+              onCommitPatch={async (blockId, patch, baseHash): Promise<CommitOutcome> => {
+                const out = await postJsonDetailed(EDIT_ROUTE, {
+                  op: 'patch',
+                  sheetId: activeSheet.id,
+                  blockId,
+                  patch,
+                  baseHash,
+                })
+                return { ok: out.ok, status: out.status }
+              }}
+              onUploadAsset={async (uploadArgs) => {
+                await postJson(EDIT_ROUTE, {
+                  op: 'insert-asset',
+                  ...uploadArgs,
+                })
+              }}
+              onMoveBlock={async (blockId, direction) => {
+                await handleMoveBlock(activeSheet.id, blockId, direction)
+              }}
+              onRemoveBlock={async (blockId) => {
+                if (selectedBlockId === blockId) setSelectedBlockId(null)
+                await postJson(EDIT_ROUTE, { op: 'remove', sheetId: activeSheet.id, blockId })
+              }}
+              onInsertBlock={async (sid, block, afterBlockId) => {
+                const res = await postJson(EDIT_ROUTE, {
+                  op: 'insert',
+                  sheetId: sid,
+                  block,
+                  afterBlockId,
+                })
+                const created = res?.block as { id?: string } | undefined
+                if (created?.id) {
+                  setSelectedBlockId(created.id)
+                  return created.id
+                }
+                return null
+              }}
+              onDecideProposal={async (proposalId, action, opts) => {
+                const res = await postJson(
+                  `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
+                  {
+                    action,
+                    ...(opts?.reExport
+                      ? { reExport: true, ...(sessionTitle ? { sessionTitle } : {}) }
+                      : {}),
+                  },
+                )
+                const exported = res?.exported as { ok?: boolean; files?: ExportFileReceipt[] } | undefined
+                if (exported?.ok && Array.isArray(exported.files)) {
+                  setExportedFiles(exported.files)
+                }
+              }}
+              onReferenceInChat={(blockId) => insertBlockRefInComposer(blockId)}
+            />
+          </div>
+
+          {showStructureDrawer && (
+            <div style={{ flex: '1 1 42%', minHeight: 0 }}>
+              <BlockTray
+                sheet={activeSheet}
+                allBlockIds={allBlockIds}
+                assets={activeData.assets}
+                selectedBlockId={selectedBlockId}
+                focusRequest={focusRequest}
+                busy={busy}
+                locale={isDeUi ? 'de' : 'en'}
+                onSelectBlock={(bid) => setSelectedBlockId(bid)}
+                onInsertBlock={async (sid, block, afterBlockId) => {
+                  const res = await postJson(EDIT_ROUTE, {
+                    op: 'insert',
+                    sheetId: sid,
+                    block,
+                    afterBlockId,
+                  })
+                  const created = res?.block as { id?: string } | undefined
+                  if (created?.id) setSelectedBlockId(created.id)
                 }}
-              >
-                Galley Proof
-              </button>
-              <button
-                type="button"
-                onClick={() => setNarrowTab('blocks')}
-                style={{
-                  ...headerBtn,
-                  flex: 1,
-                  fontWeight: narrowTab === 'blocks' ? 700 : 400,
-                  background: narrowTab === 'blocks' ? 'rgba(128,128,128,0.2)' : 'transparent',
+                onPatchBlock={async (blockId, patch, baseHash): Promise<CommitOutcome> => {
+                  const out = await postJsonDetailed(EDIT_ROUTE, {
+                    op: 'patch',
+                    sheetId: activeSheet.id,
+                    blockId,
+                    patch,
+                    baseHash,
+                  })
+                  return { ok: out.ok, status: out.status }
                 }}
-              >
-                Blocks ({activeSheet.blocks.length})
-              </button>
+                onMoveBlock={handleMoveBlock}
+                onRemoveBlock={async (sid, blockId) => {
+                  if (selectedBlockId === blockId) setSelectedBlockId(null)
+                  await postJson(EDIT_ROUTE, { op: 'remove', sheetId: sid, blockId })
+                }}
+                onUploadAsset={async (uploadArgs) => {
+                  await postJson(EDIT_ROUTE, {
+                    op: 'insert-asset',
+                    ...uploadArgs,
+                  })
+                }}
+                onDecideProposal={async (proposalId, action, opts) => {
+                  const res = await postJson(
+                    `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
+                    {
+                      action,
+                      ...(opts?.reExport
+                        ? { reExport: true, ...(sessionTitle ? { sessionTitle } : {}) }
+                        : {}),
+                    },
+                  )
+                  const exported = res?.exported as { ok?: boolean; files?: ExportFileReceipt[] } | undefined
+                  if (exported?.ok && Array.isArray(exported.files)) {
+                    setExportedFiles(exported.files)
+                  }
+                }}
+                onAddAnnotation={async (blockId, body) => {
+                  await postJson(EDIT_ROUTE, { op: 'annotate-add', blockId, body })
+                }}
+                onResolveAnnotation={async (blockId, annotationId) => {
+                  await postJson(EDIT_ROUTE, { op: 'annotate-resolve', blockId, annotationId })
+                }}
+                onUnresolveAnnotation={async (blockId, annotationId) => {
+                  await postJson(EDIT_ROUTE, { op: 'annotate-unresolve', blockId, annotationId })
+                }}
+              />
             </div>
           )}
-
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            {(paneMode === 'wide' || narrowTab === 'proof') && (
-              <div
-                style={{
-                  flex: paneMode === 'wide' ? '0 0 55%' : '1 1 auto',
-                  minHeight: 0,
-                  borderBottom: paneMode === 'wide' ? '1px solid rgba(128,128,128,0.24)' : undefined,
-                }}
-              >
-                <ProofView
-                  sheets={activeData.sheets}
-                  proofs={activeData.proofs}
-                  selectedSheetId={activeSheet.id}
-                  selectedBlockId={selectedBlockId}
-                  busy={busy}
-                  locale={activeData.locale}
-                  onSelectSheet={(sid) => setSelectedSheetId(sid)}
-                  onSelectBlock={(bid, opts) => {
-                    setSelectedBlockId(bid)
-                    if (paneMode === 'narrow') setNarrowTab('blocks')
-                    if (opts?.focusEditor) {
-                      setFocusRequest((prev) => ({ blockId: bid, nonce: (prev?.nonce ?? 0) + 1 }))
-                    }
-                  }}
-                  onUpdateTargetPages={(sid, tp) => {
-                    void postJson(EDIT_ROUTE, { op: 'update-geometry', sheetId: sid, targetPages: tp })
-                  }}
-                  onUpdateOrientation={(sid, orientation) => {
-                    void postJson(EDIT_ROUTE, { op: 'update-geometry', sheetId: sid, orientation })
-                  }}
-                  onAddSheet={(title) => {
-                    void (async () => {
-                      const res = await postJson(EDIT_ROUTE, { op: 'sheet-add', title })
-                      if (res && typeof res.sheetId === 'string') setSelectedSheetId(res.sheetId)
-                    })()
-                  }}
-                  onRenameSheet={(sid, title) => {
-                    void postJson(EDIT_ROUTE, { op: 'sheet-rename', sheetId: sid, title })
-                  }}
-                  onRemoveSheet={(sid) => {
-                    void postJson(EDIT_ROUTE, { op: 'sheet-remove', sheetId: sid })
-                  }}
-                />
-              </div>
-            )}
-
-            {(paneMode === 'wide' || narrowTab === 'blocks') && (
-              <div style={{ flex: paneMode === 'wide' ? '1 1 45%' : '1 1 auto', minHeight: 0 }}>
-                <BlockTray
-                  sheet={activeSheet}
-                  allBlockIds={allBlockIds}
-                  assets={activeData.assets}
-                  selectedBlockId={selectedBlockId}
-                  focusRequest={focusRequest}
-                  busy={busy}
-                  onSelectBlock={(bid) => setSelectedBlockId(bid)}
-                  onInsertBlock={async (sid, block, afterBlockId) => {
-                    const res = await postJson(EDIT_ROUTE, {
-                      op: 'insert',
-                      sheetId: sid,
-                      block,
-                      afterBlockId,
-                    })
-                    const created = res?.block as { id?: string } | undefined
-                    if (created?.id) setSelectedBlockId(created.id)
-                  }}
-                  onPatchBlock={async (blockId, patch, baseHash): Promise<CommitOutcome> => {
-                    const out = await postJsonDetailed(EDIT_ROUTE, {
-                      op: 'patch',
-                      sheetId: activeSheet.id,
-                      blockId,
-                      patch,
-                      baseHash,
-                    })
-                    return { ok: out.ok, status: out.status }
-                  }}
-                  onMoveBlock={handleMoveBlock}
-                  onRemoveBlock={async (sid, blockId) => {
-                    if (selectedBlockId === blockId) setSelectedBlockId(null)
-                    await postJson(EDIT_ROUTE, { op: 'remove', sheetId: sid, blockId })
-                  }}
-                  onUploadAsset={async (uploadArgs) => {
-                    await postJson(EDIT_ROUTE, {
-                      op: 'insert-asset',
-                      ...uploadArgs,
-                    })
-                  }}
-                  onDecideProposal={async (proposalId, action, opts) => {
-                    const res = await postJson(
-                      `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
-                      {
-                        action,
-                        ...(opts?.reExport
-                          ? { reExport: true, ...(sessionTitle ? { sessionTitle } : {}) }
-                          : {}),
-                      },
-                    )
-                    const exported = res?.exported as { ok?: boolean; files?: ExportFileReceipt[] } | undefined
-                    if (exported?.ok && Array.isArray(exported.files)) {
-                      setExportedFiles(exported.files)
-                    }
-                  }}
-                  onAddAnnotation={async (blockId, body) => {
-                    await postJson(EDIT_ROUTE, { op: 'annotate-add', blockId, body })
-                  }}
-                  onResolveAnnotation={async (blockId, annotationId) => {
-                    await postJson(EDIT_ROUTE, { op: 'annotate-resolve', blockId, annotationId })
-                  }}
-                  onUnresolveAnnotation={async (blockId, annotationId) => {
-                    await postJson(EDIT_ROUTE, { op: 'annotate-unresolve', blockId, annotationId })
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        </>
+        </div>
       )}
     </div>
   )

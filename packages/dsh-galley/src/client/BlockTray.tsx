@@ -14,11 +14,13 @@ import type {
   BlockId,
   BlockType,
   GalleyAnnotation,
+  GalleyLocale,
   GalleyProposal,
   Inline,
   SheetId,
   StateSheetView,
 } from '../shared/types.ts'
+import { getGalleyStrings } from '../shared/i18n.ts'
 import { BlockEditor } from './BlockEditor.tsx'
 import {
   createStarterBlockPayload,
@@ -60,6 +62,7 @@ export interface BlockTrayProps {
   selectedBlockId: BlockId | null
   focusRequest?: { blockId: BlockId; nonce: number } | null
   busy: boolean
+  locale?: GalleyLocale | string | null
   onSelectBlock: (blockId: BlockId | null) => void
   onInsertBlock: (sheetId: SheetId, block: Record<string, unknown>, afterBlockId?: BlockId) => Promise<void>
   onPatchBlock: (blockId: BlockId, patch: Record<string, unknown>, baseHash?: string) => Promise<CommitOutcome>
@@ -124,7 +127,7 @@ function insertComposerRefText(text: string): void {
   void globalThis.navigator?.clipboard?.writeText?.(text)
 }
 
-function insertBlockRefInComposer(blockId: BlockId): void {
+export function insertBlockRefInComposer(blockId: BlockId): void {
   insertComposerRefText(`[Block ${blockId}] `)
 }
 
@@ -140,6 +143,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
     selectedBlockId,
     focusRequest,
     busy,
+    locale,
     onSelectBlock,
     onInsertBlock,
     onPatchBlock,
@@ -152,6 +156,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
     onUnresolveAnnotation,
   } = props
 
+  const ui = getGalleyStrings(locale).ui
   const [insertAfterTarget, setInsertAfterTarget] = useState<BlockId | '__end__' | null>(null)
   const [noteOpenBlockId, setNoteOpenBlockId] = useState<BlockId | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
@@ -235,18 +240,18 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
                 type="button"
                 disabled={busy}
                 onClick={() => { void onDecideProposal(prop.id, 'accept') }}
-                style={{ ...iconBtn, borderColor: '#16a34a', color: '#16a34a', fontWeight: 600 }}
+                style={{ ...iconBtn, borderColor: '#3D6B4F', color: '#3D6B4F', fontWeight: 600 }}
               >
-                ✓ Accept
+                {ui.accept}
               </button>
               <button
                 type="button"
                 disabled={busy}
-                title="Accept proposal and immediately refresh exported PDF (no AI call)"
+                title={ui.acceptAndPdf}
                 onClick={() => { void onDecideProposal(prop.id, 'accept', { reExport: true }) }}
-                style={{ ...iconBtn, borderColor: '#3D6B4F', color: '#3D6B4F', fontWeight: 600 }}
+                style={{ ...iconBtn, background: '#3D6B4F', borderColor: '#3D6B4F', color: '#FAF7F2', fontWeight: 600 }}
               >
-                ✓ Accept & PDF
+                {ui.acceptAndPdf}
               </button>
             </>
           )}
@@ -256,7 +261,7 @@ export function BlockTray(props: BlockTrayProps): ReactNode {
             onClick={() => { void onDecideProposal(prop.id, 'revert') }}
             style={iconBtn}
           >
-            ✕ Revert
+            {ui.revert}
           </button>
         </div>
       </div>

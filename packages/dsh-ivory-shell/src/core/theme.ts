@@ -531,25 +531,34 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 19px;
-  padding: 0 7px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--ivory-line-strong);
+  border: 1px solid var(--ivory-line);
   background: var(--ivory-paper);
   color: var(--ivory-ink);
   font-family: var(--ivory-font-sans);
   font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .ivory-status-pill:hover {
   background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-status-pill[data-active="true"] {
+  border-color: var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
 }
 
 .ivory-status-pill[data-active="false"] {
-  opacity: 0.58;
+  opacity: 0.72;
   background: transparent;
 }
 
@@ -630,6 +639,111 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   font-size: 13px;
   line-height: 1.45;
   color: var(--ivory-ink);
+}
+
+/* ── 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) — Zero-Fork CSS Grid Swap ── */
+/* Moves Galley/Fundus/Plates ([data-rightbar-col]) to Column 2 (main stage)
+   and docks Chat (the sibling immediately preceding [data-rightbar-col]) to Column 3.
+   Automatically yields when rightbar is collapsed (Start Desk stays full center) or fullscreen. */
+html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+}
+
+html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+}
+
+html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+}
+
+html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  position: relative !important;
+  min-width: 0 !important;
+  border-right: 1px solid var(--ivory-line);
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] [data-sidebar-right-panel="push"] {
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  --dsh-sidebar-width: 100% !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > div:has(+ [data-rightbar-col]) {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  min-width: 0 !important;
+}
+
+html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-side="rightbar"] {
+  display: none !important;
+}
+
+/* ── Organ Switcher Strip with Live Amber/Green Activity Dots ── */
+.ivory-organ-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--ivory-desk);
+  border: 1px solid var(--ivory-line);
+}
+
+.ivory-organ-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-organ-tab:hover {
+  color: var(--ivory-ink);
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-organ-tab[data-active="true"] {
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  border-color: var(--ivory-line-strong);
+  font-weight: 600;
+}
+
+.ivory-organ-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.ivory-organ-dot[data-state="changed"] {
+  background: #D97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+}
+
+.ivory-organ-dot[data-state="fresh"] {
+  background: var(--ivory-verified);
+  box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 `.trim()
 }

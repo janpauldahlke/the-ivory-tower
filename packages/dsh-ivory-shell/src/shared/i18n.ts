@@ -79,6 +79,15 @@ export const EN_MESSAGES = Object.freeze({
   reportIssueDone: 'Diagnostic bundle saved under Courses/_diagnostics.',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Interface scale',
+  paperFocusLabel: 'Full',
+  paperSplitLabel: 'Split View',
+  paperFocusTooltip: 'Full-width paper workbench',
+  layout70Tooltip: 'Wide workbench (70%) + compact chat (30%)',
+  layout50Tooltip: 'Balanced split (50% workbench / 50% chat)',
+  organGalleyLabel: 'Galley',
+  organFundusLabel: 'Fundus',
+  organPlatesLabel: 'Plates',
+  organChangedTooltip: 'Updated by assistant — click to view',
 } as const)
 
 export type IvoryMessageKey = keyof typeof EN_MESSAGES
@@ -158,6 +167,15 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   reportIssueDone: 'Diagnostik-Paket unter Courses/_diagnostics gespeichert.',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Oberflächengröße',
+  paperFocusLabel: 'Vollbild',
+  paperSplitLabel: 'Geteilt',
+  paperFocusTooltip: 'Setzerei auf volle Breite erweitern',
+  layout70Tooltip: 'Breite Setzerei (70 %) + kompakter Chat (30 %)',
+  layout50Tooltip: 'Ausgeglichen (50 % Setzerei / 50 % Chat)',
+  organGalleyLabel: 'Setzerei',
+  organFundusLabel: 'Fundus',
+  organPlatesLabel: 'Bildtafeln',
+  organChangedTooltip: 'Änderungen vorhanden — klicken zum Anzeigen',
 })
 
 export const IVORY_MESSAGES: Readonly<Record<IvoryLocale, IvoryDictionary>> = Object.freeze({

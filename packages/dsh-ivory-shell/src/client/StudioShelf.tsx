@@ -247,6 +247,13 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
         })
       }
       openRightTabSafe(ctx, 'galley')
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('ivory:focus-paper-edit'))
+        } catch {
+          /* ignore */
+        }
+      }
     }
 
     const handleCompanionClick = (item: CompanionShelfItem): void => {
