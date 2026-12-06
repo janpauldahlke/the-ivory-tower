@@ -23,6 +23,7 @@ import type {
   StateSheetView,
 } from '../shared/types.ts'
 import { getGalleyStrings } from '../shared/i18n.ts'
+import { serializeInlines } from '../shared/inlineMarkup.ts'
 import { BlockEditor } from './BlockEditor.tsx'
 import {
   createStarterBlockPayload,
@@ -75,6 +76,8 @@ export interface ProofViewProps {
     action: 'accept' | 'revert',
     opts?: { reExport?: boolean },
   ) => Promise<void>
+  onResolveAnnotation?: (blockId: BlockId, annotationId: string) => Promise<void>
+  onUnresolveAnnotation?: (blockId: BlockId, annotationId: string) => Promise<void>
   onReferenceInChat?: (blockId: BlockId) => void
   onDirtyChange?: (blockId: BlockId, dirty: boolean) => void
 }
@@ -182,6 +185,8 @@ export function ProofView(props: ProofViewProps): ReactNode {
     onRemoveBlock,
     onInsertBlock,
     onDecideProposal,
+    onResolveAnnotation,
+    onUnresolveAnnotation,
     onReferenceInChat,
     onDirtyChange,
   } = props
@@ -258,6 +263,9 @@ export function ProofView(props: ProofViewProps): ReactNode {
     ? (activeSheet?.blocks.findIndex((b) => b.id === overlayBlock.id) ?? -1)
     : -1
   const overlayProposals = overlayBlock ? pendingProposalsByBlock.get(overlayBlock.id) ?? [] : []
+  const overlayAnnotations = overlayBlock
+    ? (activeSheet?.annotations ?? []).filter((a) => a.blockId === overlayBlock.id)
+    : []
   const allSheetBlockIds = useMemo(
     () => (activeSheet?.blocks ?? []).map((b) => b.id),
     [activeSheet],
@@ -1211,6 +1219,72 @@ export function ProofView(props: ProofViewProps): ReactNode {
                     >
                       {ui.revert}
                     </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Margin annotations (📌 Notizen) right inside the floating paper overlay */}
+          {overlayAnnotations.length > 0 && (
+            <div
+              data-testid="galley-paper-overlay-notes"
+              style={{
+                padding: '7px 10px',
+                background: 'rgba(217, 119, 6, 0.08)',
+                borderBottom: '1px solid rgba(217, 119, 6, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 11.5,
+              }}
+            >
+              {overlayAnnotations.map((ann) => (
+                <div
+                  key={ann.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    opacity: ann.resolved ? 0.62 : 1,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1, lineHeight: 1.4 }}>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: ann.resolved ? '#3D6B4F' : '#b45309',
+                        marginRight: 6,
+                      }}
+                    >
+                      {ann.resolved ? '✓' : '📌'} {ann.author === 'human' ? (isDe ? 'Notiz' : 'Note') : (isDe ? 'Lektorat' : 'Review')}:
+                    </span>
+                    <span style={{ color: 'var(--ivory-ink, #1C1917)' }}>
+                      {serializeInlines(ann.body)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                    {!ann.resolved && onResolveAnnotation && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { void onResolveAnnotation(overlayBlock.id, ann.id) }}
+                        style={{ ...overlayIconBtn, borderColor: '#3D6B4F', color: '#3D6B4F', fontWeight: 600 }}
+                      >
+                        {isDe ? '✓ Erledigt' : '✓ Resolve'}
+                      </button>
+                    )}
+                    {ann.resolved && onUnresolveAnnotation && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { void onUnresolveAnnotation(overlayBlock.id, ann.id) }}
+                        style={overlayIconBtn}
+                      >
+                        {isDe ? '↺ Öffnen' : '↺ Reopen'}
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

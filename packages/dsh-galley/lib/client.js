@@ -2308,6 +2308,8 @@ function ProofView(props) {
     onRemoveBlock,
     onInsertBlock,
     onDecideProposal,
+    onResolveAnnotation,
+    onUnresolveAnnotation,
     onReferenceInChat,
     onDirtyChange
   } = props;
@@ -2365,6 +2367,7 @@ function ProofView(props) {
   const overlayBlock = overlayBlockId ? activeSheet?.blocks.find((b) => b.id === overlayBlockId) ?? null : null;
   const overlayBlockIndex = overlayBlock ? activeSheet?.blocks.findIndex((b) => b.id === overlayBlock.id) ?? -1 : -1;
   const overlayProposals = overlayBlock ? pendingProposalsByBlock.get(overlayBlock.id) ?? [] : [];
+  const overlayAnnotations = overlayBlock ? (activeSheet?.annotations ?? []).filter((a) => a.blockId === overlayBlock.id) : [];
   const allSheetBlockIds = (0, import_react3.useMemo)(
     () => (activeSheet?.blocks ?? []).map((b) => b.id),
     [activeSheet]
@@ -3352,6 +3355,81 @@ function ProofView(props) {
                   ]
                 },
                 prop.id
+              ))
+            }
+          ),
+          overlayAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "div",
+            {
+              "data-testid": "galley-paper-overlay-notes",
+              style: {
+                padding: "7px 10px",
+                background: "rgba(217, 119, 6, 0.08)",
+                borderBottom: "1px solid rgba(217, 119, 6, 0.25)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                fontSize: 11.5
+              },
+              children: overlayAnnotations.map((ann) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                "div",
+                {
+                  style: {
+                    display: "flex",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    opacity: ann.resolved ? 0.62 : 1
+                  },
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { minWidth: 0, flex: 1, lineHeight: 1.4 }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                        "span",
+                        {
+                          style: {
+                            fontWeight: 600,
+                            color: ann.resolved ? "#3D6B4F" : "#b45309",
+                            marginRight: 6
+                          },
+                          children: [
+                            ann.resolved ? "\u2713" : "\u{1F4CC}",
+                            " ",
+                            ann.author === "human" ? isDe ? "Notiz" : "Note" : isDe ? "Lektorat" : "Review",
+                            ":"
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { color: "var(--ivory-ink, #1C1917)" }, children: serializeInlines(ann.body) })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 4, flexShrink: 0 }, children: [
+                      !ann.resolved && onResolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "button",
+                        {
+                          type: "button",
+                          disabled: busy,
+                          onClick: () => {
+                            void onResolveAnnotation(overlayBlock.id, ann.id);
+                          },
+                          style: { ...overlayIconBtn, borderColor: "#3D6B4F", color: "#3D6B4F", fontWeight: 600 },
+                          children: isDe ? "\u2713 Erledigt" : "\u2713 Resolve"
+                        }
+                      ),
+                      ann.resolved && onUnresolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "button",
+                        {
+                          type: "button",
+                          disabled: busy,
+                          onClick: () => {
+                            void onUnresolveAnnotation(overlayBlock.id, ann.id);
+                          },
+                          style: overlayIconBtn,
+                          children: isDe ? "\u21BA \xD6ffnen" : "\u21BA Reopen"
+                        }
+                      )
+                    ] })
+                  ]
+                },
+                ann.id
               ))
             }
           ),
@@ -4906,6 +4984,12 @@ function GalleyBody(props = {}) {
                     if (exported?.ok && Array.isArray(exported.files)) {
                       setExportedFiles(exported.files);
                     }
+                  },
+                  onResolveAnnotation: async (blockId, annotationId) => {
+                    await postJson(EDIT_ROUTE, { op: "annotate-resolve", blockId, annotationId });
+                  },
+                  onUnresolveAnnotation: async (blockId, annotationId) => {
+                    await postJson(EDIT_ROUTE, { op: "annotate-unresolve", blockId, annotationId });
                   },
                   onReferenceInChat: (blockId) => insertBlockRefInComposer(blockId)
                 }

@@ -6180,12 +6180,15 @@ function buildBlock(packet, raw, origin, opts) {
       message: 'header blocks only support slot.mode="full", "media-right", or "media-left".'
     };
   }
-  if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
-    return {
-      block: null,
-      error: "asset_not_found",
-      message: opts?.omitPacketIdInAssetError ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.` : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
-    };
+  if (slot.asset) {
+    if (!(packet.assets && slot.asset.id in packet.assets)) {
+      return {
+        block: null,
+        error: "asset_not_found",
+        message: opts?.omitPacketIdInAssetError ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.` : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`
+      };
+    }
+    slot.asset.path = packet.assets[slot.asset.id].path;
   }
   const headingRaw = type === "heading" ? coerceHeadingTitleToBody({ ...raw, body: effectiveRawBody }) : null;
   const bodyInlines = toInline(headingRaw ? headingRaw.body : effectiveRawBody);
@@ -7172,8 +7175,14 @@ function planAndSimulateBlockOp(working, sub, ctx) {
                 'header blocks only support slot.mode="full", "media-right", or "media-left".'
               );
             }
-            if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
-              throw new StoreError("asset_not_found", `asset ${slotVal.asset.id} not found`);
+            if (slotVal.asset) {
+              if (!(p.assets && slotVal.asset.id in p.assets)) {
+                throw new StoreError(
+                  "asset_not_found",
+                  `Asset "${slotVal.asset.id}" is not staged in packet ${p.id}; stage media first via fundus_stage_media or plates_render.`
+                );
+              }
+              slotVal.asset.path = p.assets[slotVal.asset.id].path;
             }
             b.slot = slotVal;
             contentTouched = true;

@@ -1582,6 +1582,12 @@ export function GalleyBody(props: {
                   setExportedFiles(exported.files)
                 }
               }}
+              onResolveAnnotation={async (blockId, annotationId) => {
+                await postJson(EDIT_ROUTE, { op: 'annotate-resolve', blockId, annotationId })
+              }}
+              onUnresolveAnnotation={async (blockId, annotationId) => {
+                await postJson(EDIT_ROUTE, { op: 'annotate-unresolve', blockId, annotationId })
+              }}
               onReferenceInChat={(blockId) => insertBlockRefInComposer(blockId)}
             />
           </div>

@@ -911,15 +911,18 @@ export function buildBlock(
     }
   }
   // A media slot references an asset that must already exist in the packet
-  // (spec 02 §3 GALLEY_ASSET_NOT_FOUND).
-  if (slot.asset && !(packet.assets && slot.asset.id in packet.assets)) {
-    return {
-      block: null as unknown as Block,
-      error: 'asset_not_found',
-      message: opts?.omitPacketIdInAssetError
-        ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.`
-        : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`,
+  // (spec 02 §3 GALLEY_ASSET_NOT_FOUND), and its path is always canonicalized to the staged asset path.
+  if (slot.asset) {
+    if (!(packet.assets && slot.asset.id in packet.assets)) {
+      return {
+        block: null as unknown as Block,
+        error: 'asset_not_found',
+        message: opts?.omitPacketIdInAssetError
+          ? `Asset "${slot.asset.id}" is not staged yet. Open packet first via galley_open({ title, locale, targetPages }) without media blocks, stage assets via fundus_stage_media / plates_*, then insert blocks.`
+          : `Asset "${slot.asset.id}" is not staged in packet ${packet.id}; stage media first via fundus_stage_media or plates_render.`,
+      }
     }
+    slot.asset.path = packet.assets[slot.asset.id].path
   }
 
   // #W6-11b: heading.title → body when body is empty
@@ -2255,8 +2258,14 @@ function planAndSimulateBlockOp(
                 'header blocks only support slot.mode="full", "media-right", or "media-left".',
               )
             }
-            if (slotVal.asset && !(p.assets && slotVal.asset.id in p.assets)) {
-              throw new StoreError('asset_not_found', `asset ${slotVal.asset.id} not found`)
+            if (slotVal.asset) {
+              if (!(p.assets && slotVal.asset.id in p.assets)) {
+                throw new StoreError(
+                  'asset_not_found',
+                  `Asset "${slotVal.asset.id}" is not staged in packet ${p.id}; stage media first via fundus_stage_media or plates_render.`,
+                )
+              }
+              slotVal.asset.path = p.assets[slotVal.asset.id].path
             }
             b.slot = slotVal
             contentTouched = true
