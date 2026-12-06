@@ -1,0 +1,74 @@
+{
+  "name": "dsh-echo",
+  "version": "0.1.0",
+  "description": "Opt-in affirmative craft & behavioral memory leaf for The Ivory Tower (DeepSeek Harness): 4-Pin HOT/WARM/COLD Petri-net scheduler, Course-scoped recall, node:sqlite FTS5 derived cache, and KV-cache-safe tail injection.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.mjs",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git",
+    "directory": "packages/dsh-echo"
+  },
+  "homepage": "https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-echo#readme",
+  "bugs": {
+    "url": "https://github.com/janpauldahlke/the-ivory-tower/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node build.mjs && tsc --noEmit",
+    "prepare": "node build.mjs",
+    "prepublishOnly": "npm run build && npm test",
+    "test": "node build.mjs && node --test \"test/**/*.test.mjs\""
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek-harness-plugin",
+    "dsh",
+    "cordis",
+    "cordis-plugin",
+    "ivory-tower",
+    "memory",
+    "petri-net",
+    "sqlite-fts5",
+    "bm25",
+    "kv-cache"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dsh-build-tools": "workspace:*",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  },
+  "author": {
+    "name": "Jan (HagbardCeline)",
+    "email": "janpauldahlke@gmail.com"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
+}
