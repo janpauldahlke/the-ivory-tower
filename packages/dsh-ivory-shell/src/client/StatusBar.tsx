@@ -358,11 +358,12 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       }
     }
 
-    const [paperFocus, setPaperFocus] = useState(false)
-    const [layoutRatio, setLayoutRatio] = useState<'workbench-70' | 'workbench-50'>(() => {
+    const [layoutRatio, setLayoutRatio] = useState<'workbench-70' | 'workbench-50' | 'workbench-full'>(() => {
       try {
         const stored = globalThis.localStorage?.getItem('ivory:layout-ratio')
-        if (stored === 'workbench-50' || stored === 'workbench-70') return stored
+        if (stored === 'workbench-50' || stored === 'workbench-70' || stored === 'workbench-full') {
+          return stored
+        }
       } catch {
         /* ignore */
       }
@@ -373,7 +374,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       Record<'galley' | 'fundus' | 'plates', 'none' | 'changed' | 'fresh'>
     >({ galley: 'none', fundus: 'none', plates: 'none' })
 
-    // Apply workspace ratio attribute (`workbench-70` default = 70% workbench / 30% chat; `workbench-50` = 50/50)
+    // Apply workspace ratio attribute (`workbench-70` = 70/30, `workbench-50` = 50/50, `workbench-full` = 100% paper)
     useEffect(() => {
       if (typeof document === 'undefined') return
       document.documentElement?.setAttribute('data-ivory-layout', layoutRatio)
@@ -459,24 +460,17 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       }
     }, [ctx])
 
-    const setLayoutPreset = (preset: 'workbench-70' | 'workbench-50' | 'fullscreen') => {
-      try {
-        const layout = getClientLayoutService(ctx)
-        if (preset === 'fullscreen') {
-          setPaperFocus(true)
-          openRightTabSafe(ctx, activeOrgan)
-          if (layout && typeof layout.openRightbar === 'function') {
-            layout.openRightbar(true, true)
-          }
-        } else {
-          setPaperFocus(false)
-          setLayoutRatio(preset)
-          if (layout && typeof layout.openRightbar === 'function') {
-            layout.openRightbar(true, false)
-          }
-        }
-      } catch {
-        /* non-fatal outside full dsh shell */
+    const cycleLayoutPreset = () => {
+      const next: 'workbench-70' | 'workbench-50' | 'workbench-full' =
+        layoutRatio === 'workbench-70'
+          ? 'workbench-50'
+          : layoutRatio === 'workbench-50'
+            ? 'workbench-full'
+            : 'workbench-70'
+      setLayoutRatio(next)
+      if (next === 'workbench-full') {
+        openRightTabSafe(ctx, activeOrgan)
+        collapseSidebarIfOpen()
       }
     }
 
@@ -530,38 +524,26 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
           </div>
 
           <div className="ivory-status-side" data-testid="ivory-status-right">
-            <div className="ivory-organ-strip" data-testid="ivory-layout-ratio-strip" role="group">
-              <button
-                type="button"
-                className="ivory-organ-tab"
-                data-testid="ivory-layout-70-btn"
-                data-active={!paperFocus && layoutRatio === 'workbench-70' ? 'true' : 'false'}
-                title={translate(locale, 'layout70Tooltip')}
-                onClick={() => setLayoutPreset('workbench-70')}
-              >
-                70/30
-              </button>
-              <button
-                type="button"
-                className="ivory-organ-tab"
-                data-testid="ivory-layout-50-btn"
-                data-active={!paperFocus && layoutRatio === 'workbench-50' ? 'true' : 'false'}
-                title={translate(locale, 'layout50Tooltip')}
-                onClick={() => setLayoutPreset('workbench-50')}
-              >
-                50/50
-              </button>
-              <button
-                type="button"
-                className="ivory-organ-tab"
-                data-testid="ivory-paper-focus-btn"
-                data-active={paperFocus ? 'true' : 'false'}
-                title={translate(locale, 'paperFocusTooltip')}
-                onClick={() => setLayoutPreset(paperFocus ? layoutRatio : 'fullscreen')}
-              >
-                {translate(locale, 'paperFocusLabel')}
-              </button>
-            </div>
+            <button
+              type="button"
+              className="ivory-status-pill"
+              data-testid="ivory-layout-cycle-btn"
+              data-active={layoutRatio === 'workbench-full' ? 'true' : 'false'}
+              title={
+                layoutRatio === 'workbench-70'
+                  ? translate(locale, 'layout70Tooltip')
+                  : layoutRatio === 'workbench-50'
+                    ? translate(locale, 'layout50Tooltip')
+                    : translate(locale, 'paperFocusTooltip')
+              }
+              onClick={cycleLayoutPreset}
+            >
+              {layoutRatio === 'workbench-70'
+                ? '◧ 70/30'
+                : layoutRatio === 'workbench-50'
+                  ? '◫ 50/50'
+                  : `▭ ${translate(locale, 'paperFocusLabel')}`}
+            </button>
 
             <button
               type="button"

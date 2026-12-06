@@ -911,6 +911,10 @@ function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
     },
   })
 
+  if (!IS_SMOKE && typeof win.maximize === 'function') {
+    win.maximize()
+  }
+
   if (process.platform !== 'darwin' && typeof win.setMenuBarVisibility === 'function') {
     win.setMenuBarVisibility(false)
   }

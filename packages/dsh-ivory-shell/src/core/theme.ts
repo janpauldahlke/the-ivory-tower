@@ -661,6 +661,18 @@ html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col])[data-sidebar-
   grid-template-columns: 52px minmax(360px, 1fr) minmax(360px, 1fr) !important;
 }
 
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(480px, 1fr) 0px !important;
+}
+
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(480px, 1fr) 0px !important;
+}
+
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > div:has(+ [data-rightbar-col]) {
+  display: none !important;
+}
+
 html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] {
   grid-column: 2 !important;
   grid-row: 1 !important;

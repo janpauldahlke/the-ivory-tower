@@ -907,6 +907,18 @@ html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col])[data-sidebar-
   grid-template-columns: 52px minmax(360px, 1fr) minmax(360px, 1fr) !important;
 }
 
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 268px minmax(480px, 1fr) 0px !important;
+}
+
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
+  grid-template-columns: 52px minmax(480px, 1fr) 0px !important;
+}
+
+html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > div:has(+ [data-rightbar-col]) {
+  display: none !important;
+}
+
 html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > [data-rightbar-col] {
   grid-column: 2 !important;
   grid-row: 1 !important;
@@ -2577,11 +2589,12 @@ function createStatusBar(ctx, deskStore) {
         setReportBusy(false);
       }
     };
-    const [paperFocus, setPaperFocus] = (0, import_react5.useState)(false);
     const [layoutRatio, setLayoutRatio] = (0, import_react5.useState)(() => {
       try {
         const stored = globalThis.localStorage?.getItem("ivory:layout-ratio");
-        if (stored === "workbench-50" || stored === "workbench-70") return stored;
+        if (stored === "workbench-50" || stored === "workbench-70" || stored === "workbench-full") {
+          return stored;
+        }
       } catch {
       }
       return "workbench-70";
@@ -2660,23 +2673,12 @@ function createStatusBar(ctx, deskStore) {
         window.removeEventListener("ivory:focus-paper-edit", onFocusPaperEdit);
       };
     }, [ctx]);
-    const setLayoutPreset = (preset) => {
-      try {
-        const layout = getClientLayoutService(ctx);
-        if (preset === "fullscreen") {
-          setPaperFocus(true);
-          openRightTabSafe(ctx, activeOrgan);
-          if (layout && typeof layout.openRightbar === "function") {
-            layout.openRightbar(true, true);
-          }
-        } else {
-          setPaperFocus(false);
-          setLayoutRatio(preset);
-          if (layout && typeof layout.openRightbar === "function") {
-            layout.openRightbar(true, false);
-          }
-        }
-      } catch {
+    const cycleLayoutPreset = () => {
+      const next = layoutRatio === "workbench-70" ? "workbench-50" : layoutRatio === "workbench-50" ? "workbench-full" : "workbench-70";
+      setLayoutRatio(next);
+      if (next === "workbench-full") {
+        openRightTabSafe(ctx, activeOrgan);
+        collapseSidebarIfOpen();
       }
     };
     return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
@@ -2721,44 +2723,18 @@ function createStatusBar(ctx, deskStore) {
           );
         }) }),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-organ-strip", "data-testid": "ivory-layout-ratio-strip", role: "group", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-organ-tab",
-                "data-testid": "ivory-layout-70-btn",
-                "data-active": !paperFocus && layoutRatio === "workbench-70" ? "true" : "false",
-                title: translate(locale, "layout70Tooltip"),
-                onClick: () => setLayoutPreset("workbench-70"),
-                children: "70/30"
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-organ-tab",
-                "data-testid": "ivory-layout-50-btn",
-                "data-active": !paperFocus && layoutRatio === "workbench-50" ? "true" : "false",
-                title: translate(locale, "layout50Tooltip"),
-                onClick: () => setLayoutPreset("workbench-50"),
-                children: "50/50"
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-organ-tab",
-                "data-testid": "ivory-paper-focus-btn",
-                "data-active": paperFocus ? "true" : "false",
-                title: translate(locale, "paperFocusTooltip"),
-                onClick: () => setLayoutPreset(paperFocus ? layoutRatio : "fullscreen"),
-                children: translate(locale, "paperFocusLabel")
-              }
-            )
-          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-layout-cycle-btn",
+              "data-active": layoutRatio === "workbench-full" ? "true" : "false",
+              title: layoutRatio === "workbench-70" ? translate(locale, "layout70Tooltip") : layoutRatio === "workbench-50" ? translate(locale, "layout50Tooltip") : translate(locale, "paperFocusTooltip"),
+              onClick: cycleLayoutPreset,
+              children: layoutRatio === "workbench-70" ? "\u25E7 70/30" : layoutRatio === "workbench-50" ? "\u25EB 50/50" : `\u25AD ${translate(locale, "paperFocusLabel")}`
+            }
+          ),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
             "button",
             {
