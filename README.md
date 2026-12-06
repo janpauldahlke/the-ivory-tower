@@ -9,11 +9,13 @@
 </p>
 
 <p align="center">
+  <a href="https://the-ivory-tower.app"><img src="https://img.shields.io/badge/Website-the--ivory--tower.app-3D6B4F?style=flat" alt="Website" /></a>
   <a href="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml"><img src="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/the-ivory-tower"><img src="https://img.shields.io/npm/v/the-ivory-tower?color=3D6B4F&amp;label=npm" alt="npm version" /></a>
 </p>
 
 <p align="center">
+  <a href="https://the-ivory-tower.app"><strong>Website &amp; Video Demos</strong></a> ·
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#architecture-overview">Architecture</a> ·
   <a href="#the-eleven-monorepo-packages">Packages</a> ·
@@ -34,16 +36,16 @@ Standard AI chat interfaces treat serious writing, teaching, and research like d
    When you need fresh facts or literature, the agent runs bounded **Web Missions** rather than opaque one-shot web summaries. Candidate URLs are discovered (`Serper`, local `browser39`, or `SearXNG`), fetched into a local project store (with default private-network SSRF protection), and checked deterministically so every cited source and number on screen actually appears in the retrieved pages before a mission closes.
 
 2. **A Local Library With Cryptographic Quote Provenance (*Fundus*):**  
-   Trusted mission pages, chat drag-and-drop uploads, your own folders of **`.docx`, `.odt`, text-layer `.pdf`**, `.md`, `.txt`, `.wiki`, and `.csv` documents, and historical or scientific images are indexed locally in **Fundus** (SQLite full-text search + content-addressed SHA-256 storage, zero external Office binaries). Whenever a primary-source quote is placed onto a document page, its **SHA-256 hash and exact wording** are verified against the archived passage (with explicit `'adapted'` attribution support for simplified excerpts) — catching silent AI paraphrasing or quote drift automatically before you export.
+   Trusted mission pages, chat drag-and-drop uploads, your own folders of **`.docx`, `.odt`, text-layer `.pdf`**, `.md`, `.txt`, `.wiki`, and `.csv` documents, and historical or scientific images are indexed locally in **Fundus** (SQLite full-text search + content-addressed SHA-256 storage, zero external Office binaries). Primary-source quotes can be hydrated directly by **`passageId`** with zero manual transcription (or verified by SHA-256 hash and exact wording, with explicit `'adapted'` attribution support for simplified excerpts) — catching silent AI paraphrasing or quote drift automatically before you export.
 
-3. **Side-by-Side Co-Authoring That Protects Your Hand (*Galley* & *Plates*):**  
-   Beside the conversation sits **Galley** (*Setzerei*), a live page workbench typeset locally at true A4/Letter dimensions via **Typst**, paired with **Plates** (*Bildtafeln*) for crisp, deterministic vector timelines, charts, causal flows, and worksheet exercises.  
-   - You can write, reorder sections, insert archive media, or pin margin notes directly on the page in `0 ms` with zero AI calls.  
-   - **Your words are protected:** any section authored or edited by you is locked to your hand. When the agent suggests revisions to your text, it stages a reviewable **draft proposal** rather than overwriting your prose.  
+3. **Paper-First Co-Authoring That Protects Your Hand (*Galley* & *Plates*):**  
+   Front and center sits **Galley** (*Setzerei*), a live A4/Letter page workbench typeset locally via **Typst** (`70/30 · 50/50 · Full View`), paired with **Plates** (*Bildtafeln*) for crisp, deterministic vector timelines, charts, causal flows, and worksheet exercises.  
+   - **Direct on paper:** click directly on any block on the A4 sheet to edit prose, tables, math, or read & resolve non-printing **`📌` margin notes** inside a floating Paper-Card overlay (`0 ms`, zero AI calls) — or add blocks directly from the floating paper bar.  
+   - **Your words are protected:** any section authored or edited by you is locked to your hand. When the agent suggests revisions to your text, it stages a reviewable **draft proposal** right on the page with **1-click zero-LLM `Accept & PDF`** rather than overwriting your prose.  
    - Export anytime to print-ready **`.pdf`** or clean, editable **`.docx`** for Word and LibreOffice.
 
-4. **Calm Editorial Control on Local GPUs or Cloud Models (*Ivory Shell*, *Regisseur* & *Compaction*):**  
-   Coder chrome gives way to a warm Paper & Ink workspace organized by **Courses** (`~/IvoryTower/Courses/`), a lightweight **`Plan · Build · Review`** switch (separating open brainstorming, active drafting, and pure *Lektorat* margin critique), and language-preserving **Editorial Compaction** that keeps English or German threads coherent across long multi-hour sessions — running identically on local models (`llama.cpp`, `Ollama`), institutional ISO-27001 proxies, or frontier cloud APIs.
+4. **Bring Any Model (BYOK) & Calm Editorial Control (*Ivory Shell*, *Regisseur* & *Compaction*):**  
+   Coder chrome gives way to a warm Paper & Ink workspace organized by **Courses** (`~/IvoryTower/Courses/`), a lightweight **`Plan · Build · Review`** switch (separating open brainstorming, active drafting, and strict *Lektorat* margin critique), and language-preserving **Editorial Compaction** that keeps English or German threads coherent across long multi-hour sessions — running identically with **any model via BYOK** (local GPUs via `llama.cpp` / `Ollama`, institutional endpoints, or OpenRouter/cloud APIs).
 
 5. **Honest Draft Transparency & Local Editorial Journal (*Morgue*):**  
    Agent-generated documents carry an honest **draft** disclosure (`eu-ai-draft`) until a human explicitly reviews and signs off in **Galley** (`eu-ai-reviewed`). Every course maintains a zero-prompt-token, SHA-256 checksum-chained **Editorial Activity Journal** (`.dsh/morgue/ledger.jsonl`) with pure Redux point-in-time replay (`morgue_audit`) tracking human edits, proposal gates, verified vs. adapted quotes, and exported deliverable hashes.
