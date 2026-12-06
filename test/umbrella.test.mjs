@@ -13,10 +13,10 @@ import {
 } from '../lib/index.js'
 
 describe('the-ivory-tower umbrella package', () => {
-  it('exports frozen 10-module Studio manifest and health probe', () => {
+  it('exports frozen 11-module Studio manifest and health probe', () => {
     assert.equal(NAME, 'the-ivory-tower')
     assert.equal(VERSION, '0.2.9')
-    assert.equal(STUDIO_ORGANS.length, 10)
+    assert.equal(STUDIO_ORGANS.length, 11)
     assert.equal(Object.isFrozen(STUDIO_ORGANS), true)
     assert.deepEqual(STUDIO_MODES, ['plan', 'build', 'review'])
     assert.deepEqual(STUDIO_TOOL_CATEGORIES, [
@@ -30,6 +30,10 @@ describe('the-ivory-tower umbrella package', () => {
     const galley = getStudioOrgan('dsh-galley')
     assert.equal(galley?.version, '0.2.11')
     assert.equal(galley?.serviceKey, 'galley')
+    const echo = getStudioOrgan('dsh-echo')
+    assert.equal(echo?.version, '0.1.0')
+    assert.equal(echo?.serviceKey, 'echo')
+    assert.equal(echo?.layer, 'knowledge')
     const morgue = getStudioOrgan('dsh-morgue')
     assert.equal(morgue?.version, '0.1.0')
     assert.equal(morgue?.serviceKey, 'morgue')
@@ -38,7 +42,7 @@ describe('the-ivory-tower umbrella package', () => {
 
     const probe = probeStudioUmbrella()
     assert.equal(probe.ok, true)
-    assert.equal(probe.organCount, 10)
+    assert.equal(probe.organCount, 11)
   })
 
   it('validates closed StudioTailToolSchema objects deterministically', () => {

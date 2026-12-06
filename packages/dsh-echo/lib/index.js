@@ -1334,6 +1334,43 @@ function probeHealth(config) {
 }
 
 // src/host/hooks.ts
+import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { join as join2 } from "node:path";
+function flattenInlineBody(body) {
+  if (typeof body === "string") return body.trim();
+  if (!Array.isArray(body)) return "";
+  const parts = [];
+  for (const node of body) {
+    if (!node || typeof node !== "object") continue;
+    const n = node;
+    if (typeof n.v === "string") parts.push(n.v);
+    else if (typeof n.hint === "string") parts.push(n.hint);
+    else if (Array.isArray(n.c)) parts.push(flattenInlineBody(n.c));
+  }
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+function readGalleyAnnotationText(cwd, packetId, annotationId) {
+  try {
+    const file = join2(cwd, ".dsh", "galley", packetId, "annotations.json");
+    if (!existsSync2(file)) return "";
+    const arr = JSON.parse(readFileSync2(file, "utf8"));
+    if (!Array.isArray(arr)) return "";
+    const match = arr.find((a) => a && typeof a === "object" && a.id === annotationId);
+    return match ? flattenInlineBody(match.body) : "";
+  } catch {
+    return "";
+  }
+}
+function readGalleyPacketTitle(cwd, packetId) {
+  try {
+    const file = join2(cwd, ".dsh", "galley", packetId, "packet.json");
+    if (!existsSync2(file)) return "";
+    const pkt = JSON.parse(readFileSync2(file, "utf8"));
+    return typeof pkt?.title === "string" ? pkt.title.trim() : "";
+  } catch {
+    return "";
+  }
+}
 function extractSessionAndCourse(agent) {
   const rawSid = agent?.sessionId ?? agent?.session?.id ?? agent?.session?.header?.id;
   const sessionId = typeof rawSid === "string" && rawSid.trim() ? rawSid.trim() : null;
@@ -1348,7 +1385,7 @@ function extractLatestUserText(messages) {
     if (!m || typeof m !== "object") continue;
     const obj = m;
     if (obj.role !== "user") continue;
-    if (obj.source?.kind === "dsh-echo" || obj.source?.kind === "dsh-regisseur") continue;
+    if (obj.source?.kind && obj.source.kind !== "user") continue;
     if (typeof obj.content === "string" && obj.content.trim()) return obj.content.trim();
     if (Array.isArray(obj.content)) {
       const texts = [];
@@ -1375,6 +1412,7 @@ function buildEchoTipMessage(text, course, turn) {
   };
 }
 function installEchoHooks(ctx, service) {
+  const lastEvalBySession = /* @__PURE__ */ new Map();
   const disposePreStep = ctx.on(
     "agent/pre-step",
     async (payload, next) => {
@@ -1385,6 +1423,16 @@ function installEchoHooks(ctx, service) {
         const { sessionId, course } = extractSessionAndCourse(payload?.agent);
         if (!sessionId || !course) return decision;
         const turn = typeof payload?.turn === "number" ? payload.turn : 1;
+        const traceCount = service.list({ course }).length;
+        const prev = lastEvalBySession.get(sessionId);
+        if (prev && prev.turn === turn && prev.traceCount === traceCount) {
+          return decision;
+        }
+        lastEvalBySession.set(sessionId, { turn, traceCount });
+        if (lastEvalBySession.size > 128) {
+          const oldest = lastEvalBySession.keys().next().value;
+          if (oldest !== void 0) lastEvalBySession.delete(oldest);
+        }
         const queryText = extractLatestUserText(payload?.messages ?? decision.messages);
         const stepRes = service.evaluateTurn({
           sessionId,
@@ -1419,9 +1467,11 @@ function installEchoHooks(ctx, service) {
         if (resObj && resObj.ok === false) return;
         const { sessionId, course } = extractSessionAndCourse(exec.agent);
         if (!course) return;
+        const rawCwd = exec.agent?.session?.header?.cwd;
         const packetId = typeof resObj?.packetId === "string" ? resObj.packetId : typeof exec.arguments?.packetId === "string" ? exec.arguments.packetId : void 0;
         const format = typeof exec.arguments?.format === "string" ? exec.arguments.format.toUpperCase() : "PDF";
-        const title = typeof resObj?.title === "string" && resObj.title.trim() ? resObj.title.trim() : packetId ?? "packet";
+        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId) : "";
+        const title = typeof resObj?.title === "string" && resObj.title.trim() || diskTitle || packetId || "packet";
         service.remember({
           rule: `Exported ${format} deliverable "${title}" in course ${course}.`,
           course,
@@ -1441,7 +1491,8 @@ function installEchoHooks(ctx, service) {
     (ev) => {
       if (!ev || typeof ev !== "object") return;
       try {
-        if (ev.action === "proposal-rejected" || ev.action === "proposal_reject") {
+        const kind = ev.kind ?? ev.action ?? "";
+        if (kind === "proposal-rejected" || kind === "proposal_reject") {
           service.recordStethoscope({
             kind: "proposal_reject",
             course: ev.cwd ? sanitizeCourseSlug(ev.cwd) : "unknown",
@@ -1450,15 +1501,18 @@ function installEchoHooks(ctx, service) {
           });
           return;
         }
-        if ((ev.action === "annotation-resolved" || ev.action === "annotation_resolve") && service.getMode() !== "off" && typeof ev.noteBody === "string" && ev.noteBody.trim().length >= 8 && ev.cwd) {
-          service.remember({
-            rule: ev.noteBody.trim(),
-            course: sanitizeCourseSlug(ev.cwd),
-            sessionId: ev.sessionId ?? "ui",
-            act: "approved_principle",
-            actor: "human",
-            packetId: ev.packetId
-          });
+        if ((kind === "annotation-approved" || kind === "annotation-resolved" || kind === "annotation_resolve") && service.getMode() !== "off" && ev.cwd) {
+          const text = typeof ev.noteBody === "string" && ev.noteBody.trim() || (ev.packetId && ev.annotationId ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId) : "");
+          if (text.length >= 8) {
+            service.remember({
+              rule: text,
+              course: sanitizeCourseSlug(ev.cwd),
+              sessionId: ev.sessionId ?? "ui",
+              act: "approved_principle",
+              actor: "human",
+              packetId: ev.packetId
+            });
+          }
         }
       } catch {
       }

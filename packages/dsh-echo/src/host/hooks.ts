@@ -9,8 +9,48 @@
  * - `ivory:galley-action` (`{ global: true }`): captures human-approved review notes
  *   as `approved_principle`; routes proposal rejections strictly to `stethoscope.jsonl`.
  */
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { sanitizeCourseSlug, type EchoServiceLike } from '../core/index.ts'
+
+function flattenInlineBody(body: unknown): string {
+  if (typeof body === 'string') return body.trim()
+  if (!Array.isArray(body)) return ''
+  const parts: string[] = []
+  for (const node of body) {
+    if (!node || typeof node !== 'object') continue
+    const n = node as { v?: unknown; c?: unknown; hint?: unknown }
+    if (typeof n.v === 'string') parts.push(n.v)
+    else if (typeof n.hint === 'string') parts.push(n.hint)
+    else if (Array.isArray(n.c)) parts.push(flattenInlineBody(n.c))
+  }
+  return parts.join('').replace(/\s+/g, ' ').trim()
+}
+
+function readGalleyAnnotationText(cwd: string, packetId: string, annotationId: string): string {
+  try {
+    const file = join(cwd, '.dsh', 'galley', packetId, 'annotations.json')
+    if (!existsSync(file)) return ''
+    const arr = JSON.parse(readFileSync(file, 'utf8'))
+    if (!Array.isArray(arr)) return ''
+    const match = arr.find((a: unknown) => a && typeof a === 'object' && (a as { id?: string }).id === annotationId)
+    return match ? flattenInlineBody((match as { body?: unknown }).body) : ''
+  } catch {
+    return ''
+  }
+}
+
+function readGalleyPacketTitle(cwd: string, packetId: string): string {
+  try {
+    const file = join(cwd, '.dsh', 'galley', packetId, 'packet.json')
+    if (!existsSync(file)) return ''
+    const pkt = JSON.parse(readFileSync(file, 'utf8')) as { title?: unknown }
+    return typeof pkt?.title === 'string' ? pkt.title.trim() : ''
+  } catch {
+    return ''
+  }
+}
 
 interface AgentLike {
   readonly sessionId?: string
@@ -59,8 +99,8 @@ function extractLatestUserText(messages?: readonly unknown[]): string {
       content?: unknown
     }
     if (obj.role !== 'user') continue
-    // Ignore synthetic regisseur/echo system delta messages
-    if (obj.source?.kind === 'dsh-echo' || obj.source?.kind === 'dsh-regisseur') continue
+    // Ignore ALL synthetic harness/plugin delta messages (dsh-galley, dsh-regisseur, dsh-echo, runtime-context, time-context)
+    if (obj.source?.kind && obj.source.kind !== 'user') continue
     if (typeof obj.content === 'string' && obj.content.trim()) return obj.content.trim()
     if (Array.isArray(obj.content)) {
       const texts: string[] = []
@@ -94,6 +134,10 @@ function buildEchoTipMessage(text: string, course: string, turn: number) {
 }
 
 export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
+  // Track last evaluated (turn, traceCount) per session so multi-step tool loops
+  // within the same human turn NEVER falsely increment Pin-4 sticky `missStreak`.
+  const lastEvalBySession = new Map<string, { turn: number; traceCount: number }>()
+
   // 1. KV-Cache-Safe `agent/pre-step` tail-delta injector (MUST delegate via `await next()`)
   const disposePreStep = ctx.on(
     'agent/pre-step',
@@ -110,6 +154,17 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
         if (!sessionId || !course) return decision
 
         const turn = typeof payload?.turn === 'number' ? payload.turn : 1
+        const traceCount = service.list({ course }).length
+        const prev = lastEvalBySession.get(sessionId)
+        if (prev && prev.turn === turn && prev.traceCount === traceCount) {
+          return decision
+        }
+        lastEvalBySession.set(sessionId, { turn, traceCount })
+        if (lastEvalBySession.size > 128) {
+          const oldest = lastEvalBySession.keys().next().value
+          if (oldest !== undefined) lastEvalBySession.delete(oldest)
+        }
+
         const queryText = extractLatestUserText(payload?.messages ?? decision.messages)
         const stepRes = service.evaluateTurn({
           sessionId,
@@ -162,6 +217,7 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
 
         const { sessionId, course } = extractSessionAndCourse(exec.agent)
         if (!course) return
+        const rawCwd = exec.agent?.session?.header?.cwd
 
         const packetId =
           typeof resObj?.packetId === 'string'
@@ -171,10 +227,12 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
               : undefined
         const format =
           typeof exec.arguments?.format === 'string' ? exec.arguments.format.toUpperCase() : 'PDF'
+        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId) : ''
         const title =
-          typeof resObj?.title === 'string' && resObj.title.trim()
-            ? resObj.title.trim()
-            : packetId ?? 'packet'
+          (typeof resObj?.title === 'string' && resObj.title.trim()) ||
+          diskTitle ||
+          packetId ||
+          'packet'
 
         service.remember({
           rule: `Exported ${format} deliverable "${title}" in course ${course}.`,
@@ -197,16 +255,19 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
   const disposeGalleyAction = ctx.on(
     'ivory:galley-action',
     (ev: {
+      readonly kind?: string
       readonly action?: string
       readonly cwd?: string
       readonly sessionId?: string
       readonly packetId?: string
+      readonly annotationId?: string
       readonly noteBody?: string
       readonly reason?: string
     }) => {
       if (!ev || typeof ev !== 'object') return
       try {
-        if (ev.action === 'proposal-rejected' || ev.action === 'proposal_reject') {
+        const kind = ev.kind ?? ev.action ?? ''
+        if (kind === 'proposal-rejected' || kind === 'proposal_reject') {
           service.recordStethoscope({
             kind: 'proposal_reject',
             course: ev.cwd ? sanitizeCourseSlug(ev.cwd) : 'unknown',
@@ -217,20 +278,25 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
         }
 
         if (
-          (ev.action === 'annotation-resolved' || ev.action === 'annotation_resolve') &&
+          (kind === 'annotation-approved' || kind === 'annotation-resolved' || kind === 'annotation_resolve') &&
           service.getMode() !== 'off' &&
-          typeof ev.noteBody === 'string' &&
-          ev.noteBody.trim().length >= 8 &&
           ev.cwd
         ) {
-          service.remember({
-            rule: ev.noteBody.trim(),
-            course: sanitizeCourseSlug(ev.cwd),
-            sessionId: ev.sessionId ?? 'ui',
-            act: 'approved_principle',
-            actor: 'human',
-            packetId: ev.packetId,
-          })
+          const text =
+            (typeof ev.noteBody === 'string' && ev.noteBody.trim()) ||
+            (ev.packetId && ev.annotationId
+              ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId)
+              : '')
+          if (text.length >= 8) {
+            service.remember({
+              rule: text,
+              course: sanitizeCourseSlug(ev.cwd),
+              sessionId: ev.sessionId ?? 'ui',
+              act: 'approved_principle',
+              actor: 'human',
+              packetId: ev.packetId,
+            })
+          }
         }
       } catch {
         /* passive observer must never throw */

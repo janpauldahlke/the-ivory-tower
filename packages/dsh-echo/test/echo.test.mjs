@@ -279,16 +279,22 @@ test('Cordis host face: regisseur tail tools, KV-safe agent/pre-step, passive ob
     assert.equal(d1.messages.length, 1)
     assert.equal(d1.messages[0].source.kind, 'dsh-echo')
 
-    // Pre-step Step 2 (steady state): splices 0 messages!
-    const d2 = await preStep(
-      {
-        agent: { sessionId: 's-host-2', session: { header: { cwd: '/tmp/IvoryTower/Courses/politik-10' } } },
-        messages: [{ role: 'user', content: 'Erstelle mir ein Arbeitsblatt zu Art. 1 GG.' }],
-        turn: 1,
-      },
-      async () => ({ kind: 'enter', messages: [] }),
-    )
-    assert.equal(d2.messages.length, 0)
+    // Pre-step Step 2..5 (same turn, even with synthetic dsh-galley delta): splices 0 messages & never ticks missStreak!
+    for (let step = 2; step <= 5; step++) {
+      const dNext = await preStep(
+        {
+          agent: { sessionId: 's-host-2', session: { header: { cwd: '/tmp/IvoryTower/Courses/politik-10' } } },
+          messages: [
+            { role: 'user', content: 'Erstelle mir ein Arbeitsblatt zu Art. 1 GG.' },
+            { role: 'user', content: '[dsh-galley · rev 3]', source: { kind: 'dsh-galley' } },
+          ],
+          turn: 1,
+          step,
+        },
+        async () => ({ kind: 'enter', messages: [] }),
+      )
+      assert.equal(dNext.messages.length, 0)
+    }
 
     // Passive observer: proposal-rejected (kebab-case DSH event) MUST go to stethoscope.jsonl, NEVER traces.jsonl
     const galleyAction = listeners.get('ivory:galley-action')[0]
