@@ -1916,16 +1916,24 @@ function blockTypst(block, index, assets, taskNum, locale) {
         left.push(`#text(size: 9pt, fill: luma(110), ${typString(pStr.namePrefix + nameVal)})`);
       }
       const leftBox = `[${left.length ? `${left.join("#linebreak()")}#linebreak()` : ""}]`;
+      const rightMaxLen = Math.max(
+        0,
+        f.fach?.length ?? 0,
+        f.klasse?.length ?? 0,
+        f.meta?.length ?? 0,
+        f.datum?.length ?? 0
+      );
+      const wideMeta = rightMaxLen > 28;
       const hdrSlot = block.slot;
       if (hdrSlot?.asset && (hdrSlot.mode === "media-right" || hdrSlot.mode === "media-left")) {
         const crestW = hdrSlot.asset.widthCm ?? 1.8;
         const crestImg = `[${mediaImage(assets, hdrSlot.asset.id, crestW)}]`;
-        const bannerRow = hdrSlot.mode === "media-left" ? `#grid(columns: (${crestW}cm, 1fr, auto), column-gutter: 10pt, align: (horizon, top, top))${crestImg}${leftBox}${right}` : `#grid(columns: (1fr, auto, ${crestW}cm), column-gutter: 10pt, align: (top, top, horizon))${leftBox}${right}${crestImg}`;
+        const bannerRow = hdrSlot.mode === "media-left" ? `#grid(columns: (${crestW}cm, ${wideMeta ? "3fr, 2fr" : "1fr, auto"}), column-gutter: 10pt, align: (horizon, top, ${wideMeta ? "top + right" : "top"}))${crestImg}${leftBox}${right}` : `#grid(columns: (${wideMeta ? "3fr, 2fr" : "1fr, auto"}, ${crestW}cm), column-gutter: 10pt, align: (top, ${wideMeta ? "top + right" : "top"}, horizon))${leftBox}${right}${crestImg}`;
         lines.push(bannerRow, `#rect(width: 100%, height: 0.6pt, fill: luma(170))`);
         return lines.join("\n");
       }
       lines.push(
-        `#grid(columns: (1fr, auto), column-gutter: 12pt, align: (top, top))${leftBox}${right}`,
+        `#grid(columns: (${wideMeta ? "3fr, 2fr" : "1fr, auto"}), column-gutter: 12pt, align: (top, ${wideMeta ? "top + right" : "top"}))${leftBox}${right}`,
         `#rect(width: 100%, height: 0.6pt, fill: luma(170))`
       );
       break;

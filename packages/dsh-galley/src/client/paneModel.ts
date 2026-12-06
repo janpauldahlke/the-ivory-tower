@@ -206,6 +206,7 @@ export interface BlockDraftBuffer {
   // Editable fields across the 8 block types:
   markup: string
   headerFields: { titel: string; subtitle: string; fach: string; klasse: string; datum: string; name: string }
+  headerUsesNeutralMeta: boolean
   headerShowNameLine: boolean
   headingLevel: 1 | 2 | 3
   headingNumbered: boolean
@@ -230,6 +231,7 @@ export function blockToDraftBuffer(block: Block): BlockDraftBuffer {
     conflict: false,
     markup: '',
     headerFields: { titel: '', subtitle: '', fach: '', klasse: '', datum: '', name: '' },
+    headerUsesNeutralMeta: false,
     headerShowNameLine: true,
     headingLevel: 1,
     headingNumbered: false,
@@ -247,11 +249,12 @@ export function blockToDraftBuffer(block: Block): BlockDraftBuffer {
 
   switch (block.type) {
     case 'header':
+      base.headerUsesNeutralMeta = !block.fields?.klasse && Boolean(block.fields?.meta)
       base.headerFields = {
         titel: block.fields?.titel ?? '',
         subtitle: block.fields?.subtitle ?? '',
         fach: block.fields?.fach ?? '',
-        klasse: block.fields?.klasse ?? '',
+        klasse: block.fields?.klasse ?? block.fields?.meta ?? '',
         datum: block.fields?.datum ?? '',
         name: block.fields?.name ?? '',
       }
@@ -360,8 +363,14 @@ export function draftBufferToPatch(draft: BlockDraftBuffer): Record<string, unkn
       const f: Record<string, string> = {
         titel: draft.headerFields.titel,
         fach: draft.headerFields.fach,
-        klasse: draft.headerFields.klasse,
         datum: draft.headerFields.datum,
+      }
+      if (draft.headerUsesNeutralMeta) {
+        if (draft.headerFields.klasse.trim().length > 0) {
+          f.meta = draft.headerFields.klasse
+        }
+      } else {
+        f.klasse = draft.headerFields.klasse
       }
       if (draft.headerFields.subtitle.trim().length > 0) {
         f.subtitle = draft.headerFields.subtitle

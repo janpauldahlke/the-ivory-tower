@@ -458,6 +458,7 @@ function blockToDraftBuffer(block) {
     conflict: false,
     markup: "",
     headerFields: { titel: "", subtitle: "", fach: "", klasse: "", datum: "", name: "" },
+    headerUsesNeutralMeta: false,
     headerShowNameLine: true,
     headingLevel: 1,
     headingNumbered: false,
@@ -474,11 +475,12 @@ function blockToDraftBuffer(block) {
   };
   switch (block.type) {
     case "header":
+      base.headerUsesNeutralMeta = !block.fields?.klasse && Boolean(block.fields?.meta);
       base.headerFields = {
         titel: block.fields?.titel ?? "",
         subtitle: block.fields?.subtitle ?? "",
         fach: block.fields?.fach ?? "",
-        klasse: block.fields?.klasse ?? "",
+        klasse: block.fields?.klasse ?? block.fields?.meta ?? "",
         datum: block.fields?.datum ?? "",
         name: block.fields?.name ?? ""
       };
@@ -550,9 +552,15 @@ function draftBufferToPatch(draft) {
       const f = {
         titel: draft.headerFields.titel,
         fach: draft.headerFields.fach,
-        klasse: draft.headerFields.klasse,
         datum: draft.headerFields.datum
       };
+      if (draft.headerUsesNeutralMeta) {
+        if (draft.headerFields.klasse.trim().length > 0) {
+          f.meta = draft.headerFields.klasse;
+        }
+      } else {
+        f.klasse = draft.headerFields.klasse;
+      }
       if (draft.headerFields.subtitle.trim().length > 0) {
         f.subtitle = draft.headerFields.subtitle;
       }
