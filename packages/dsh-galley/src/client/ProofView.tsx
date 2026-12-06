@@ -581,7 +581,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
           minHeight: 0,
           overflowY: 'auto',
           overflowX: 'auto',
-          padding: '16px 14px 76px',
+          padding: '16px 5% 76px',
           background: 'var(--ivory-desk, #EFE9DF)',
           display: 'flex',
           flexDirection: 'column',
@@ -632,7 +632,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
           const total = activeProof?.pages ?? decodedPages.length
           const dims = activeProof?.perPage?.[idx] ?? { wPt: 595, hPt: 842 }
           const isLandscapePage = dims.wPt > dims.hPt
-          const baseMaxWidth = isLandscapePage ? 720 : 600
+          const baseMaxWidth = isLandscapePage ? 1160 : 940
           const isLastPage = idx === total - 1
           const overflowText = isLastPage
             ? formatOverflowBanner(activeProof?.overflowLinesOnLastPage ?? 0, targetPages)
