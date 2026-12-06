@@ -10,18 +10,20 @@
 
 <p align="center">
   <a href="https://the-ivory-tower.app"><img src="https://img.shields.io/badge/Website-the--ivory--tower.app-3D6B4F?style=flat" alt="Website" /></a>
+  <a href="https://github.com/janpauldahlke/the-ivory-tower/releases/latest"><img src="https://img.shields.io/github/v/release/janpauldahlke/the-ivory-tower?color=3D6B4F&amp;label=Desktop%20App" alt="Desktop Release" /></a>
   <a href="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml"><img src="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/the-ivory-tower"><img src="https://img.shields.io/npm/v/the-ivory-tower?color=3D6B4F&amp;label=npm" alt="npm version" /></a>
+  <a href="https://ko-fi.com/janpauldahlke"><img src="https://img.shields.io/badge/Ko--fi-Support-57534E?style=flat" alt="Support on Ko-fi" /></a>
 </p>
 
 <p align="center">
   <a href="https://the-ivory-tower.app"><strong>Website &amp; Video Demos</strong></a> ·
+  <a href="#download-desktop-app-v026"><strong>Download (macOS · Linux · Windows)</strong></a> ·
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#architecture-overview">Architecture</a> ·
   <a href="#the-eleven-monorepo-packages">Packages</a> ·
   <a href="#quickstart">Quickstart</a> ·
-  <a href="#studio-laws">Studio Laws</a> ·
-  <a href="#typescript-seam-contracts-the-ivory-tower026">SDK &amp; Contracts</a>
+  <a href="#studio-laws">Studio Laws</a>
 </p>
 
 ---
@@ -119,6 +121,18 @@ All `10` runtime Studio organs and `1` shared build-tooling package live togethe
 
 ## Quickstart
 
+### Download Desktop App (`v0.2.6`)
+
+Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/tag/v0.2.6) — no Node.js, Python, or CLI required:
+
+| Platform | Installer | Direct Download |
+|---|---|---|
+| **macOS** (Apple Silicon M1–M4) | `.dmg` (`405 MB`) | [IvoryTower-0.2.6-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-mac-arm64.dmg) |
+| **Linux** (x86_64) | `.AppImage` (`338 MB`) | [IvoryTower-0.2.6-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-linux-x86_64.AppImage) |
+| **Windows** (Windows 10 & 11, x64) | `.exe` (`345 MB`) | [IvoryTower-0.2.6-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-win-x64.exe) |
+
+Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
+
 ### Run the Full Studio From This Monorepo
 
 Prerequisites: Node.js `>= 20` (`24+` recommended for `dsh` host), `pnpm` `11+`, and `dsh` (`@deepseek-ai/dsh` `0.2.2-rc.5`) on your `PATH`.
@@ -131,7 +145,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.6`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS; Windows `.exe` target configured for `v0.3` — zero local Node, Python, or CLI required for end users):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.6`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, `.AppImage` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio brick tarballs
