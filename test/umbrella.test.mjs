@@ -28,7 +28,7 @@ describe('the-ivory-tower umbrella package', () => {
     ])
 
     const galley = getStudioOrgan('dsh-galley')
-    assert.equal(galley?.version, '0.2.9')
+    assert.equal(galley?.version, '0.2.10')
     assert.equal(galley?.serviceKey, 'galley')
     const morgue = getStudioOrgan('dsh-morgue')
     assert.equal(morgue?.version, '0.1.0')

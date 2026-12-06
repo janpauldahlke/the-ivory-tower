@@ -56,7 +56,7 @@ after(() => {
 })
 
 test('CR-002: VERSION is >= 0.2.5', () => {
-  assert.match(VERSION, /^0\.2\.[5-9]$|^0\.[3-9]\./)
+  assert.match(VERSION, /^0\.2\.([5-9]|\d{2,})$|^0\.[3-9]\./)
 })
 
 test('CR-002.1: ctx.galley.runPreflight runs built-ins + registered hooks', () => {

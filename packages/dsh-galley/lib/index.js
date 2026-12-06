@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-galley";
-var VERSION = "0.2.9";
+var VERSION = "0.2.10";
 var HEALTH_ROUTE = "/api/galley/health";
 var STATE_ROUTE = "/api/galley/state";
 var EDIT_ROUTE = "/api/galley/edit";
