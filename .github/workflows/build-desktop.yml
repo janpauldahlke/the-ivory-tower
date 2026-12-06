@@ -9,6 +9,7 @@ on:
         type: string
   push:
     tags:
+      - 'v*'
       - 'desktop-v*'
 
 permissions:
@@ -93,9 +94,62 @@ jobs:
             "$APP_BUNDLE/Contents/MacOS/Ivory Tower"
           rm -rf "$SMOKE_DIR"
 
+      - name: Verify Windows unpacked bundle integrity
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $unpacked = "apps/ivory-desktop/dist/win-unpacked"
+          foreach ($p in @(
+            "$unpacked/Ivory Tower.exe",
+            "$unpacked/resources/dsh-cli/node_modules/@deepseek-ai/dsh/lib/bin.js",
+            "$unpacked/resources/studio-seed/.studio-bundle-stamp"
+          )) {
+            if (-not (Test-Path $p)) {
+              Write-Error "Missing expected Windows bundle file: $p"
+              exit 1
+            }
+          }
+          Get-ChildItem apps/ivory-desktop/dist/*.exe | Select-Object Name, Length
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
         with:
           name: IvoryTower-${{ matrix.label }}
           path: ${{ matrix.artifact_glob }}
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release (${{ github.ref_name }})
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all OS installer artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          ls -lh
+          sha256sum *.AppImage *.dmg *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "The Ivory Tower $TAG" \
+              --generate-notes \
+              --latest
+          fi
