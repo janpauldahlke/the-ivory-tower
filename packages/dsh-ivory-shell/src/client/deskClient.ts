@@ -629,6 +629,26 @@ function getSidebarRight(ctx: Context): ClientSidebarRightServiceLike | undefine
   return safeClientGet<ClientSidebarRightServiceLike>(ctx, 'sidebarRight')
 }
 
+export function getClientLayoutService(ctx: Context): {
+  selectPanel?: (panelId: string | null) => void
+  toggleSidebar?: () => void
+  openRightbar?: (track: boolean, fullscreen: boolean) => void
+  closeRightbar?: () => void
+} | null {
+  try {
+    return (
+      safeClientGet<{
+        selectPanel?: (panelId: string | null) => void
+        toggleSidebar?: () => void
+        openRightbar?: (track: boolean, fullscreen: boolean) => void
+        closeRightbar?: () => void
+      }>(ctx, 'layout') ?? null
+    )
+  } catch {
+    return null
+  }
+}
+
 export function restoreMainConversationPanel(ctx: Context): void {
   try {
     safeClientGet<ClientLayoutServiceLike>(ctx, 'layout')?.selectPanel?.(null)

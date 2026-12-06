@@ -3707,6 +3707,16 @@ function GalleyBody(props = {}) {
     const q = withCwdQuery(`${DOWNLOAD_ROUTE}?path=${encodeURIComponent(relPath)}`, sessionCwd);
     return q;
   };
+  const activePacketIdForCollapse = activeData?.packetId ?? null;
+  (0, import_react4.useEffect)(() => {
+    if (!activePacketIdForCollapse) return;
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      try {
+        window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
+      } catch {
+      }
+    }
+  }, [activePacketIdForCollapse]);
   const isDeUi = activeData?.locale === "de" || typeof document !== "undefined" && Boolean(document.documentElement?.lang?.toLowerCase().startsWith("de"));
   const ui = getGalleyStrings(isDeUi ? "de" : "en").ui;
   const handleRevealExportFolder = async (relPath) => {

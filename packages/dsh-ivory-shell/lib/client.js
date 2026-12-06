@@ -1490,6 +1490,13 @@ function getWorkspacesService(ctx) {
 function getSidebarRight(ctx) {
   return safeClientGet(ctx, "sidebarRight");
 }
+function getClientLayoutService(ctx) {
+  try {
+    return safeClientGet(ctx, "layout") ?? null;
+  } catch {
+    return null;
+  }
+}
 function restoreMainConversationPanel(ctx) {
   try {
     safeClientGet(ctx, "layout")?.selectPanel?.(null);
@@ -2618,7 +2625,7 @@ function createStatusBar(ctx, deskStore) {
       try {
         const frame = document.querySelector("[data-rightbar-col]")?.parentElement;
         const alreadyCollapsed = frame?.hasAttribute("data-sidebar-collapsed");
-        const layout = ctx?.layout;
+        const layout = getClientLayoutService(ctx);
         if (!alreadyCollapsed && layout && typeof layout.toggleSidebar === "function") {
           layout.toggleSidebar();
         }
@@ -2655,7 +2662,7 @@ function createStatusBar(ctx, deskStore) {
     }, [ctx]);
     const setLayoutPreset = (preset) => {
       try {
-        const layout = ctx?.layout;
+        const layout = getClientLayoutService(ctx);
         if (preset === "fullscreen") {
           setPaperFocus(true);
           openRightTabSafe(ctx, activeOrgan);

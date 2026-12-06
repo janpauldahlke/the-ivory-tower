@@ -442,6 +442,19 @@ export function GalleyBody(props: {
     return q
   }
 
+  // Auto-collapse left sidebar whenever a Galley packet opens in the center workbench
+  const activePacketIdForCollapse = activeData?.packetId ?? null
+  useEffect(() => {
+    if (!activePacketIdForCollapse) return
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('ivory:focus-paper-edit'))
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [activePacketIdForCollapse])
+
   const isDeUi =
     activeData?.locale === 'de' ||
     (typeof document !== 'undefined' &&

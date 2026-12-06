@@ -12,6 +12,7 @@ import type { DeskDocumentSummary, LiveStageActivity, LiveStageOrgan } from '../
 import {
   UI_ZOOM_FACTORS,
   applyUiZoomFactor,
+  getClientLayoutService,
   getIvoryDesktopBridge,
   readStoredZoomFactor,
   syncCourseTitleToDesktop,
@@ -417,7 +418,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       try {
         const frame = document.querySelector('[data-rightbar-col]')?.parentElement
         const alreadyCollapsed = frame?.hasAttribute('data-sidebar-collapsed')
-        const layout = (ctx as any)?.layout
+        const layout = getClientLayoutService(ctx)
         if (!alreadyCollapsed && layout && typeof layout.toggleSidebar === 'function') {
           layout.toggleSidebar()
         }
@@ -460,7 +461,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
 
     const setLayoutPreset = (preset: 'workbench-70' | 'workbench-50' | 'fullscreen') => {
       try {
-        const layout = (ctx as any)?.layout
+        const layout = getClientLayoutService(ctx)
         if (preset === 'fullscreen') {
           setPaperFocus(true)
           openRightTabSafe(ctx, activeOrgan)
