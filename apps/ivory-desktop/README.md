@@ -1,6 +1,6 @@
 # Ivory Tower Desktop (`apps/ivory-desktop`)
 
-Zero-fork Electron desktop wrapper (`v0.2.5`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **10 Ivory Tower Studio organs** into a single self-contained desktop application (`.AppImage` on Linux, Apple Silicon `.dmg` on macOS; Windows `.exe` target configured for `v0.3`).
+Zero-fork Electron desktop wrapper (`v0.2.6`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **10 Ivory Tower Studio organs** into a single self-contained desktop application (`.AppImage` on Linux, Apple Silicon `.dmg` on macOS; Windows `.exe` target configured for `v0.3`).
 
 ## Architecture
 
@@ -18,6 +18,6 @@ Zero-fork Electron desktop wrapper (`v0.2.5`) packaging **`@deepseek-ai/dsh@0.2.
 pnpm run desktop:stage                         # stage @deepseek-ai/dsh + all 10 Studio bundles
 pnpm run desktop:smoke                         # automated headless E2E verification across all 6 Studio HTTP health organs
 pnpm run desktop:dev                           # launch interactive Studio desktop window from staged source
-pnpm run desktop:package:linux                 # build standalone IvoryTower-0.2.5-linux-x86_64.AppImage in apps/ivory-desktop/dist/
-pnpm --filter ivory-desktop run package:mac    # build Apple Silicon IvoryTower-0.2.5-mac-arm64.dmg (run on macOS arm64)
+pnpm run desktop:package:linux                 # build standalone IvoryTower-0.2.6-linux-x86_64.AppImage in apps/ivory-desktop/dist/
+pnpm --filter ivory-desktop run package:mac    # build Apple Silicon IvoryTower-0.2.6-mac-arm64.dmg (run on macOS arm64)
 ```

@@ -19,7 +19,7 @@
   <a href="#the-eleven-monorepo-packages">Packages</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#studio-laws">Studio Laws</a> ·
-  <a href="#typescript-seam-contracts-the-ivory-tower025">SDK &amp; Contracts</a>
+  <a href="#typescript-seam-contracts-the-ivory-tower026">SDK &amp; Contracts</a>
 </p>
 
 ---
@@ -129,7 +129,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.5`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS; Windows `.exe` target configured for `v0.3` — zero local Node, Python, or CLI required for end users):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.6`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.AppImage` on Linux, `.dmg` on Apple Silicon macOS; Windows `.exe` target configured for `v0.3` — zero local Node, Python, or CLI required for end users):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio brick tarballs
@@ -168,7 +168,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.5`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.2.6`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`) alongside the frozen `10`-organ Studio manifest:
 
