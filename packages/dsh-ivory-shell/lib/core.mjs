@@ -864,21 +864,10 @@ function buildIvoryStylesheet() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 10px 14px;
+  padding: 10px 10px 14px;
   font-family: var(--ivory-font-sans);
   color: var(--ivory-ink);
   font-size: 13px;
-}
-
-/* Give the top brand/collapse row clean breathing room above "+ Neue Sitzung" */
-[data-sidebar-collapsed="false"] .ivory-brand-name,
-.ivory-brand-name {
-  margin-bottom: 2px;
-}
-
-aside button[data-testid="new-session-button"],
-[class*="newSession"] {
-  margin-top: 6px !important;
 }
 
 .ivory-shelf-collapsed {
