@@ -19,6 +19,9 @@ Canonical workflow rules for all `packages/dsh-*` organs inside `the-ivory-tower
    - `packages/<pkg>/lib/` is tracked in git so git/tarball installs work cleanly, while hidden from Cursor search via `.cursorignore`.
    - Always rebuild (`pnpm --filter <pkg> run build`) before committing `src/` changes so `lib/` stays byte-synced with `src/`.
    - Always pack workspace packages via **`pnpm pack`** (`pnpm start` and `./scripts/boot-3090.sh` do this automatically).
+6. **Shared Host Kit (`the-ivory-tower/host-kit`) & Fail-Open ≠ Fail-Silent:**
+   - Never copy-paste `safeGet`, `withOptionalService`, `sendJson`, `readJsonBody`, or bare `catch { /* ignore */ }` observer blocks across organs. Import them from **`the-ivory-tower/host-kit`** (`lib/host-kit.{js,d.ts}`) via `devDependencies: { "the-ivory-tower": "workspace:*" }` (`esbuild` inlines them at build time so published npm tarballs stay zero-runtime-dep).
+   - Passive Cordis observers and isolated peer hooks must stay fail-open while recording faults through `createObserverErrorTracker(ctx, PLUGIN)` and exposing `{ observerErrors, lastObserverError }` on `/api/*/health`.
 
 ---
 
@@ -34,7 +37,7 @@ pnpm --filter dsh-my-leaf test
 ```
 - Creates `packages/dsh-my-leaf/` wired to `"dsh-build-tools": "workspace:*"`, `"repository": { "url": "git+https://github.com/janpauldahlke/the-ivory-tower.git", "directory": "packages/dsh-my-leaf" }`, and `.cursor/rules/dsh-my-leaf.mdc`.
 - Commit normally at the monorepo root: `git add packages/dsh-my-leaf .cursor/rules/dsh-my-leaf.mdc pnpm-lock.yaml && git commit -m "feat(my-leaf): scaffold M0 package"`.
-- *(Optional)* To include the new leaf in the local `:3088` Studio launcher, append `dsh-my-leaf` to `STUDIO_RUNTIME_BRICKS` in [`scripts/start-studio.sh`](../../scripts/start-studio.sh).
+- *(Optional)* To include the new leaf in the Studio runtime, register it once in `STUDIO_ORGANS` inside [`lib/index.js`](../../lib/index.js) — `scripts/start-studio.sh`, `apps/ivory-desktop/scripts/stage-runtime.mjs`, and `scripts/verify-conformance.mjs` all derive their organ list directly from `lib/index.js`.
 
 ### B. Publish a New or Updated Leaf to npm (`pnpm --filter <pkg> publish`)
 > **CRITICAL:** Always use **`pnpm --filter <pkg> publish`** (NEVER plain `npm publish`!). `pnpm publish` automatically rewrites `"dsh-build-tools": "workspace:*"` → `"0.2.0"` inside the published tarball manifest, whereas `npm publish` leaves `"workspace:*"` broken on npm!

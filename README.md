@@ -186,7 +186,7 @@ dsh plugin --profile web add \
 
 ## TypeScript Seam Contracts (`the-ivory-tower@0.2.7`)
 
-The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`) alongside the frozen `10`-organ Studio manifest:
+The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `10`-organ Studio manifest:
 
 ```sh
 npm install the-ivory-tower
