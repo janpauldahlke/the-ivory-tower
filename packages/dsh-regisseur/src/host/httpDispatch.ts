@@ -4,6 +4,12 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
+  JsonBodyError,
+  readJsonBody as readSharedJsonBody,
+  sendJson,
+  type ObserverErrorSnapshot,
+} from 'the-ivory-tower/host-kit'
+import {
   API_ROUTES,
   PLUGIN,
   VERSION,
@@ -30,15 +36,7 @@ class HttpBodyError extends Error {
   }
 }
 
-export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
-  const body = JSON.stringify(payload)
-  res.writeHead(statusCode, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(body, 'utf8'),
-  })
-  res.end(body)
-}
+export { sendJson }
 
 export function sendApiError(
   res: ServerResponse,
@@ -54,40 +52,21 @@ export async function readJsonBody(
   req: IncomingMessage,
   opts?: { allowEmpty?: boolean },
 ): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = []
-  let totalBytes = 0
-
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
-    totalBytes += buf.length
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
+  try {
+    return await readSharedJsonBody(req, {
+      maxBytes: MAX_JSON_BODY_BYTES,
+      allowEmpty: opts?.allowEmpty,
+    })
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
       throw new HttpBodyError(
-        413,
-        'REGISSEUR_PAYLOAD_TOO_LARGE',
-        `Request body exceeds ${MAX_JSON_BODY_BYTES} bytes`,
+        err.statusCode,
+        err.code === 'PAYLOAD_TOO_LARGE' ? 'REGISSEUR_PAYLOAD_TOO_LARGE' : 'REGISSEUR_INVALID_JSON',
+        err.message,
       )
     }
-    chunks.push(buf)
+    throw err
   }
-
-  const raw = Buffer.concat(chunks).toString('utf8').trim()
-  if (raw.length === 0) {
-    if (opts?.allowEmpty) return {}
-    throw new HttpBodyError(400, 'REGISSEUR_INVALID_JSON', 'Request body must not be empty')
-  }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    throw new HttpBodyError(400, 'REGISSEUR_INVALID_JSON', 'Malformed JSON body')
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new HttpBodyError(400, 'REGISSEUR_INVALID_JSON', 'JSON body must be a plain object')
-  }
-
-  return parsed as Record<string, unknown>
 }
 
 export interface RegisseurHttpDeps {
@@ -95,6 +74,7 @@ export interface RegisseurHttpDeps {
   readonly getTailToolCount: () => number
   readonly getProviders: () => readonly string[]
   readonly defaultCwd?: string
+  readonly getObserverHealth?: () => ObserverErrorSnapshot
 }
 
 export interface RegisseurRouteHandlers {
@@ -128,12 +108,14 @@ export function createRegisseurHttpHandlers(deps: RegisseurHttpDeps): RegisseurR
       sendApiError(res, 405, 'REGISSEUR_METHOD_NOT_ALLOWED', 'Only GET is supported on /health')
       return
     }
+    const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null }
     const payload: HealthPayload = {
       ok: true,
       plugin: PLUGIN,
       version: VERSION,
       tailToolCount: deps.getTailToolCount(),
       providers: deps.getProviders(),
+      ...obs,
     }
     sendJson(res, 200, payload)
   }

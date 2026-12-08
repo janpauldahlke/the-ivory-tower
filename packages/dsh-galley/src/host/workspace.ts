@@ -55,6 +55,15 @@ export function getSessionActivePacket(
   return getOrCreateStoreByRoot(root).getSessionPacket(sid)
 }
 
+export function getPacketActiveSession(
+  root: string,
+  packetId: string | null | undefined,
+): string | null {
+  const pid = packetId?.trim()
+  if (!pid || !root) return null
+  return getOrCreateStoreByRoot(root).getPacketSessionId(pid)
+}
+
 export function getSessionExportFolder(
   root: string,
   sessionId: string | null | undefined,

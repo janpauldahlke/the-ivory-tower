@@ -237,12 +237,16 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
       })
     }
 
-    const handleSelectDocument = (packetId: string): void => {
+    const handleSelectDocument = (packetId: string, boundSessionId?: string | null): void => {
       restoreMainConversationPanel(ctx)
+      const targetSessionId = boundSessionId || runtime.activeSessionId
+      if (boundSessionId && boundSessionId !== runtime.activeSessionId) {
+        void openCourseConversation(ctx, boundSessionId)
+      }
       if (!runtime.isTurnBusy && runtime.activeCwd) {
         void deskStore.selectPacket({
           cwd: runtime.activeCwd,
-          sessionId: runtime.activeSessionId,
+          sessionId: targetSessionId,
           packetId,
         })
       }
@@ -445,7 +449,7 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
                   className="ivory-shelf-item"
                   data-testid={`ivory-doc-${doc.id}`}
                   data-active={doc.id === desk.activePacketId ? 'true' : 'false'}
-                  onClick={() => handleSelectDocument(doc.id)}
+                  onClick={() => handleSelectDocument(doc.id, doc.sessionId)}
                 >
                   <span className="ivory-dot" data-status={doc.statusDot}>
                     {STATUS_DOT_GLYPHS[doc.statusDot]}

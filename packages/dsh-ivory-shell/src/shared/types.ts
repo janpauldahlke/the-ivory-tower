@@ -101,6 +101,7 @@ export interface DeskDocumentSummary {
   readonly staleCount: number
   readonly targetPages: number | null
   readonly reviewMode: 'auto' | 'review'
+  readonly sessionId?: string | null
 }
 
 export interface DeskSnapshotPayload {
@@ -223,6 +224,7 @@ export interface GalleyServiceLike {
   listTemplates(cwd?: string): GalleyTemplateBlueprintLike[]
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
+  getPacketSessionId?(cwd: string | undefined, packetId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
   getSessionExportFolder?(cwd: string | undefined, sessionId: string): string | null
 }

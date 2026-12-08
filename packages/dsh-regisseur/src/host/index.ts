@@ -13,6 +13,7 @@ import type {
   ToolsServiceLike,
   WebServerServiceLike,
 } from '@deepseek-ai/cordis'
+import { createObserverErrorTracker, safeGet, withOptionalService } from 'the-ivory-tower/host-kit'
 import {
   API_ROUTES,
   Bm25ToolCatalog,
@@ -71,39 +72,6 @@ export {
   resolveRegisseurConfig,
 }
 export type { RegisseurConfig, RegisseurLiveActivity, RegisseurService }
-
-function safeGet<T>(ctx: Context, key: string): T | undefined {
-  try {
-    const direct = (ctx as Record<string, unknown>)[key] as T | undefined
-    if (direct !== undefined) return direct
-  } catch {
-    /* Cordis proxy trap when service is absent */
-  }
-  try {
-    if (typeof ctx.get === 'function') {
-      return ctx.get<T>(key)
-    }
-  } catch {
-    /* ignore */
-  }
-  return undefined
-}
-
-function withOptionalService<T extends object>(
-  ctx: Context,
-  serviceName: string,
-  fn: (innerCtx: Context, svc: T) => void,
-): void {
-  if (typeof ctx.inject === 'function') {
-    ctx.inject([serviceName], (innerCtx) => {
-      const svc = safeGet<T>(innerCtx, serviceName)
-      if (svc) fn(innerCtx, svc)
-    })
-  } else {
-    const svc = safeGet<T>(ctx, serviceName)
-    if (svc) fn(ctx, svc)
-  }
-}
 
 function renderJson(_args: unknown, value: unknown) {
   return [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value) }]
@@ -314,6 +282,8 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       }
     }
 
+    const observerErrors = createObserverErrorTracker(ctx, PLUGIN)
+
     const hooksDeps = {
       config,
       catalog,
@@ -334,6 +304,9 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       },
       onRepairSteer: () => {
         repairSteers += 1
+      },
+      onObserverError: (site: string, err: unknown) => {
+        observerErrors.record(site, err)
       },
     }
 
@@ -731,6 +704,7 @@ export function apply(ctx: Context, rawConfig?: RegisseurConfig): void {
       service,
       getTailToolCount: () => catalog.countTools(),
       getProviders: () => catalog.listProviderIds(),
+      getObserverHealth: () => observerErrors.snapshot(),
     })
 
     withOptionalService<WebServerServiceLike>(ctx, 'webServer', (innerCtx, webServer) => {

@@ -449,6 +449,12 @@ export interface HealthPayload {
   readonly version: string
   readonly tailToolCount: number
   readonly providers: readonly string[]
+  readonly observerErrors?: number
+  readonly lastObserverError?: {
+    readonly at: string
+    readonly site: string
+    readonly message: string
+  } | null
 }
 
 export interface StatePayload {

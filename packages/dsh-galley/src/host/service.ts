@@ -20,7 +20,12 @@ import { getGalleyStrings } from '../shared/i18n.ts'
 import { parseInlines } from '../shared/inlineMarkup.ts'
 import { normalizeWebpAsset, probeImageDimensions } from './docx.ts'
 import { StoreError, allocateBlockId, hashBlock, validateProvenance, type GalleyStore } from './store.ts'
-import { getSessionActivePacket, getStoreForCwd, setSessionActivePacket } from './workspace.ts'
+import {
+  getPacketActiveSession,
+  getSessionActivePacket,
+  getStoreForCwd,
+  setSessionActivePacket,
+} from './workspace.ts'
 
 export const BUILTIN_TEMPLATES: GalleyTemplateBlueprint[] = [
   {
@@ -205,6 +210,7 @@ export interface GalleyService {
   ): GalleyHousekeepingReceipt
   getStore(cwd?: string): GalleyStore
   getSessionPacketId(cwd: string | undefined, sessionId: string): PacketId | null
+  getPacketSessionId(cwd: string | undefined, packetId: PacketId): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: PacketId): void
   getSessionExportFolder(cwd: string | undefined, sessionId: string): string | null
 }
@@ -693,6 +699,10 @@ export class GalleyServiceRegistry {
       getSessionPacketId: (cwd, sessionId) => {
         const { root } = getStoreForCwd(cwd)
         return getSessionActivePacket(root, sessionId)
+      },
+      getPacketSessionId: (cwd, packetId) => {
+        const { root } = getStoreForCwd(cwd)
+        return getPacketActiveSession(root, packetId)
       },
       setSessionPacketId: (cwd, sessionId, packetId) => {
         const { store, root } = getStoreForCwd(cwd)

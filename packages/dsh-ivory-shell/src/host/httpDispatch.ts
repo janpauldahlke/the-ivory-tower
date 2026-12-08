@@ -8,6 +8,11 @@ import * as fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import {
+  JsonBodyError,
+  readJsonBody as readSharedJsonBody,
+  sendJson,
+} from 'the-ivory-tower/host-kit'
+import {
   API_ROUTES,
   CourseStoreError,
   DiagnosticError,
@@ -46,15 +51,7 @@ class RequestBodyError extends Error {
   }
 }
 
-export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
-  const body = JSON.stringify(payload)
-  res.writeHead(statusCode, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(body, 'utf8'),
-  })
-  res.end(body)
-}
+export { sendJson }
 
 export function sendApiError(
   res: ServerResponse,
@@ -70,39 +67,18 @@ export async function readJsonBody(
   req: IncomingMessage,
   maxBytes: number = MAX_JSON_BODY_BYTES,
 ): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = []
-  let totalBytes = 0
-
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
-    totalBytes += buf.length
-    if (totalBytes > maxBytes) {
+  try {
+    return await readSharedJsonBody(req, { maxBytes, allowEmpty: false })
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
       throw new RequestBodyError(
-        413,
-        'PAYLOAD_TOO_LARGE',
-        `Request body exceeds ${maxBytes} bytes`,
+        err.statusCode,
+        err.code === 'PAYLOAD_TOO_LARGE' ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
+        err.message,
       )
     }
-    chunks.push(buf)
+    throw err
   }
-
-  const raw = Buffer.concat(chunks).toString('utf8').trim()
-  if (raw.length === 0) {
-    throw new RequestBodyError(400, 'INVALID_JSON', 'Request body must not be empty')
-  }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    throw new RequestBodyError(400, 'INVALID_JSON', 'Malformed JSON body')
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new RequestBodyError(400, 'INVALID_JSON', 'JSON body must be an object')
-  }
-
-  return parsed as Record<string, unknown>
 }
 
 export interface IvoryHttpDispatcherDeps {

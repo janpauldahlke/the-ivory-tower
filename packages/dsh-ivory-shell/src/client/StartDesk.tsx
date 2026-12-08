@@ -12,6 +12,7 @@ import { STATUS_DOT_GLYPHS, pickLocalized, translate } from '../shared/i18n.ts'
 import type { StarterTaskCard } from '../shared/types.ts'
 import {
   type IvoryDeskStore,
+  openCourseConversation,
   openRightTabSafe,
   startNewCourseSession,
   syncCourseTitleToDesktop,
@@ -89,11 +90,18 @@ function StartDeskSurface(props: {
     })
   }
 
-  const handleContinueDoc = (packetId: string): void => {
+  const handleContinueDoc = (packetId: string, boundSessionId?: string | null): void => {
     if (runtime.isTurnBusy || !runtime.activeCwd) return
+    const targetSessionId =
+      boundSessionId && runtime.sessions.byId[boundSessionId]
+        ? boundSessionId
+        : boundSessionId || runtime.activeSessionId
+    if (boundSessionId) {
+      void openCourseConversation(ctx, boundSessionId)
+    }
     void deskStore.selectPacket({
       cwd: runtime.activeCwd,
-      sessionId: runtime.activeSessionId,
+      sessionId: targetSessionId,
       packetId,
     })
     openRightTabSafe(ctx, 'galley')
@@ -156,7 +164,7 @@ function StartDeskSurface(props: {
                   type="button"
                   className="ivory-continue-chip"
                   disabled={runtime.isTurnBusy}
-                  onClick={() => handleContinueDoc(doc.id)}
+                  onClick={() => handleContinueDoc(doc.id, doc.sessionId)}
                 >
                   <span className="ivory-dot" data-status={doc.statusDot}>
                     {STATUS_DOT_GLYPHS[doc.statusDot]}

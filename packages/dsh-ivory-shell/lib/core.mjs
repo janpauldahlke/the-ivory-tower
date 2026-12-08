@@ -601,7 +601,7 @@ var BUILTIN_STARTER_CARDS = Object.freeze([
     })
   })
 ]);
-function summarizeGalleyPacket(summary, loaded, proposals) {
+function summarizeGalleyPacket(summary, loaded, proposals, sessionId) {
   let blockCount = 0;
   let staleCount = 0;
   let targetPagesSum = 0;
@@ -671,7 +671,8 @@ function summarizeGalleyPacket(summary, loaded, proposals) {
     stagedCount,
     staleCount,
     targetPages: hasTargetPages ? targetPagesSum : null,
-    reviewMode: loaded?.reviewMode === "review" ? "review" : "auto"
+    reviewMode: loaded?.reviewMode === "review" ? "review" : "auto",
+    ...sessionId ? { sessionId } : {}
   });
 }
 function resolveStarterCards(params) {
@@ -730,7 +731,8 @@ function buildDeskSnapshot(params) {
       for (const summary of summaries) {
         const loaded = store.load(summary.id);
         const proposals = typeof store.listProposals === "function" ? store.listProposals(summary.id) ?? [] : [];
-        documents.push(summarizeGalleyPacket(summary, loaded, proposals));
+        const boundSessionId = typeof galley.getPacketSessionId === "function" ? galley.getPacketSessionId(normalizedCwd, summary.id) : null;
+        documents.push(summarizeGalleyPacket(summary, loaded, proposals, boundSessionId));
       }
       documents.sort((a, b) => {
         const byUpdated = b.updatedAt.localeCompare(a.updatedAt);

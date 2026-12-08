@@ -72,6 +72,7 @@ export function summarizeGalleyPacket(
   summary: GalleyPacketSummaryLike,
   loaded: GalleyLoadedPacketLike | null,
   proposals: readonly GalleyProposalLike[],
+  sessionId?: string | null,
 ): DeskDocumentSummary {
   let blockCount = 0
   let staleCount = 0
@@ -151,6 +152,7 @@ export function summarizeGalleyPacket(
     staleCount,
     targetPages: hasTargetPages ? targetPagesSum : null,
     reviewMode: loaded?.reviewMode === 'review' ? 'review' : 'auto',
+    ...(sessionId ? { sessionId } : {}),
   })
 }
 
@@ -235,7 +237,11 @@ export function buildDeskSnapshot(params: BuildDeskSnapshotParams): DeskSnapshot
         const loaded = store.load(summary.id)
         const proposals =
           typeof store.listProposals === 'function' ? (store.listProposals(summary.id) ?? []) : []
-        documents.push(summarizeGalleyPacket(summary, loaded, proposals))
+        const boundSessionId =
+          typeof galley.getPacketSessionId === 'function'
+            ? galley.getPacketSessionId(normalizedCwd, summary.id)
+            : null
+        documents.push(summarizeGalleyPacket(summary, loaded, proposals, boundSessionId))
       }
       documents.sort((a, b) => {
         const byUpdated = b.updatedAt.localeCompare(a.updatedAt)

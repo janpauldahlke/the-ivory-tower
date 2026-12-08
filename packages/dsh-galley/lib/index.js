@@ -3288,6 +3288,15 @@ var GalleyStore = class {
     }
     return pid;
   }
+  getPacketSessionId(packetId) {
+    const pid = packetId.trim();
+    if (!pid || !existsSync3(this.packetPath(pid))) return null;
+    const entries = Object.entries(this.readSessionMap());
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      if (entries[i][1] === pid) return entries[i][0];
+    }
+    return null;
+  }
   getPinnedPacketIds() {
     return new Set(Object.values(this.readSessionMap()));
   }
@@ -3796,6 +3805,11 @@ function getSessionActivePacket(root, sessionId) {
   const sid = sessionId?.trim();
   if (!sid || !root) return null;
   return getOrCreateStoreByRoot(root).getSessionPacket(sid);
+}
+function getPacketActiveSession(root, packetId) {
+  const pid = packetId?.trim();
+  if (!pid || !root) return null;
+  return getOrCreateStoreByRoot(root).getPacketSessionId(pid);
 }
 function clearSessionActivePacket(packetId, root) {
   if (root) {
@@ -4325,6 +4339,10 @@ var GalleyServiceRegistry = class {
         const { root } = getStoreForCwd(cwd);
         return getSessionActivePacket(root, sessionId);
       },
+      getPacketSessionId: (cwd, packetId) => {
+        const { root } = getStoreForCwd(cwd);
+        return getPacketActiveSession(root, packetId);
+      },
       setSessionPacketId: (cwd, sessionId, packetId) => {
         const { store, root } = getStoreForCwd(cwd);
         if (!store.load(packetId)) {
@@ -4358,15 +4376,63 @@ import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync4, readFileSync as readFileSync4, statSync } from "node:fs";
 import { basename as basename2, extname, resolve as resolve3, sep } from "node:path";
 import { URL } from "node:url";
+
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+var JsonBodyError = class extends Error {
+  constructor(statusCode, code, message) {
+    super(message);
+    this.name = "JsonBodyError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
+async function readJsonBody(req, opts = {}) {
+  const maxBytes = typeof opts.maxBytes === "number" && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0 ? opts.maxBytes : DEFAULT_MAX_JSON_BODY_BYTES;
+  const allowEmpty = opts.allowEmpty === true;
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw new JsonBodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request body exceeds ${maxBytes} bytes`
+      );
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) {
+    if (allowEmpty) return {};
+    throw new JsonBodyError(400, "EMPTY_BODY", "Request body must not be empty");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new JsonBodyError(400, "INVALID_JSON", "Malformed JSON body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new JsonBodyError(400, "NOT_AN_OBJECT", "JSON body must be a plain object");
+  }
+  return parsed;
+}
+
+// src/host/httpDispatch.ts
 var BODY_LIMIT_BYTES = 6 * 1024 * 1024;
 var MAX_ASSET_BYTES = 4 * 1024 * 1024;
-function sendJson(res, status, body) {
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store"
-  });
-  res.end(JSON.stringify(body));
-}
 function sendNotModified(res) {
   res.writeHead(304, { "cache-control": "no-store" });
   res.end();
@@ -4406,37 +4472,15 @@ function sendFailure(res, failure) {
     ...failure.preflightWarnings ? { preflightWarnings: failure.preflightWarnings } : {}
   });
 }
-function readJsonBody(req, limit = BODY_LIMIT_BYTES) {
-  return new Promise((resolve5, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > limit) {
-        reject(new StoreError("invalid_op", "request body exceeds size limit"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (chunks.length === 0) {
-        resolve5({});
-        return;
-      }
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          reject(new StoreError("invalid_op", "JSON object body required"));
-          return;
-        }
-        resolve5(parsed);
-      } catch {
-        reject(new StoreError("invalid_op", "invalid JSON body"));
-      }
-    });
-    req.on("error", reject);
-  });
+async function readJsonBody2(req, limit = BODY_LIMIT_BYTES) {
+  try {
+    return await readJsonBody(req, { maxBytes: limit, allowEmpty: true });
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
+      throw new StoreError("invalid_op", err.message);
+    }
+    throw err;
+  }
 }
 function parseUrl(req) {
   const host = req.headers.host ?? "127.0.0.1";
@@ -4448,11 +4492,12 @@ function extractSessionId(url, body) {
   const fromQuery = url.searchParams.get("sessionId")?.trim() ?? "";
   return fromQuery || null;
 }
-function resolveHttpPacketId(root, store, explicitPid, sessionId) {
+function resolveHttpPacketId(root, store, explicitPid, sessionId, strictSession = false) {
   if (explicitPid !== void 0) return explicitPid;
   if (sessionId) {
     return getSessionActivePacket(root, sessionId);
   }
+  if (strictSession) return null;
   return store.getActivePacket();
 }
 function extForMime(mimeType) {
@@ -4582,7 +4627,8 @@ function createGalleyHttpDispatcher(hostDeps) {
       return;
     }
     const sessionId = extractSessionId(url);
-    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId);
+    const strictSession = url.searchParams.get("strictSession") === "1";
+    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId, strictSession);
     const packet = activePid ? store.load(activePid) : null;
     const templates = registry.listTemplates(store);
     if (!packet) {
@@ -4669,7 +4715,7 @@ function createGalleyHttpDispatcher(hostDeps) {
     }
     let body;
     try {
-      body = await readJsonBody(req);
+      body = await readJsonBody2(req);
     } catch (error) {
       sendFailure(res, mapError(error));
       return;
@@ -5254,7 +5300,7 @@ function createGalleyHttpDispatcher(hostDeps) {
     }
     let body;
     try {
-      body = await readJsonBody(req);
+      body = await readJsonBody2(req);
     } catch (error) {
       sendFailure(res, mapError(error));
       return;
@@ -5426,7 +5472,7 @@ function createGalleyHttpDispatcher(hostDeps) {
     }
     let body;
     try {
-      body = await readJsonBody(req);
+      body = await readJsonBody2(req);
     } catch (error) {
       sendFailure(res, mapError(error));
       return;

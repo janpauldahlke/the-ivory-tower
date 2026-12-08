@@ -121,17 +121,17 @@ All `10` runtime Studio organs and `1` shared build-tooling package live togethe
 
 ## Quickstart
 
-### Download Desktop App (`v0.2.6`)
+### Download Desktop App (`v0.2.7`)
 
-Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/tag/v0.2.6) — no Node.js, Python, or CLI required:
+Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/tag/v0.2.7) — no Node.js, Python, or CLI required:
 
 | Platform | Installer | Direct Download |
 |---|---|---|
-| **macOS** (Apple Silicon M1–M4) | `.dmg` (`405 MB`) | [IvoryTower-0.2.6-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-mac-arm64.dmg) |
-| **Linux** (x86_64) | `.AppImage` (`338 MB`) | [IvoryTower-0.2.6-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-linux-x86_64.AppImage) |
-| **Windows** (Windows 10 & 11, x64) | `.exe` (`345 MB`) | [IvoryTower-0.2.6-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/IvoryTower-0.2.6-win-x64.exe) |
+| **macOS** (Apple Silicon M1–M4) | `.dmg` (`405 MB`) | [IvoryTower-0.2.7-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.7/IvoryTower-0.2.7-mac-arm64.dmg) |
+| **Linux** (x86_64) | `.AppImage` (`338 MB`) | [IvoryTower-0.2.7-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.7/IvoryTower-0.2.7-linux-x86_64.AppImage) |
+| **Windows** (Windows 10 & 11, x64) | `.exe` (`345 MB`) | [IvoryTower-0.2.7-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.7/IvoryTower-0.2.7-win-x64.exe) |
 
-Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.6/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
+Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.7/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
 
 ### Run the Full Studio From This Monorepo
 
@@ -145,7 +145,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.6`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, `.AppImage` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.7`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, `.AppImage` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio brick tarballs
@@ -184,7 +184,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.6`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.2.7`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`) alongside the frozen `10`-organ Studio manifest:
 

@@ -3563,6 +3563,9 @@ function GalleyBody(props = {}) {
   const pollOnce = (0, import_react4.useCallback)(async (forceFull = false) => {
     try {
       let url = withCwdQuery(STATE_ROUTE, sessionCwd, cleanSessionId);
+      if (!cleanSessionId) {
+        url += `${url.includes("?") ? "&" : "?"}strictSession=1`;
+      }
       const knownRev = forceFull ? null : localRevRef.current;
       const knownPid = forceFull ? null : localPacketIdRef.current;
       if (knownRev !== null && knownRev > 0) {
@@ -3594,6 +3597,11 @@ function GalleyBody(props = {}) {
       setReconnecting(true);
       return { hadError: true, revAdvanced: false };
     }
+  }, [sessionCwd, cleanSessionId]);
+  (0, import_react4.useEffect)(() => {
+    localRevRef.current = null;
+    localPacketIdRef.current = null;
+    setPayload(null);
   }, [sessionCwd, cleanSessionId]);
   (0, import_react4.useEffect)(() => {
     let disposed = false;

@@ -6,6 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { URL } from 'node:url'
+import { sendJson, type ObserverErrorSnapshot } from 'the-ivory-tower/host-kit'
 import {
   API_ROUTES,
   type MorgueServiceLike,
@@ -23,14 +24,7 @@ import {
 export interface MorgueHttpDeps {
   readonly service: MorgueServiceLike
   readonly getAllowedRoots?: () => readonly string[]
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-  })
-  res.end(JSON.stringify(body))
+  readonly getObserverHealth?: () => ObserverErrorSnapshot
 }
 
 function parseUrl(req: IncomingMessage): URL {
@@ -73,7 +67,8 @@ export function createMorgueHttpHandlers(deps: MorgueHttpDeps) {
       sendJson(res, 405, { ok: false, code: 'MORGUE_METHOD_NOT_ALLOWED', message: 'GET required' })
       return
     }
-    sendJson(res, 200, probeHealth())
+    const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null }
+    sendJson(res, 200, { ...probeHealth(), ...obs })
   }
 
   function handleReplay(req: IncomingMessage, res: ServerResponse): void {

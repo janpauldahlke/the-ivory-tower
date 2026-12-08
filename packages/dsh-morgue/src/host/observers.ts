@@ -70,6 +70,7 @@ export interface MorgueObserverDeps {
   readonly getGalley: () => ObserverGalleyPeer | undefined
   readonly getFundus: () => ObserverFundusPeer | undefined
   readonly noteObservedCwd?: (cwd: string) => void
+  readonly onObserverError?: (site: string, err: unknown) => void
 }
 
 interface ExecAgentLike {
@@ -791,8 +792,8 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
             }
           }
         }
-      } catch {
-        /* passive observer must never disrupt DSH tool execution */
+      } catch (err) {
+        deps.onObserverError?.('tools/result', err)
       }
     },
   )
@@ -828,8 +829,8 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
             errorCode: typeof ev.errorCode === 'string' ? ev.errorCode : null,
           },
         })
-      } catch {
-        /* ignore */
+      } catch (err) {
+        deps.onObserverError?.('ivory:attachment-admitted', err)
       }
     },
   )
@@ -1067,8 +1068,8 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
           default:
             break
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        deps.onObserverError?.('ivory:galley-action', err)
       }
     },
   )
@@ -1102,8 +1103,8 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
             mode: typeof ev.mode === 'string' ? ev.mode : null,
           },
         })
-      } catch {
-        /* ignore */
+      } catch (err) {
+        deps.onObserverError?.('ivory:guard-blocked', err)
       }
     },
   )

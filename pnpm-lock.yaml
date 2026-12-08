@@ -55,6 +55,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -95,6 +98,9 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -125,6 +131,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -140,6 +149,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -155,6 +167,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -170,6 +185,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      the-ivory-tower:
+        specifier: workspace:*
+        version: link:../..
       typescript:
         specifier: 5.9.3
         version: 5.9.3

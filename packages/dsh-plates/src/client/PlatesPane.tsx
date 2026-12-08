@@ -531,7 +531,15 @@ export function PlatesPane(props: PlatesSlotProps = {}): ReactNode {
                   ? ui.syncAsset
                   : ui.insertIntoDocument}
               </button>
-              <button type="button" onClick={() => handleChatRef(lightboxPlate)}>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = lightboxPlate
+                  closeLightbox()
+                  // Wait one tick for `<dialog>.close()` to lift modal `inert` from `[data-composer-input]`.
+                  setTimeout(() => handleChatRef(target), 0)
+                }}
+              >
                 💬 {ui.refInChat}
               </button>
             </div>

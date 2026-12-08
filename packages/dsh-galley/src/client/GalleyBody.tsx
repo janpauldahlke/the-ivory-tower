@@ -170,6 +170,9 @@ export function GalleyBody(props: {
   const pollOnce = useCallback(async (forceFull = false): Promise<{ hadError: boolean; revAdvanced: boolean }> => {
     try {
       let url = withCwdQuery(STATE_ROUTE, sessionCwd, cleanSessionId)
+      if (!cleanSessionId) {
+        url += `${url.includes('?') ? '&' : '?'}strictSession=1`
+      }
       const knownRev = forceFull ? null : localRevRef.current
       const knownPid = forceFull ? null : localPacketIdRef.current
       if (knownRev !== null && knownRev > 0) {
@@ -201,6 +204,14 @@ export function GalleyBody(props: {
       setReconnecting(true)
       return { hadError: true, revAdvanced: false }
     }
+  }, [sessionCwd, cleanSessionId])
+
+  // Clear stale sheet state immediately on chat/course transitions so another chat's
+  // packet never lingers while the new session's state poll is in flight.
+  useEffect(() => {
+    localRevRef.current = null
+    localPacketIdRef.current = null
+    setPayload(null)
   }, [sessionCwd, cleanSessionId])
 
   // Initial health check + resilient polling loop (Spec 04 §2)

@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
+import { STUDIO_ORGANS } from '../lib/index.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, '..')
@@ -261,12 +262,23 @@ async function main() {
   const errors = []
   try {
     const entries = readdirSync(packagesDir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name.startsWith('dsh-') && e.name !== 'dsh-build-tools')
+      .filter(
+        (e) =>
+          e.isDirectory() &&
+          e.name.startsWith('dsh-') &&
+          e.name !== 'dsh-build-tools' &&
+          existsSync(join(packagesDir, e.name, 'package.json')),
+      )
       .map((e) => e.name)
       .sort()
 
-    if (entries.length < 10) {
-      errors.push(`Expected >= 10 runtime Studio packages in packages/, found ${entries.length}`)
+    const expectedOrgans = STUDIO_ORGANS.map((o) => o.name).sort()
+    const missingFromDisk = expectedOrgans.filter((name) => !entries.includes(name))
+    const missingFromManifest = entries.filter((name) => !expectedOrgans.includes(name))
+    if (missingFromDisk.length > 0 || missingFromManifest.length > 0) {
+      errors.push(
+        `STUDIO_ORGANS drift between lib/index.js and packages/: missingFromDisk=[${missingFromDisk.join(', ')}] missingFromManifest=[${missingFromManifest.join(', ')}]`,
+      )
     }
 
     for (const pkgName of entries) {
