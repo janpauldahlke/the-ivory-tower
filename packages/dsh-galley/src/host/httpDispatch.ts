@@ -11,6 +11,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, resolve, sep } from 'node:path'
 import { URL } from 'node:url'
 import {
+  JsonBodyError,
+  readJsonBody as readSharedJsonBody,
+  sendJson,
+} from 'the-ivory-tower/host-kit'
+import {
   DOWNLOAD_ROUTE,
   EDIT_ROUTE,
   EXPORT_ROUTE,
@@ -71,14 +76,6 @@ interface CachedPacketProofs {
   proofs: StateProofView[]
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-  })
-  res.end(JSON.stringify(body))
-}
-
 function sendNotModified(res: ServerResponse): void {
   res.writeHead(304, { 'cache-control': 'no-store' })
   res.end()
@@ -121,37 +118,18 @@ function sendFailure(res: ServerResponse, failure: ToolFailure): void {
   })
 }
 
-function readJsonBody(req: IncomingMessage, limit = BODY_LIMIT_BYTES): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks: Buffer[] = []
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > limit) {
-        reject(new StoreError('invalid_op', 'request body exceeds size limit'))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      if (chunks.length === 0) {
-        resolve({})
-        return
-      }
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          reject(new StoreError('invalid_op', 'JSON object body required'))
-          return
-        }
-        resolve(parsed as Record<string, unknown>)
-      } catch {
-        reject(new StoreError('invalid_op', 'invalid JSON body'))
-      }
-    })
-    req.on('error', reject)
-  })
+async function readJsonBody(
+  req: IncomingMessage,
+  limit = BODY_LIMIT_BYTES,
+): Promise<Record<string, unknown>> {
+  try {
+    return await readSharedJsonBody(req, { maxBytes: limit, allowEmpty: true })
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
+      throw new StoreError('invalid_op', err.message)
+    }
+    throw err
+  }
 }
 
 function parseUrl(req: IncomingMessage): URL {

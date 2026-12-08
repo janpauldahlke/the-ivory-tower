@@ -28,18 +28,14 @@ TARBALL_DIR="${IVORY_HOME}/tarballs"
 SYNC_STAMP_FILE="${TARBALL_DIR}/.monorepo-sync.sha256"
 PORT="${IVORY_PORT:-3088}"
 
-STUDIO_RUNTIME_BRICKS="
-  dsh-galley
-  dsh-galley-templates
-  dsh-web-missions
-  dsh-web-discovery
-  dsh-fundus
-  dsh-plates
-  dsh-compaction-studio
-  dsh-ivory-shell
-  dsh-regisseur
-  dsh-morgue
-"
+# Single source of truth: read canonical organ list from lib/index.js (`STUDIO_ORGANS`)
+STUDIO_RUNTIME_BRICKS="$(MONOREPO_ROOT="$MONOREPO_ROOT" node --input-type=module -e '
+  import { pathToFileURL } from "node:url";
+  import { join } from "node:path";
+  const { STUDIO_ORGANS } = await import(pathToFileURL(join(process.env.MONOREPO_ROOT, "lib/index.js")).href);
+  process.stdout.write(STUDIO_ORGANS.map((o) => o.name).join("\n"));
+')"
+STUDIO_BRICK_COUNT="$(printf '%s\n' "$STUDIO_RUNTIME_BRICKS" | wc -l | tr -d ' ')"
 
 FORCE_SYNC=0
 SYNC_ONLY=0
@@ -121,25 +117,14 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   pnpm --dir "$MONOREPO_ROOT" run build:packages
 fi
 
-# 4. Compute deterministic SHA-256 across all 9 Studio bricks' publishable artifacts
+# 4. Compute deterministic SHA-256 across all Studio bricks' publishable artifacts
 compute_monorepo_fingerprint() {
-  MONOREPO_ROOT="$MONOREPO_ROOT" node -e '
+  MONOREPO_ROOT="$MONOREPO_ROOT" STUDIO_RUNTIME_BRICKS="$STUDIO_RUNTIME_BRICKS" node -e '
     const crypto = require("node:crypto");
     const fs = require("node:fs");
     const path = require("node:path");
     const root = process.env.MONOREPO_ROOT;
-    const bricks = [
-      "dsh-galley",
-      "dsh-galley-templates",
-      "dsh-web-missions",
-      "dsh-web-discovery",
-      "dsh-fundus",
-      "dsh-plates",
-      "dsh-compaction-studio",
-      "dsh-ivory-shell",
-      "dsh-regisseur",
-      "dsh-morgue",
-    ];
+    const bricks = (process.env.STUDIO_RUNTIME_BRICKS || "").split(/\s+/).filter(Boolean).sort();
     const h = crypto.createHash("sha256");
     const walk = (dir) => {
       if (!fs.existsSync(dir)) return;
@@ -205,7 +190,7 @@ sync_tarball_packages() {
   fi
 
   printf "%s\n" "$target_sha" > "$SYNC_STAMP_FILE"
-  echo "[ivory-studio] synced 10/10 monorepo bundles cleanly (fingerprint: $(printf '%.12s' "$target_sha"))."
+  echo "[ivory-studio] synced ${STUDIO_BRICK_COUNT}/${STUDIO_BRICK_COUNT} monorepo bundles cleanly (fingerprint: $(printf '%.12s' "$target_sha"))."
 }
 
 CURRENT_SHA="$(compute_monorepo_fingerprint)"
@@ -217,7 +202,7 @@ fi
 if [ "$FORCE_SYNC" -eq 1 ] || [ "$CURRENT_SHA" != "$STAMP_SHA" ] || ! all_bricks_installed; then
   sync_tarball_packages "$CURRENT_SHA"
 else
-  echo "[ivory-studio] 10/10 monorepo bundles up-to-date ($(printf '%.12s' "$CURRENT_SHA")); skipping reinstall."
+  echo "[ivory-studio] ${STUDIO_BRICK_COUNT}/${STUDIO_BRICK_COUNT} monorepo bundles up-to-date ($(printf '%.12s' "$CURRENT_SHA")); skipping reinstall."
 fi
 
 if [ "$SYNC_ONLY" -eq 1 ]; then

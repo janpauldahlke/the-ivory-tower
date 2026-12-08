@@ -1,6 +1,137 @@
 // src/host/index.ts
 import path4 from "node:path";
 
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function safeGet(ctx, key) {
+  if (!ctx || typeof ctx !== "object") return void 0;
+  try {
+    if (typeof ctx.get === "function") {
+      const viaGet = ctx.get(key);
+      if (viaGet !== void 0) return viaGet;
+    }
+  } catch {
+  }
+  if (typeof ctx.inject !== "function") {
+    try {
+      return ctx[key];
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function withOptionalService(ctx, serviceName, fn) {
+  if (!ctx || typeof ctx !== "object") return;
+  if (typeof ctx.inject === "function") {
+    ctx.inject([serviceName], (innerCtx) => {
+      let svc;
+      try {
+        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
+      } catch {
+        svc = safeGet(innerCtx, serviceName);
+      }
+      if (svc) fn(innerCtx, svc);
+    });
+  } else {
+    const svc = safeGet(ctx, serviceName);
+    if (svc) fn(ctx, svc);
+  }
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+var JsonBodyError = class extends Error {
+  constructor(statusCode, code, message) {
+    super(message);
+    this.name = "JsonBodyError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
+async function readJsonBody(req, opts = {}) {
+  const maxBytes = typeof opts.maxBytes === "number" && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0 ? opts.maxBytes : DEFAULT_MAX_JSON_BODY_BYTES;
+  const allowEmpty = opts.allowEmpty === true;
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw new JsonBodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request body exceeds ${maxBytes} bytes`
+      );
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) {
+    if (allowEmpty) return {};
+    throw new JsonBodyError(400, "EMPTY_BODY", "Request body must not be empty");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new JsonBodyError(400, "INVALID_JSON", "Malformed JSON body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new JsonBodyError(400, "NOT_AN_OBJECT", "JSON body must be a plain object");
+  }
+  return parsed;
+}
+function createObserverErrorTracker(ctx, scope, opts = {}) {
+  const maxBurstLogs = typeof opts.maxBurstLogs === "number" && Number.isFinite(opts.maxBurstLogs) && opts.maxBurstLogs > 0 ? opts.maxBurstLogs : 5;
+  const throttleMs = typeof opts.throttleMs === "number" && Number.isFinite(opts.throttleMs) && opts.throttleMs >= 0 ? opts.throttleMs : 3e4;
+  let count = 0;
+  let last = null;
+  const siteState = /* @__PURE__ */ new Map();
+  const emitWarn = (site, message) => {
+    try {
+      const logger = typeof ctx?.logger === "function" ? ctx.logger(scope) : ctx?.logger;
+      if (logger && typeof logger.warn === "function") {
+        logger.warn(`[${scope}] observer error at ${site}: ${message}`);
+      }
+    } catch {
+    }
+  };
+  return {
+    record(site, err) {
+      count += 1;
+      const siteKey = String(site || "unknown");
+      const message = err instanceof Error ? err.message : String(err);
+      last = { at: (/* @__PURE__ */ new Date()).toISOString(), site: siteKey, message };
+      const now = Date.now();
+      const state = siteState.get(siteKey) ?? { logged: 0, lastWarnAt: 0 };
+      if (state.logged < maxBurstLogs || now - state.lastWarnAt >= throttleMs) {
+        state.logged += 1;
+        state.lastWarnAt = now;
+        siteState.set(siteKey, state);
+        emitWarn(siteKey, message);
+      }
+    },
+    snapshot() {
+      return {
+        observerErrors: count,
+        lastObserverError: last ? { ...last } : null
+      };
+    },
+    reset() {
+      count = 0;
+      last = null;
+      siteState.clear();
+    }
+  };
+}
+
 // src/shared/types.ts
 var PLUGIN = "dsh-regisseur";
 var VERSION = "0.1.4";
@@ -1693,7 +1824,8 @@ function collectPacketRepairIssues(packet, cwd, cached, deps) {
           });
         }
       }
-    } catch {
+    } catch (err) {
+      deps.onObserverError?.("galley.runPreflight", err);
     }
   } else {
     const plates = deps.getPlates();
@@ -1710,7 +1842,8 @@ function collectPacketRepairIssues(packet, cwd, cached, deps) {
             });
           }
         }
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("plates.checkPlatesLayout", err);
       }
     }
     const fundus = deps.getFundus();
@@ -1734,7 +1867,8 @@ function collectPacketRepairIssues(packet, cwd, cached, deps) {
                 message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`
               });
             }
-          } catch {
+          } catch (err) {
+            deps.onObserverError?.("fundus.verifyQuote", err);
           }
         }
       }
@@ -1754,7 +1888,8 @@ function collectPacketRepairIssues(packet, cwd, cached, deps) {
             });
           }
         }
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("fundus.verifyAnnotationQuote", err);
       }
     }
   }
@@ -1787,7 +1922,8 @@ function installAgentLifecycleHooks(ctx, deps) {
     try {
       const emit = ctx.emit;
       if (typeof emit === "function") emit.call(ctx, "ivory:attachment-admitted", event);
-    } catch {
+    } catch (err) {
+      deps.onObserverError?.("emit:ivory:attachment-admitted", err);
     }
   };
   const admitSessionAttachments = (sessionId, cwd, session, messages) => {
@@ -1930,13 +2066,15 @@ function installAgentLifecycleHooks(ctx, deps) {
       let fundusSources = 0;
       try {
         fundusSources = deps.getFundus()?.getStats?.()?.sources ?? 0;
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("fundus.getStats", err);
         fundusSources = 0;
       }
       let platesCount = 0;
       try {
         platesCount = cwd ? deps.getPlates()?.getStore?.(cwd)?.list?.()?.length ?? 0 : 0;
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("plates.list", err);
         platesCount = 0;
       }
       let text = formatStudioCompass({
@@ -2118,7 +2256,8 @@ ${STEP_LANGUAGE_LOCK_LINE}`;
       deps.activityTracker.clear(sessionId);
       try {
         store.setReviewMode?.(pinnedPacketId, "review", "agent");
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("galley.setReviewMode", err);
       }
     }
   );
@@ -2141,49 +2280,26 @@ var HttpBodyError = class extends Error {
     this.code = code;
   }
 };
-function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(body, "utf8")
-  });
-  res.end(body);
-}
 function sendApiError(res, statusCode, code, message) {
   const payload = { ok: false, code, message };
   sendJson(res, statusCode, payload);
 }
-async function readJsonBody(req, opts) {
-  const chunks = [];
-  let totalBytes = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
-    totalBytes += buf.length;
-    if (totalBytes > MAX_JSON_BODY_BYTES) {
+async function readJsonBody2(req, opts) {
+  try {
+    return await readJsonBody(req, {
+      maxBytes: MAX_JSON_BODY_BYTES,
+      allowEmpty: opts?.allowEmpty
+    });
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
       throw new HttpBodyError(
-        413,
-        "REGISSEUR_PAYLOAD_TOO_LARGE",
-        `Request body exceeds ${MAX_JSON_BODY_BYTES} bytes`
+        err.statusCode,
+        err.code === "PAYLOAD_TOO_LARGE" ? "REGISSEUR_PAYLOAD_TOO_LARGE" : "REGISSEUR_INVALID_JSON",
+        err.message
       );
     }
-    chunks.push(buf);
+    throw err;
   }
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (raw.length === 0) {
-    if (opts?.allowEmpty) return {};
-    throw new HttpBodyError(400, "REGISSEUR_INVALID_JSON", "Request body must not be empty");
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new HttpBodyError(400, "REGISSEUR_INVALID_JSON", "Malformed JSON body");
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new HttpBodyError(400, "REGISSEUR_INVALID_JSON", "JSON body must be a plain object");
-  }
-  return parsed;
 }
 var REGISSEUR_HTTP_ROUTES = Object.freeze([
   API_ROUTES.HEALTH,
@@ -2204,12 +2320,14 @@ function createRegisseurHttpHandlers(deps) {
       sendApiError(res, 405, "REGISSEUR_METHOD_NOT_ALLOWED", "Only GET is supported on /health");
       return;
     }
+    const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null };
     const payload = {
       ok: true,
       plugin: PLUGIN,
       version: VERSION,
       tailToolCount: deps.getTailToolCount(),
-      providers: deps.getProviders()
+      providers: deps.getProviders(),
+      ...obs
     };
     sendJson(res, 200, payload);
   };
@@ -2257,7 +2375,7 @@ function createRegisseurHttpHandlers(deps) {
       return;
     }
     try {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody2(req);
       const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
       if (!sessionId) {
         sendApiError(
@@ -2316,7 +2434,7 @@ function createRegisseurHttpHandlers(deps) {
       return;
     }
     try {
-      const body = await readJsonBody(req, { allowEmpty: true });
+      const body = await readJsonBody2(req, { allowEmpty: true });
       if (body.cwd !== void 0 && typeof body.cwd !== "string") {
         sendApiError(res, 400, "REGISSEUR_INVALID_JSON", 'Field "cwd" must be a string when provided');
         return;
@@ -2393,31 +2511,6 @@ function createRegisseurHttpHandlers(deps) {
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function safeGet(ctx, key) {
-  try {
-    const direct = ctx[key];
-    if (direct !== void 0) return direct;
-  } catch {
-  }
-  try {
-    if (typeof ctx.get === "function") {
-      return ctx.get(key);
-    }
-  } catch {
-  }
-  return void 0;
-}
-function withOptionalService(ctx, serviceName, fn) {
-  if (typeof ctx.inject === "function") {
-    ctx.inject([serviceName], (innerCtx) => {
-      const svc = safeGet(innerCtx, serviceName);
-      if (svc) fn(innerCtx, svc);
-    });
-  } else {
-    const svc = safeGet(ctx, serviceName);
-    if (svc) fn(ctx, svc);
-  }
-}
 function renderJson(_args, value) {
   return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }];
 }
@@ -2581,6 +2674,7 @@ function apply(ctx, rawConfig) {
       } catch {
       }
     };
+    const observerErrors = createObserverErrorTracker(ctx, PLUGIN);
     const hooksDeps = {
       config,
       catalog,
@@ -2595,6 +2689,9 @@ function apply(ctx, rawConfig) {
       },
       onRepairSteer: () => {
         repairSteers += 1;
+      },
+      onObserverError: (site, err) => {
+        observerErrors.record(site, err);
       }
     };
     withOptionalService(ctx, "tools", (innerCtx, tools) => {
@@ -2939,7 +3036,8 @@ function apply(ctx, rawConfig) {
     const httpHandlers = createRegisseurHttpHandlers({
       service,
       getTailToolCount: () => catalog.countTools(),
-      getProviders: () => catalog.listProviderIds()
+      getProviders: () => catalog.listProviderIds(),
+      getObserverHealth: () => observerErrors.snapshot()
     });
     withOptionalService(ctx, "webServer", (innerCtx, webServer) => {
       if (typeof webServer.register !== "function") return;

@@ -2,6 +2,7 @@
  * Pure Node HTTP dispatch for /api/plates/{health,list,svg,action}.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { sendJson } from 'the-ivory-tower/host-kit'
 import {
   PLUGIN,
   VERSION,
@@ -17,16 +18,6 @@ export interface PlatesHttpDeps {
   readonly plates: PlatesService
   readonly getGalley: () => GalleyServiceLike | undefined
   readonly onBadgeRefresh?: (cwd: string) => void
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(payload),
-  })
-  res.end(payload)
 }
 
 function readBody(req: IncomingMessage): Promise<string> {

@@ -14,6 +14,10 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./host-kit": {
+      "types": "./lib/host-kit.d.ts",
+      "default": "./lib/host-kit.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

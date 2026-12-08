@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { STUDIO_ORGANS } from '../../../lib/index.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const appRoot = resolve(__dirname, '..')
@@ -26,18 +27,7 @@ const dshCliDir = join(stagedRoot, 'dsh-cli')
 const seedDir = join(stagedRoot, 'studio-seed')
 
 const DSH_VERSION = '0.2.2-rc.5'
-const STUDIO_BRICKS = [
-  'dsh-galley',
-  'dsh-galley-templates',
-  'dsh-web-missions',
-  'dsh-web-discovery',
-  'dsh-fundus',
-  'dsh-plates',
-  'dsh-compaction-studio',
-  'dsh-ivory-shell',
-  'dsh-regisseur',
-  'dsh-morgue',
-]
+const STUDIO_BRICKS = STUDIO_ORGANS.map((organ) => organ.name)
 
 function resolveBakedPresetConfig() {
   const operatorProfilePath = join(repoRoot, 'operator', 'profiles', 'pauline-desktop.json')

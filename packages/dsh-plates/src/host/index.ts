@@ -3,6 +3,7 @@
  * Provides ctx.plates (StudioTailToolProvider), galley preflight, ivoryShell shelf, HTTP routes.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { safeGet } from 'the-ivory-tower/host-kit'
 import {
   PLUGIN,
   VERSION,
@@ -18,15 +19,6 @@ export const name = PLUGIN
 export const inject: string[] = []
 export { PLUGIN, VERSION, probeHealth, createPlatesService }
 export { createPlatesHttpHandler, PLATES_HTTP_ROUTES }
-
-function safeGet<T>(ctx: Context, key: string): T | undefined {
-  try {
-    if (typeof ctx.get === 'function') return ctx.get(key) as T
-  } catch {
-    /* Cordis proxy trap */
-  }
-  return undefined
-}
 
 export function apply(ctx: Context): void {
   try {

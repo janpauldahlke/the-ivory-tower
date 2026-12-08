@@ -1,20 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { sendJson } from 'the-ivory-tower/host-kit'
 import type { FundusVault } from '../core/vault.ts'
 import { VERSION, PLUGIN } from '../shared/types.ts'
-
-const JSON_HEADERS = {
-  'content-type': 'application/json; charset=utf-8',
-  'cache-control': 'no-store',
-} as const
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, {
-    ...JSON_HEADERS,
-    'content-length': Buffer.byteLength(payload),
-  })
-  res.end(payload)
-}
 
 function readBody(req: IncomingMessage, limit = 16 * 1024 * 1024): Promise<Buffer> {
   return new Promise((resolve, reject) => {

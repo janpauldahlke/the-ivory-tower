@@ -11,6 +11,7 @@
  */
 import { resolve } from 'node:path'
 import type { Context, WebServerServiceLike } from '@deepseek-ai/cordis'
+import { createObserverErrorTracker, safeGet, withOptionalService } from 'the-ivory-tower/host-kit'
 import {
   API_ROUTES,
   PLUGIN,
@@ -51,48 +52,6 @@ interface IvoryShellPeerLike {
 
 interface WorkspaceRegistryPeerLike {
   list?(): ReadonlyArray<{ readonly path?: string; readonly cwd?: string }>
-}
-
-function safeGet<T>(ctx: Context, key: string): T | undefined {
-  try {
-    if (typeof ctx.get === 'function') {
-      const viaGet = ctx.get<T>(key)
-      if (viaGet !== undefined) return viaGet
-    }
-  } catch {
-    /* ignore */
-  }
-  if (typeof ctx.inject !== 'function') {
-    try {
-      return (ctx as Record<string, unknown>)[key] as T | undefined
-    } catch {
-      return undefined
-    }
-  }
-  return undefined
-}
-
-function withOptionalService<T extends object>(
-  ctx: Context,
-  serviceName: string,
-  fn: (innerCtx: Context, svc: T) => void,
-): void {
-  if (typeof ctx.inject === 'function') {
-    ctx.inject([serviceName], (innerCtx) => {
-      let svc: T | undefined
-      try {
-        svc =
-          ((innerCtx as Record<string, unknown>)[serviceName] as T | undefined) ??
-          safeGet<T>(innerCtx, serviceName)
-      } catch {
-        svc = safeGet<T>(innerCtx, serviceName)
-      }
-      if (svc) fn(innerCtx, svc)
-    })
-  } else {
-    const svc = safeGet<T>(ctx, serviceName)
-    if (svc) fn(ctx, svc)
-  }
 }
 
 export function apply(ctx: Context): void {
@@ -171,12 +130,15 @@ export function apply(ctx: Context): void {
       innerCtx.effect(() => disposeTail, 'morgue: tail tool morgue_audit')
     })
 
+    const observerErrors = createObserverErrorTracker(ctx, PLUGIN)
+
     // 3. Install passive global event observers (`0` prompt tokens)
     const disposeObservers = installMorgueObservers(ctx, {
       service,
       getGalley,
       getFundus,
       noteObservedCwd,
+      onObserverError: (site, err) => observerErrors.record(site, err),
     })
     ctx.effect(() => disposeObservers, 'morgue: passive observers')
 
@@ -210,6 +172,7 @@ export function apply(ctx: Context): void {
     const http = createMorgueHttpHandlers({
       service,
       getAllowedRoots,
+      getObserverHealth: () => observerErrors.snapshot(),
     })
 
     withOptionalService<WebServerServiceLike>(ctx, 'webServer', (innerCtx, webServer) => {

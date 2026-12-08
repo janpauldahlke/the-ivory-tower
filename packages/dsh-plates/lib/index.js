@@ -1,3 +1,33 @@
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function safeGet(ctx, key) {
+  if (!ctx || typeof ctx !== "object") return void 0;
+  try {
+    if (typeof ctx.get === "function") {
+      const viaGet = ctx.get(key);
+      if (viaGet !== void 0) return viaGet;
+    }
+  } catch {
+  }
+  if (typeof ctx.inject !== "function") {
+    try {
+      return ctx[key];
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
 var VERSION = "0.1.5";
@@ -3631,15 +3661,6 @@ function probeHealth() {
 
 // src/host/httpDispatch.ts
 var MAX_BODY = 128 * 1024;
-function sendJson(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(payload)
-  });
-  res.end(payload);
-}
 function readBody(req) {
   return new Promise((resolve2, reject) => {
     const chunks = [];
@@ -3811,13 +3832,6 @@ var PLATES_HTTP_ROUTES = [
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function safeGet(ctx, key) {
-  try {
-    if (typeof ctx.get === "function") return ctx.get(key);
-  } catch {
-  }
-  return void 0;
-}
 function apply(ctx) {
   try {
     let galleyRef;

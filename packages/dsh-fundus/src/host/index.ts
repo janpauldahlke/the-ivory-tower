@@ -2,6 +2,7 @@
  * dsh-fundus — Cordis host face.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { safeGet, withOptionalService } from 'the-ivory-tower/host-kit'
 import { resolveFundusConfig, openFundusVault, type FundusVault } from '../core/index.ts'
 import { PLUGIN, VERSION, probeHealth } from '../core/index.ts'
 import type {
@@ -34,38 +35,6 @@ type WebServerServiceLike = {
       res: import('node:http').ServerResponse,
     ) => void | Promise<void>
   }): () => void
-}
-
-function safeGet<T>(ctx: Context, key: string): T | undefined {
-  if (typeof ctx.get === 'function') {
-    try {
-      return ctx.get(key) as T | undefined
-    } catch {
-      return undefined
-    }
-  }
-  if (typeof ctx.inject !== 'function') {
-    return (ctx as Record<string, unknown>)[key] as T | undefined
-  }
-  return undefined
-}
-
-function withOptionalService<T>(
-  ctx: Context,
-  serviceName: string,
-  fn: (innerCtx: Context, svc: T) => void,
-): void {
-  if (typeof ctx.inject === 'function') {
-    ctx.inject([serviceName], (innerCtx) => {
-      const svc =
-        ((innerCtx as Record<string, unknown>)[serviceName] as T | undefined) ??
-        safeGet<T>(innerCtx, serviceName)
-      if (svc) fn(innerCtx, svc)
-    })
-  } else {
-    const svc = safeGet<T>(ctx, serviceName)
-    if (svc) fn(ctx, svc)
-  }
 }
 
 function renderJson(_args: unknown, value: unknown) {

@@ -701,6 +701,7 @@ export interface RegisseurHooksDeps {
     readonly mode?: string
   }) => void
   readonly onRepairSteer: () => void
+  readonly onObserverError?: (site: string, err: unknown) => void
 }
 
 export function installToolsGuard(
@@ -819,8 +820,8 @@ function collectPacketRepairIssues(
           })
         }
       }
-    } catch {
-      /* isolate unexpected peer preflight throw */
+    } catch (err) {
+      deps.onObserverError?.('galley.runPreflight', err)
     }
   } else {
     // Fallback when peer `galley` mock/version does not expose `runPreflight`:
@@ -838,8 +839,8 @@ function collectPacketRepairIssues(
             })
           }
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        deps.onObserverError?.('plates.checkPlatesLayout', err)
       }
     }
 
@@ -864,8 +865,8 @@ function collectPacketRepairIssues(
                 message: `Block ${block.id} provenance ${block.provenance.sourceId}: ${res.message ?? res.code}`,
               })
             }
-          } catch {
-            /* ignore */
+          } catch (err) {
+            deps.onObserverError?.('fundus.verifyQuote', err)
           }
         }
       }
@@ -886,8 +887,8 @@ function collectPacketRepairIssues(
             })
           }
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        deps.onObserverError?.('fundus.verifyAnnotationQuote', err)
       }
     }
   }
@@ -926,8 +927,8 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
     try {
       const emit = (ctx as { emit?: (name: string, payload: unknown) => void }).emit
       if (typeof emit === 'function') emit.call(ctx, 'ivory:attachment-admitted', event)
-    } catch {
-      /* morgue ledger subscription is best-effort */
+    } catch (err) {
+      deps.onObserverError?.('emit:ivory:attachment-admitted', err)
     }
   }
 
@@ -1114,14 +1115,16 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       let fundusSources = 0
       try {
         fundusSources = deps.getFundus()?.getStats?.()?.sources ?? 0
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.('fundus.getStats', err)
         fundusSources = 0
       }
 
       let platesCount = 0
       try {
         platesCount = cwd ? (deps.getPlates()?.getStore?.(cwd)?.list?.()?.length ?? 0) : 0
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.('plates.list', err)
         platesCount = 0
       }
 
@@ -1374,8 +1377,8 @@ export function installAgentLifecycleHooks(ctx: Context, deps: RegisseurHooksDep
       deps.activityTracker.clear(sessionId)
       try {
         store.setReviewMode?.(pinnedPacketId, 'review', 'agent')
-      } catch {
-        /* non-fatal if store lacks setReviewMode */
+      } catch (err) {
+        deps.onObserverError?.('galley.setReviewMode', err)
       }
     },
   )

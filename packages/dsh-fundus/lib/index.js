@@ -1,3 +1,50 @@
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function safeGet(ctx, key) {
+  if (!ctx || typeof ctx !== "object") return void 0;
+  try {
+    if (typeof ctx.get === "function") {
+      const viaGet = ctx.get(key);
+      if (viaGet !== void 0) return viaGet;
+    }
+  } catch {
+  }
+  if (typeof ctx.inject !== "function") {
+    try {
+      return ctx[key];
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function withOptionalService(ctx, serviceName, fn) {
+  if (!ctx || typeof ctx !== "object") return;
+  if (typeof ctx.inject === "function") {
+    ctx.inject([serviceName], (innerCtx) => {
+      let svc;
+      try {
+        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
+      } catch {
+        svc = safeGet(innerCtx, serviceName);
+      }
+      if (svc) fn(innerCtx, svc);
+    });
+  } else {
+    const svc = safeGet(ctx, serviceName);
+    if (svc) fn(ctx, svc);
+  }
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+
 // src/shared/types.ts
 var PLUGIN = "dsh-fundus";
 var VERSION = "0.2.0";
@@ -3856,18 +3903,6 @@ function probeHealth() {
 }
 
 // src/host/httpDispatch.ts
-var JSON_HEADERS = {
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store"
-};
-function sendJson(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    ...JSON_HEADERS,
-    "content-length": Buffer.byteLength(payload)
-  });
-  res.end(payload);
-}
 function readBody(req, limit = 16 * 1024 * 1024) {
   return new Promise((resolve4, reject) => {
     const chunks = [];
@@ -4070,30 +4105,6 @@ function attachFundusRoutes(register, vault, opts) {
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function safeGet(ctx, key) {
-  if (typeof ctx.get === "function") {
-    try {
-      return ctx.get(key);
-    } catch {
-      return void 0;
-    }
-  }
-  if (typeof ctx.inject !== "function") {
-    return ctx[key];
-  }
-  return void 0;
-}
-function withOptionalService(ctx, serviceName, fn) {
-  if (typeof ctx.inject === "function") {
-    ctx.inject([serviceName], (innerCtx) => {
-      const svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
-      if (svc) fn(innerCtx, svc);
-    });
-  } else {
-    const svc = safeGet(ctx, serviceName);
-    if (svc) fn(ctx, svc);
-  }
-}
 function renderJson(_args, value) {
   return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }];
 }

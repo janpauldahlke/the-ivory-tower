@@ -1,6 +1,96 @@
 // src/host/index.ts
 import { resolve as resolve4 } from "node:path";
 
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function safeGet(ctx, key) {
+  if (!ctx || typeof ctx !== "object") return void 0;
+  try {
+    if (typeof ctx.get === "function") {
+      const viaGet = ctx.get(key);
+      if (viaGet !== void 0) return viaGet;
+    }
+  } catch {
+  }
+  if (typeof ctx.inject !== "function") {
+    try {
+      return ctx[key];
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function withOptionalService(ctx, serviceName, fn) {
+  if (!ctx || typeof ctx !== "object") return;
+  if (typeof ctx.inject === "function") {
+    ctx.inject([serviceName], (innerCtx) => {
+      let svc;
+      try {
+        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
+      } catch {
+        svc = safeGet(innerCtx, serviceName);
+      }
+      if (svc) fn(innerCtx, svc);
+    });
+  } else {
+    const svc = safeGet(ctx, serviceName);
+    if (svc) fn(ctx, svc);
+  }
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+function createObserverErrorTracker(ctx, scope, opts = {}) {
+  const maxBurstLogs = typeof opts.maxBurstLogs === "number" && Number.isFinite(opts.maxBurstLogs) && opts.maxBurstLogs > 0 ? opts.maxBurstLogs : 5;
+  const throttleMs = typeof opts.throttleMs === "number" && Number.isFinite(opts.throttleMs) && opts.throttleMs >= 0 ? opts.throttleMs : 3e4;
+  let count = 0;
+  let last = null;
+  const siteState = /* @__PURE__ */ new Map();
+  const emitWarn = (site, message) => {
+    try {
+      const logger = typeof ctx?.logger === "function" ? ctx.logger(scope) : ctx?.logger;
+      if (logger && typeof logger.warn === "function") {
+        logger.warn(`[${scope}] observer error at ${site}: ${message}`);
+      }
+    } catch {
+    }
+  };
+  return {
+    record(site, err) {
+      count += 1;
+      const siteKey = String(site || "unknown");
+      const message = err instanceof Error ? err.message : String(err);
+      last = { at: (/* @__PURE__ */ new Date()).toISOString(), site: siteKey, message };
+      const now = Date.now();
+      const state = siteState.get(siteKey) ?? { logged: 0, lastWarnAt: 0 };
+      if (state.logged < maxBurstLogs || now - state.lastWarnAt >= throttleMs) {
+        state.logged += 1;
+        state.lastWarnAt = now;
+        siteState.set(siteKey, state);
+        emitWarn(siteKey, message);
+      }
+    },
+    snapshot() {
+      return {
+        observerErrors: count,
+        lastObserverError: last ? { ...last } : null
+      };
+    },
+    reset() {
+      count = 0;
+      last = null;
+      siteState.clear();
+    }
+  };
+}
+
 // src/shared/types.ts
 var PLUGIN = "dsh-morgue";
 var VERSION = "0.1.0";
@@ -1326,13 +1416,6 @@ function probeHealth() {
 
 // src/host/httpDispatch.ts
 import { URL } from "node:url";
-function sendJson(res, status, body) {
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store"
-  });
-  res.end(JSON.stringify(body));
-}
 function parseUrl(req) {
   const host = req.headers.host ?? "127.0.0.1";
   return new URL(req.url ?? "/", `http://${host}`);
@@ -1369,7 +1452,8 @@ function createMorgueHttpHandlers(deps) {
       sendJson(res, 405, { ok: false, code: "MORGUE_METHOD_NOT_ALLOWED", message: "GET required" });
       return;
     }
-    sendJson(res, 200, probeHealth());
+    const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null };
+    sendJson(res, 200, { ...probeHealth(), ...obs });
   }
   function handleReplay(req, res) {
     if (req.method !== "GET") {
@@ -2028,7 +2112,8 @@ function installMorgueObservers(ctx, deps) {
             }
           }
         }
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("tools/result", err);
       }
     }
   );
@@ -2061,7 +2146,8 @@ function installMorgueObservers(ctx, deps) {
             errorCode: typeof ev.errorCode === "string" ? ev.errorCode : null
           }
         });
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("ivory:attachment-admitted", err);
       }
     }
   );
@@ -2265,7 +2351,8 @@ function installMorgueObservers(ctx, deps) {
           default:
             break;
         }
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("ivory:galley-action", err);
       }
     }
   );
@@ -2293,7 +2380,8 @@ function installMorgueObservers(ctx, deps) {
             mode: typeof ev.mode === "string" ? ev.mode : null
           }
         });
-      } catch {
+      } catch (err) {
+        deps.onObserverError?.("ivory:guard-blocked", err);
       }
     }
   );
@@ -2470,39 +2558,6 @@ function createMorgueService(deps = {}) {
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function safeGet(ctx, key) {
-  try {
-    if (typeof ctx.get === "function") {
-      const viaGet = ctx.get(key);
-      if (viaGet !== void 0) return viaGet;
-    }
-  } catch {
-  }
-  if (typeof ctx.inject !== "function") {
-    try {
-      return ctx[key];
-    } catch {
-      return void 0;
-    }
-  }
-  return void 0;
-}
-function withOptionalService(ctx, serviceName, fn) {
-  if (typeof ctx.inject === "function") {
-    ctx.inject([serviceName], (innerCtx) => {
-      let svc;
-      try {
-        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
-      } catch {
-        svc = safeGet(innerCtx, serviceName);
-      }
-      if (svc) fn(innerCtx, svc);
-    });
-  } else {
-    const svc = safeGet(ctx, serviceName);
-    if (svc) fn(ctx, svc);
-  }
-}
 function apply(ctx) {
   try {
     let galleyRef;
@@ -2566,11 +2621,13 @@ function apply(ctx) {
       const disposeTail = regisseur.registerTailProvider("morgue", service);
       innerCtx.effect(() => disposeTail, "morgue: tail tool morgue_audit");
     });
+    const observerErrors = createObserverErrorTracker(ctx, PLUGIN);
     const disposeObservers = installMorgueObservers(ctx, {
       service,
       getGalley,
       getFundus,
-      noteObservedCwd
+      noteObservedCwd,
+      onObserverError: (site, err) => observerErrors.record(site, err)
     });
     ctx.effect(() => disposeObservers, "morgue: passive observers");
     const getAllowedRoots = () => {
@@ -2598,7 +2655,8 @@ function apply(ctx) {
     };
     const http = createMorgueHttpHandlers({
       service,
-      getAllowedRoots
+      getAllowedRoots,
+      getObserverHealth: () => observerErrors.snapshot()
     });
     withOptionalService(ctx, "webServer", (innerCtx, webServer) => {
       if (typeof webServer.register !== "function") return;

@@ -1290,6 +1290,61 @@ function probeHealth() {
 import { spawn } from "node:child_process";
 import * as fs3 from "node:fs";
 import path4 from "node:path";
+
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+var JsonBodyError = class extends Error {
+  constructor(statusCode, code, message) {
+    super(message);
+    this.name = "JsonBodyError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
+async function readJsonBody(req, opts = {}) {
+  const maxBytes = typeof opts.maxBytes === "number" && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0 ? opts.maxBytes : DEFAULT_MAX_JSON_BODY_BYTES;
+  const allowEmpty = opts.allowEmpty === true;
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw new JsonBodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request body exceeds ${maxBytes} bytes`
+      );
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) {
+    if (allowEmpty) return {};
+    throw new JsonBodyError(400, "EMPTY_BODY", "Request body must not be empty");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new JsonBodyError(400, "INVALID_JSON", "Malformed JSON body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new JsonBodyError(400, "NOT_AN_OBJECT", "JSON body must be a plain object");
+  }
+  return parsed;
+}
+
+// src/host/httpDispatch.ts
 var MAX_JSON_BODY_BYTES = 64 * 1024;
 var MAX_REPORT_ISSUE_BODY_BYTES = 12 * 1024 * 1024;
 var RequestBodyError = class extends Error {
@@ -1301,48 +1356,23 @@ var RequestBodyError = class extends Error {
     this.code = code;
   }
 };
-function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(body, "utf8")
-  });
-  res.end(body);
-}
 function sendApiError(res, statusCode, code, message) {
   const payload = { ok: false, code, message };
   sendJson(res, statusCode, payload);
 }
-async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
-  const chunks = [];
-  let totalBytes = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
-    totalBytes += buf.length;
-    if (totalBytes > maxBytes) {
+async function readJsonBody2(req, maxBytes = MAX_JSON_BODY_BYTES) {
+  try {
+    return await readJsonBody(req, { maxBytes, allowEmpty: false });
+  } catch (err) {
+    if (err instanceof JsonBodyError) {
       throw new RequestBodyError(
-        413,
-        "PAYLOAD_TOO_LARGE",
-        `Request body exceeds ${maxBytes} bytes`
+        err.statusCode,
+        err.code === "PAYLOAD_TOO_LARGE" ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON",
+        err.message
       );
     }
-    chunks.push(buf);
+    throw err;
   }
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (raw.length === 0) {
-    throw new RequestBodyError(400, "INVALID_JSON", "Request body must not be empty");
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new RequestBodyError(400, "INVALID_JSON", "Malformed JSON body");
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new RequestBodyError(400, "INVALID_JSON", "JSON body must be an object");
-  }
-  return parsed;
 }
 function defaultOpenDirectoryOnOs(targetDir) {
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
@@ -1408,7 +1438,7 @@ function createIvoryRouteHandlers(deps) {
         return;
       }
       if (req.method === "POST") {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody2(req);
         if (typeof body.title !== "string") {
           sendApiError(res, 400, "INVALID_COURSE_TITLE", 'Field "title" (string) is required');
           return;
@@ -1482,7 +1512,7 @@ function createIvoryRouteHandlers(deps) {
         sendApiError(res, 405, "METHOD_NOT_ALLOWED", "Only POST is supported on /select-packet");
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody2(req);
       if (typeof body.cwd !== "string" || body.cwd.trim().length === 0) {
         sendApiError(res, 400, "INVALID_CWD", 'Field "cwd" (non-empty string) is required');
         return;
@@ -1527,7 +1557,7 @@ function createIvoryRouteHandlers(deps) {
         sendApiError(res, 405, "METHOD_NOT_ALLOWED", "Only POST is supported on /reveal");
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody2(req);
       if (typeof body.cwd !== "string" || body.cwd.trim().length === 0) {
         sendApiError(res, 400, "INVALID_CWD", 'Field "cwd" (non-empty string) is required');
         return;
@@ -1615,7 +1645,7 @@ function createIvoryRouteHandlers(deps) {
         sendApiError(res, 405, "METHOD_NOT_ALLOWED", "Only POST is supported on /report-issue");
         return;
       }
-      const body = await readJsonBody(req, MAX_REPORT_ISSUE_BODY_BYTES);
+      const body = await readJsonBody2(req, MAX_REPORT_ISSUE_BODY_BYTES);
       if (typeof body.title !== "string" || body.title.trim().length === 0) {
         sendApiError(res, 400, "INVALID_TITLE", 'Field "title" (non-empty string) is required');
         return;
