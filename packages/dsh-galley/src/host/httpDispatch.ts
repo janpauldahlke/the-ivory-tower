@@ -149,6 +149,7 @@ function resolveHttpPacketId(
   store: { getActivePacket(): string | null },
   explicitPid: string | undefined,
   sessionId: string | null,
+  strictSession = false,
 ): string | null {
   if (explicitPid !== undefined) return explicitPid
   if (sessionId) {
@@ -157,6 +158,7 @@ function resolveHttpPacketId(
     // so a brand-new chat shows the empty-state picker instead of another chat's packet.
     return getSessionActivePacket(root, sessionId)
   }
+  if (strictSession) return null
   return store.getActivePacket()
 }
 
@@ -295,7 +297,8 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
     }
 
     const sessionId = extractSessionId(url)
-    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId)
+    const strictSession = url.searchParams.get('strictSession') === '1'
+    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId, strictSession)
     const packet = activePid ? store.load(activePid) : null
     const templates = registry.listTemplates(store)
     if (!packet) {

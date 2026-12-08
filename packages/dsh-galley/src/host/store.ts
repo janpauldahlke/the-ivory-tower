@@ -784,6 +784,16 @@ export class GalleyStore {
     return pid
   }
 
+  getPacketSessionId(packetId: PacketId): string | null {
+    const pid = packetId.trim()
+    if (!pid || !existsSync(this.packetPath(pid))) return null
+    const entries = Object.entries(this.readSessionMap())
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      if (entries[i][1] === pid) return entries[i][0]
+    }
+    return null
+  }
+
   getPinnedPacketIds(): Set<PacketId> {
     return new Set(Object.values(this.readSessionMap()))
   }

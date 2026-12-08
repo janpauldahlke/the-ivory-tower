@@ -963,6 +963,15 @@ var GalleyStore = class {
     }
     return pid;
   }
+  getPacketSessionId(packetId) {
+    const pid = packetId.trim();
+    if (!pid || !existsSync(this.packetPath(pid))) return null;
+    const entries = Object.entries(this.readSessionMap());
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      if (entries[i][1] === pid) return entries[i][0];
+    }
+    return null;
+  }
   getPinnedPacketIds() {
     return new Set(Object.values(this.readSessionMap()));
   }
@@ -3541,6 +3550,11 @@ function getSessionActivePacket(root, sessionId) {
   if (!sid || !root) return null;
   return getOrCreateStoreByRoot(root).getSessionPacket(sid);
 }
+function getPacketActiveSession(root, packetId) {
+  const pid = packetId?.trim();
+  if (!pid || !root) return null;
+  return getOrCreateStoreByRoot(root).getPacketSessionId(pid);
+}
 function clearSessionActivePacket(packetId, root) {
   if (root) {
     getOrCreateStoreByRoot(root).pruneSessionPackets(packetId);
@@ -4077,6 +4091,10 @@ var GalleyServiceRegistry = class {
         const { root } = getStoreForCwd(cwd);
         return getSessionActivePacket(root, sessionId);
       },
+      getPacketSessionId: (cwd, packetId) => {
+        const { root } = getStoreForCwd(cwd);
+        return getPacketActiveSession(root, packetId);
+      },
       setSessionPacketId: (cwd, sessionId, packetId) => {
         const { store, root } = getStoreForCwd(cwd);
         if (!store.load(packetId)) {
@@ -4161,11 +4179,12 @@ function extractSessionId(url, body) {
   const fromQuery = url.searchParams.get("sessionId")?.trim() ?? "";
   return fromQuery || null;
 }
-function resolveHttpPacketId(root, store, explicitPid, sessionId) {
+function resolveHttpPacketId(root, store, explicitPid, sessionId, strictSession = false) {
   if (explicitPid !== void 0) return explicitPid;
   if (sessionId) {
     return getSessionActivePacket(root, sessionId);
   }
+  if (strictSession) return null;
   return store.getActivePacket();
 }
 function extForMime(mimeType) {
@@ -4295,7 +4314,8 @@ function createGalleyHttpDispatcher(hostDeps) {
       return;
     }
     const sessionId = extractSessionId(url);
-    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId);
+    const strictSession = url.searchParams.get("strictSession") === "1";
+    const activePid = resolveHttpPacketId(root, store, explicitPid, sessionId, strictSession);
     const packet = activePid ? store.load(activePid) : null;
     const templates = registry.listTemplates(store);
     if (!packet) {

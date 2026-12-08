@@ -286,6 +286,7 @@ export interface GalleyServiceLike {
   ): () => void
   getStore(cwd?: string): GalleyStoreLike
   getSessionPacketId(cwd: string | undefined, sessionId: string): string | null
+  getPacketSessionId?(cwd: string | undefined, packetId: string): string | null
   setSessionPacketId(cwd: string | undefined, sessionId: string, packetId: string): void
   getSessionExportFolder?(cwd: string | undefined, sessionId: string): string | null
 }

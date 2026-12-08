@@ -1824,12 +1824,16 @@ function createStudioShelf(ctx, deskStore) {
         title: desk.course?.title ?? runtime.activeWorkspace?.title
       });
     };
-    const handleSelectDocument = (packetId) => {
+    const handleSelectDocument = (packetId, boundSessionId) => {
       restoreMainConversationPanel(ctx);
+      const targetSessionId = boundSessionId || runtime.activeSessionId;
+      if (boundSessionId && boundSessionId !== runtime.activeSessionId) {
+        void openCourseConversation(ctx, boundSessionId);
+      }
       if (!runtime.isTurnBusy && runtime.activeCwd) {
         void deskStore.selectPacket({
           cwd: runtime.activeCwd,
-          sessionId: runtime.activeSessionId,
+          sessionId: targetSessionId,
           packetId
         });
       }
@@ -2022,7 +2026,7 @@ function createStudioShelf(ctx, deskStore) {
                   className: "ivory-shelf-item",
                   "data-testid": `ivory-doc-${doc.id}`,
                   "data-active": doc.id === desk.activePacketId ? "true" : "false",
-                  onClick: () => handleSelectDocument(doc.id),
+                  onClick: () => handleSelectDocument(doc.id, doc.sessionId),
                   children: [
                     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
                     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: doc.title }),
@@ -2136,11 +2140,15 @@ function StartDeskSurface(props) {
       prompt
     });
   };
-  const handleContinueDoc = (packetId) => {
+  const handleContinueDoc = (packetId, boundSessionId) => {
     if (runtime.isTurnBusy || !runtime.activeCwd) return;
+    const targetSessionId = boundSessionId && runtime.sessions.byId[boundSessionId] ? boundSessionId : boundSessionId || runtime.activeSessionId;
+    if (boundSessionId) {
+      void openCourseConversation(ctx, boundSessionId);
+    }
     void deskStore.selectPacket({
       cwd: runtime.activeCwd,
-      sessionId: runtime.activeSessionId,
+      sessionId: targetSessionId,
       packetId
     });
     openRightTabSafe(ctx, "galley");
@@ -2189,7 +2197,7 @@ function StartDeskSurface(props) {
           type: "button",
           className: "ivory-continue-chip",
           disabled: runtime.isTurnBusy,
-          onClick: () => handleContinueDoc(doc.id),
+          onClick: () => handleContinueDoc(doc.id, doc.sessionId),
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: doc.title })

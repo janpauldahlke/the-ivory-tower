@@ -516,10 +516,21 @@ function PlatesPane(props = {}) {
                 children: activePacketId && lightboxPlate.mountedIn?.some((m) => m.packetId === activePacketId) ? ui.syncAsset : ui.insertIntoDocument
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", onClick: () => handleChatRef(lightboxPlate), children: [
-              "\u{1F4AC} ",
-              ui.refInChat
-            ] })
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  const target = lightboxPlate;
+                  closeLightbox();
+                  setTimeout(() => handleChatRef(target), 0);
+                },
+                children: [
+                  "\u{1F4AC} ",
+                  ui.refInChat
+                ]
+              }
+            )
           ] })
         ] }) : null
       }
