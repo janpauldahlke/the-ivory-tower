@@ -29,4 +29,4 @@ IVORY_FUNDUS_DIR="$PWD/.dsh/fundus-3090" ./agent/scripts/boot-3090.sh --dump-con
 
 ## License
 
-AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`janpauldahlke@gmail.com`).
+AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`jandareal@gmail.com`).

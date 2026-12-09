@@ -121,4 +121,4 @@ CJS `__ModuleLoader__` Client + standalone testable `.mjs` modules for
 
 ## License
 
-AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`janpauldahlke@gmail.com`).
+AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`jandareal@gmail.com`).
