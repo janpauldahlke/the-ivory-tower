@@ -215,6 +215,13 @@ import type {
 
 ---
 
-## License
+## License & Commercial Licensing
 
-MIT — see [`LICENSE`](./LICENSE).
+- **Open-Source License (`v0.3.0+` / all commits after `v0.2.7`):**  
+  **The Ivory Tower** (`the-ivory-tower`, `apps/ivory-desktop`, and all `10` runtime Studio packages) is licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.  
+  - Previously published releases up to and including **`v0.2.7`** remain available under the MIT License as originally distributed.
+  - The standalone build utility [`packages/dsh-build-tools`](./packages/dsh-build-tools) remains **MIT**-licensed.
+- **Commercial Licenses:**  
+  Commercial licenses — for closed-source distribution, proprietary/enterprise white-labeling, hosted institutional deployments without AGPL copyleft obligations, or App Store distribution — are available on request. Contact **Jan Paul Dahlke** at **`janpauldahlke@gmail.com`**.
+- **Name & Emblem:**  
+  The name **"The Ivory Tower"** and its emblem (`media/tower_2.jpeg`) are not granted by the code license. Third-party forks or redistributions must use a distinct name and must not imply official endorsement.
