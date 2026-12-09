@@ -75,4 +75,4 @@ npm run prepublishOnly  # full build + typecheck + test suite
 
 ## License
 
-MIT — see [`LICENSE`](./LICENSE).
+AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`janpauldahlke@gmail.com`).

@@ -1,9 +1,9 @@
 {
   "name": "ivory-desktop",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Zero-fork Electron desktop app for The Ivory Tower Studio (bundles @deepseek-ai/dsh@0.2.2-rc.5 + all 10 Studio organs).",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "author": {
     "name": "Jan (HagbardCeline)",
     "email": "janpauldahlke@gmail.com"

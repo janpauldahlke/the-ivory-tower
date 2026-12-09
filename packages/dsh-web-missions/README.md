@@ -236,4 +236,4 @@ npm run smoke:allowlist    # egress allowlist
 
 ## License
 
-MIT — see [`LICENSE`](./LICENSE).
+AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`janpauldahlke@gmail.com`).

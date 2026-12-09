@@ -84,4 +84,4 @@ real `NativeArm` N-API typst compiler (`lib/index.js`) — no mock renderer.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+AGPL-3.0-or-later — see [`LICENSE`](./LICENSE). Commercial licenses available on request (`janpauldahlke@gmail.com`).
