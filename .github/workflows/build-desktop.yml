@@ -91,7 +91,7 @@ jobs:
           xvfb-run -a env IVORY_E2E_EXECUTABLE=./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop \
             pnpm run desktop:e2e
 
-      - name: Verify Apple Silicon ad-hoc codesign & run live 6-organ macOS smoke check
+      - name: Verify Apple Silicon ad-hoc codesign & run live 6-module macOS smoke + E2E check
         if: runner.os == 'macOS'
         run: |
           APP_BUNDLE="apps/ivory-desktop/dist/mac-arm64/Ivory Tower.app"

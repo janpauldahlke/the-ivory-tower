@@ -101,7 +101,7 @@ flowchart TB
 
 ## The Eleven Monorepo Packages
 
-All `10` runtime Studio organs and `1` shared build-tooling package live together under [`packages/`](./packages) in this repository and publish independently to npm:
+All `10` runtime Studio modules and `1` shared build-tooling package live together under [`packages/`](./packages) in this repository and publish independently to npm:
 
 | Package | Role in the Studio | Layer | Version |
 |---|---|---|---:|
@@ -128,7 +128,7 @@ Self-contained installers for **macOS**, **Linux**, and **Windows** are publishe
 | Platform | Installer | Direct Download |
 |---|---|---|
 | **macOS** (Apple Silicon M1–M4) | `.dmg` (`405 MB`) | [IvoryTower-0.2.8-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-mac-arm64.dmg) |
-| **Linux** (x86_64) | `.AppImage` (`338 MB`) | [IvoryTower-0.2.8-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-linux-x86_64.AppImage) |
+| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.2.8-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-linux-x86_64.AppImage) · [Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/latest) |
 | **Windows** (Windows 10 & 11, x64) | `.exe` (`345 MB`) | [IvoryTower-0.2.8-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-win-x64.exe) |
 
 Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
@@ -145,13 +145,14 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.8`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime organs into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, `.AppImage` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.8`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
-pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio brick tarballs
+pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio module tarballs
 pnpm run desktop:dev           # launch standalone Electron window directly (~2s)
-pnpm run desktop:smoke         # headless 6-organ live boot & HTTP verification
-pnpm run desktop:package:linux # build self-contained IvoryTower-*.AppImage
+pnpm run desktop:smoke         # headless 6-module live boot & HTTP verification
+pnpm run desktop:e2e           # 5-gate Playwright Electron E2E smoke (<20s; mandatory pre-release gate)
+pnpm run desktop:package:linux # build static-FUSE3 IvoryTower-*.AppImage & .deb
 ```
 
 ### Or Install Individual Published Bundles Into Any `dsh` Profile
@@ -175,18 +176,18 @@ dsh plugin --profile web add \
 ## Studio Laws
 
 1. ***Werkzeugkasten*, Never a Slop Factory:** Human-authored sections require explicit proposal approval; primary-source quotes are hash-checked against `Fundus`; and automated repair is capped at **1** bounded step before holding safely in `🔒 Review`.
-2. **Domain-Neutral Core, Opinionated Leaf Packs:** Core organs stay strictly English-first and domain-neutral; curriculum or discipline-specific blueprints live in selectable leaf packs (`dsh-galley-templates`).
+2. **Domain-Neutral Core, Opinionated Leaf Packs:** Core modules stay strictly English-first and domain-neutral; curriculum or discipline-specific blueprints live in selectable leaf packs (`dsh-galley-templates`).
 3. **Provider-Agnostic by Construction:** Zero hard dependency on proprietary cloud APIs or Docker containers — verified across local `llama.cpp` models (`Qwen 3.8`, `Inkling 2 Mini`), fast MoE gateways, and frontier cloud models.
 4. **Prompt-Cache Discipline (`91%+` Prefix Hit Rate):** Tool definitions and persona headers stay frozen from Turn 1 (and `dsh-morgue` injects `0` prompt tokens) so local KV caches and cloud prompt caches stay warm across mode shifts and compactions.
 5. **Three-Tier Isolation:** Global archive (`~/.ivory-tower/fundus/`), per-Course workspaces (`~/IvoryTower/Courses/<slug>/` — outside macOS TCC/iCloud `~/Documents`), and strict per-chat document pinning so parallel sessions never collide.
 6. **Earned Human Sign-Off & Zero PII:** Zero student or personal PII in Studio schemas; agent-authored sheets default to `'eu-ai-draft'` until a human explicitly signs off (`'eu-ai-reviewed'`) in the workbench.
-7. **Acyclic Zero-Fork Composition:** Peer organs (`dsh-plates`, `dsh-fundus`, `dsh-galley-templates`, `dsh-morgue`) never import each other — they attach inward to `ctx.galley`, `ctx.regisseur`, and `ctx.ivoryShell`.
+7. **Acyclic Zero-Fork Composition:** Peer leaf modules (`dsh-plates`, `dsh-fundus`, `dsh-galley-templates`, `dsh-morgue`) never import each other — they attach inward to `ctx.galley`, `ctx.regisseur`, and `ctx.ivoryShell`.
 
 ---
 
 ## TypeScript Seam Contracts (`the-ivory-tower@0.2.8`)
 
-The root npm package `the-ivory-tower` publishes the canonical cross-organ Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `10`-organ Studio manifest:
+The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `10`-module Studio manifest:
 
 ```sh
 npm install the-ivory-tower

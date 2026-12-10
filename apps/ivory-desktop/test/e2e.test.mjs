@@ -5,7 +5,7 @@
  * zero external browser downloads, zero LLM calls, zero vision/screenshot tokens).
  *
  * Catches real desktop/UI regressions before shipping:
- *   1. Boot + all 6 Studio organs live + zero uncaught page errors
+ *   1. Boot + all 6 Studio HTTP modules live + zero uncaught page errors
  *   2. Direct-on-paper worksheet render with vector checkboxes (☐ ☑ ☒) + click-to-edit
  *   3. Light & Dark mode (`body[data-ds-dark-theme]`) WCAG contrast audit (≥ 4.5:1)
  *   4. 16:10 MacBook Pro (1280×800, 1440×900) & minWidth (960×640) viewport geometry
@@ -116,7 +116,7 @@ describe('Ivory Tower Desktop — Electron E2E Smoke (5 gates)', { timeout: 60_0
     }
   })
 
-  it('1. boots cleanly with all 6 Studio organs live and zero uncaught page errors', async () => {
+  it('1. boots cleanly with all 6 Studio HTTP modules live and zero uncaught page errors', async () => {
     const endpoints = [
       '/api/ivory-shell/status',
       '/api/regisseur/health',

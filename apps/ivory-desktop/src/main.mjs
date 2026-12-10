@@ -2,7 +2,7 @@
 //
 // Spawns `@deepseek-ai/dsh` (`web --port 0 --no-open`) as a managed child process
 // using Electron's own Node 24 runtime (`ELECTRON_RUN_AS_NODE=1`), seeds/updates a
-// zero-symlink 9-organ Studio profile (incl. Pauline primary + `pauline-compact`
+// zero-symlink 10-module Studio profile (incl. Pauline primary + `pauline-compact`
 // sidecar sharing 1 single key, plus optional Serper key), persists HiDPI zoom,
 // syncs Course window titles, and gates diagnostic window screenshots behind a
 // native OS confirmation dialog.
@@ -859,7 +859,7 @@ async function runSmokeVerification(readyUrl, win) {
       throw new Error(`Smoke endpoint ${ep} returned ok !== true: ${JSON.stringify(body)}`)
     }
   }
-  console.log(`[ivory-desktop-smoke] ALL 6 STUDIO ORGANS VERIFIED LIVE AT ${origin}`)
+  console.log(`[ivory-desktop-smoke] ALL 6 STUDIO HTTP MODULES VERIFIED LIVE AT ${origin}`)
 }
 
 function cleanSecretInput(raw) {
