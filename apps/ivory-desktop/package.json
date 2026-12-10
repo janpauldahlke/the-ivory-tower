@@ -17,6 +17,7 @@
     "stage:runtime": "node ./scripts/stage-runtime.mjs",
     "dev": "electron . --no-sandbox",
     "smoke": "IVORY_DESKTOP_SMOKE=1 electron . --no-sandbox",
+    "e2e": "node --test test/e2e.test.mjs",
     "package:dir": "node ./scripts/stage-runtime.mjs && electron-builder --dir --publish never",
     "package:linux": "node ./scripts/stage-runtime.mjs && electron-builder --linux AppImage deb --publish never",
     "package:mac": "node ./scripts/stage-runtime.mjs && electron-builder --mac dmg --publish never",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "electron": "44.11.6",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.65.2"
   }
 }

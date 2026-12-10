@@ -48,6 +48,7 @@
     "desktop:stage": "pnpm --filter ivory-desktop run stage:runtime",
     "desktop:dev": "pnpm --filter ivory-desktop run dev",
     "desktop:smoke": "pnpm --filter ivory-desktop run smoke",
+    "desktop:e2e": "pnpm --filter ivory-desktop run e2e",
     "desktop:package:linux": "pnpm --filter ivory-desktop run package:linux",
     "new-brick": "node ./scripts/new-brick.mjs",
     "prepublishOnly": "npm test"

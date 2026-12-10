@@ -17,6 +17,8 @@ import { mergeWebProfileCordisPatch } from './profile-merge.mjs'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
 const IS_SMOKE = process.env.IVORY_DESKTOP_SMOKE === '1'
+const IS_E2E = process.env.IVORY_DESKTOP_E2E === '1'
+const IS_AUTOMATED = IS_SMOKE || IS_E2E
 const DESKTOP_ID = 'io.github.janpauldahlke.ivorytower.desktop'
 const DESKTOP_ICON_ID = 'io.github.janpauldahlke.ivorytower'
 
@@ -41,7 +43,7 @@ let onboardingGateOpen = false
 /** @type {(() => void) | null} */
 let onboardingDoneResolver = null
 
-if (!IS_SMOKE) {
+if (!IS_AUTOMATED) {
   const gotLock = app.requestSingleInstanceLock()
   if (!gotLock) {
     app.quit()
@@ -78,7 +80,7 @@ function resolveWindowIcon(resourcesRoot) {
  * with a generic gear icon unless `~/.local/share/applications/<desktopId>` exists.
  */
 function ensureLinuxDesktopIntegration(iconPath) {
-  if (process.platform !== 'linux' || IS_SMOKE) return
+  if (process.platform !== 'linux' || IS_AUTOMATED) return
   try {
     const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
     const appsDir = join(dataHome, 'applications')
@@ -901,7 +903,7 @@ function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
     title: 'Ivory Tower',
     backgroundColor: PAPER_BG,
     autoHideMenuBar: true,
-    show: !IS_SMOKE,
+    show: !IS_AUTOMATED,
     ...(resolvedIcon ? { icon: resolvedIcon.image } : {}),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
@@ -911,7 +913,7 @@ function createStudioBrowserWindow(resourcesRoot, getZoomFactor) {
     },
   })
 
-  if (!IS_SMOKE && typeof win.maximize === 'function') {
+  if (!IS_AUTOMATED && typeof win.maximize === 'function') {
     win.maximize()
   }
 
@@ -1142,7 +1144,7 @@ async function bootStudioApp() {
   seedOrUpdateStudioHome(dshHome, seedDir, onboardingMeta)
 
   // First-run key screen when baked preset exists and primary key is not yet entered
-  if (!IS_SMOKE && onboardingMeta && !hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)) {
+  if (!IS_AUTOMATED && onboardingMeta && !hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)) {
     await promptForStudioKey(mainWindow, dshHome, onboardingMeta, false)
   }
 

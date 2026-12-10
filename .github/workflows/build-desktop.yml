@@ -88,6 +88,8 @@ jobs:
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             ./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop --no-sandbox
           rm -rf "$SMOKE_DIR"
+          xvfb-run -a env IVORY_E2E_EXECUTABLE=./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop \
+            pnpm run desktop:e2e
 
       - name: Verify Apple Silicon ad-hoc codesign & run live 6-organ macOS smoke check
         if: runner.os == 'macOS'
@@ -105,6 +107,8 @@ jobs:
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             "$APP_BUNDLE/Contents/MacOS/Ivory Tower"
           rm -rf "$SMOKE_DIR"
+          IVORY_E2E_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Ivory Tower" \
+            pnpm run desktop:e2e
 
       - name: Verify Windows unpacked bundle integrity
         if: runner.os == 'Windows'
