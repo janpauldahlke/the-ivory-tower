@@ -1,6 +1,6 @@
 {
   "name": "the-ivory-tower",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Umbrella manifest and canonical cross-organ Cordis TypeScript contracts for The Ivory Tower — a zero-fork document, archive, and vector-plate co-authoring studio built on DeepSeek Harness.",
   "type": "module",
   "main": "./lib/index.js",

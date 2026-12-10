@@ -9,7 +9,7 @@ import { apply, createPlatesHttpHandler } from '../lib/index.js'
 
 describe('CR-003 Wave-3 dogfood fixes (dsh-plates@0.1.3)', () => {
   it('1. HTTP POST /api/plates/mutate (and /api/plates/action) op="insert" passes actor="human" to galley.stageMedia', async () => {
-    assert.equal(VERSION, '0.1.5')
+    assert.equal(VERSION, '0.1.6')
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'plates-cr003-human-'))
     const stageMediaCalls = []
     const mockGalley = {

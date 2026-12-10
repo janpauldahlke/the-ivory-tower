@@ -105,12 +105,12 @@ All `10` runtime Studio modules and `1` shared build-tooling package live togeth
 
 | Package | Role in the Studio | Layer | Version |
 |---|---|---|---:|
-| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, reactive Course shelf (`studio_create_course`), Start Desk, UI zoom & silent diagnostic issue reporter | Shell | `0.2.1` |
+| [`dsh-ivory-shell`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-ivory-shell) | **Studio Desk & Theme:** Zero-fork `preset-studio`, Paper/Desk/Ink palette, reactive Course shelf (`studio_create_course`), Start Desk, UI zoom & silent diagnostic issue reporter | Shell | `0.2.2` |
 | [`dsh-regisseur`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-regisseur) | **Editorial Conductor:** `Plan · Build · Review` posture pill & FS/tool guard, APFS-safe `.dsh/*` store shield, BM25 specialist tool gateway, traceable chat-attachment admission, `StudioBrief` & bounded self-repair gate | Control | `0.1.4` |
 | [`dsh-compaction-studio`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-compaction-studio) | **Editorial Memory:** Language-preserving (EN/DE) 7-section session compaction retaining active document, source, and figure references | Control | `0.1.1` |
-| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, HiDPI paper zoom, human-edit proposal protection, editable margin notes, header crest slots, human-only `eu-ai-reviewed` sign-off (`eu-ai-draft` agent default), local Typst proofing & per-chat `.pdf`/`.docx` export | Craft | `0.2.10` |
+| [`dsh-galley`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley) | **Page Workbench (*Setzerei*):** Live human + agent page co-authoring, HiDPI paper zoom, human-edit proposal protection, editable margin notes, header crest slots, human-only `eu-ai-reviewed` sign-off (`eu-ai-draft` agent default), local Typst proofing & per-chat `.pdf`/`.docx` export | Craft | `0.2.11` |
 | [`dsh-galley-templates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley-templates) | **Domain Blueprints:** Selectable `teaching-de` (*Arbeitsblatt*, *Verlaufsplan*, *Quellensammlung*) & `academic` (*Seminar Handout*, *Literature Matrix*) packs | Craft | `0.1.0` |
-| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.5` |
+| [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.6` |
 | [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over `.docx`/`.odt`/`.pdf`/`.md`/`.wiki`/`.csv`, web-mission imports & images, with verbatim/`adapted` quote verification & media staging | Knowledge | `0.2.0` |
 | [`dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions) | **Receipted Web Research:** Budgeted, SSRF-guarded local `browser39` crawl store with deterministic citation and number verification (`mission_verify`) | Knowledge | `1.0.0` |
 | [`dsh-web-discovery`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery) | **Search URL Supply:** `serper.dev` → `browser39` → `searxng` candidate URL discovery companion feeding `dsh-web-missions` | Knowledge | `1.1.0` |
@@ -121,17 +121,17 @@ All `10` runtime Studio modules and `1` shared build-tooling package live togeth
 
 ## Quickstart
 
-### Download Desktop App (`v0.2.8`)
+### Download Desktop App (`v0.2.9`)
 
-Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/tag/v0.2.8) — no Node.js, Python, or CLI required:
+Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/latest) — no Node.js, Python, or CLI required:
 
 | Platform | Installer | Direct Download |
 |---|---|---|
-| **macOS** (Apple Silicon M1–M4) | `.dmg` (`405 MB`) | [IvoryTower-0.2.8-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-mac-arm64.dmg) |
-| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.2.8-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-linux-x86_64.AppImage) · [Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/latest) |
-| **Windows** (Windows 10 & 11, x64) | `.exe` (`345 MB`) | [IvoryTower-0.2.8-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/IvoryTower-0.2.8-win-x64.exe) |
+| **macOS** (Apple Silicon M1–M4) | `.dmg` | [IvoryTower-0.2.9-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-mac-arm64.dmg) |
+| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.2.9-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-x86_64.AppImage) · [IvoryTower-0.2.9-linux-amd64.deb](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-amd64.deb) |
+| **Windows** (Windows 10 & 11, x64) | `.exe` | [IvoryTower-0.2.9-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-win-x64.exe) |
 
-Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.8/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
+Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
 
 ### Run the Full Studio From This Monorepo
 
@@ -145,7 +145,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.8`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.9`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio module tarballs
@@ -185,7 +185,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.8`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.2.9`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `10`-module Studio manifest:
 
@@ -218,10 +218,9 @@ import type {
 
 ## License & Commercial Licensing
 
-- **Open-Source License (`v0.2.8+` / all commits after `v0.2.7`):**  
-  **The Ivory Tower** (`the-ivory-tower`, `apps/ivory-desktop`, and all `10` runtime Studio packages) is licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.  
-  - Previously published releases up to and including **`v0.2.7`** remain available under the MIT License as originally distributed.
-  - The standalone build utility [`packages/dsh-build-tools`](./packages/dsh-build-tools) remains **MIT**-licensed.
+- **Open-Source License:**  
+  **The Ivory Tower** (`the-ivory-tower`, `apps/ivory-desktop`, and all `10` runtime Studio modules) is licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.  
+  - The standalone build utility [`packages/dsh-build-tools`](./packages/dsh-build-tools) is **MIT**-licensed.
 - **Commercial Licenses:**  
   Commercial licenses — for closed-source distribution, proprietary/enterprise white-labeling, hosted institutional deployments without AGPL copyleft obligations, or App Store distribution — are available on request. Contact **Jan Paul Dahlke** at **`jandareal@gmail.com`**.
 - **Name & Emblem:**  

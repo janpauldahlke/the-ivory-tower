@@ -1,6 +1,6 @@
 # Ivory Tower Desktop (`apps/ivory-desktop`)
 
-Zero-fork Electron desktop wrapper (`v0.2.8`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **10 Ivory Tower Studio modules** into a single self-contained desktop application (static-FUSE3 `.AppImage` & `.deb` on Linux, Apple Silicon `.dmg` on macOS, and `.exe` NSIS installer on Windows).
+Zero-fork Electron desktop wrapper (`v0.2.9`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **10 Ivory Tower Studio modules** into a single self-contained desktop application (static-FUSE3 `.AppImage` & `.deb` on Linux, Apple Silicon `.dmg` on macOS, and `.exe` NSIS installer on Windows).
 
 ## Architecture
 

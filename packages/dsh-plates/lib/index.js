@@ -30,7 +30,7 @@ function sendJson(res, statusCode, payload) {
 
 // src/shared/types.ts
 var PLUGIN = "dsh-plates";
-var VERSION = "0.1.5";
+var VERSION = "0.1.6";
 var PlateCompileError = class extends Error {
   code;
   constructor(code, message) {

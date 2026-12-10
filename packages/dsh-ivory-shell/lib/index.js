@@ -4,7 +4,7 @@ import { spawn as spawn2 } from "node:child_process";
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.2.1";
+var VERSION = "0.2.2";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",

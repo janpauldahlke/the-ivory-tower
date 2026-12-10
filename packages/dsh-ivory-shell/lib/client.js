@@ -51,7 +51,7 @@ module.exports = __toCommonJS(index_exports);
 
 // src/shared/types.ts
 var PLUGIN = "dsh-ivory-shell";
-var VERSION = "0.2.1";
+var VERSION = "0.2.2";
 var API_ROUTES = Object.freeze({
   STATUS: "/api/ivory-shell/status",
   COURSES: "/api/ivory-shell/courses",

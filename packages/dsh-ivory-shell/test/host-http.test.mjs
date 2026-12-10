@@ -201,7 +201,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
   it('exposes zero-dependency host identity and valid cordis.patch.yml takeover', () => {
     assert.equal(name, 'dsh-ivory-shell')
     assert.deepEqual(inject, [])
-    assert.equal(VERSION, '0.2.1')
+    assert.equal(VERSION, '0.2.2')
 
     const patchYml = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
     assert.match(patchYml, /id:\s*preset-studio/)
@@ -242,7 +242,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
     const statusBody = await statusRes.json()
     assert.equal(statusBody.ok, true)
     assert.equal(statusBody.plugin, 'dsh-ivory-shell')
-    assert.equal(statusBody.version, '0.2.1')
+    assert.equal(statusBody.version, '0.2.2')
     assert.equal(statusBody.galleyMounted, true)
 
     // 2. Cold-start seed verified via GET /api/ivory-shell/courses + workspaceRegistry

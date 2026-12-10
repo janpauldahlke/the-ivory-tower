@@ -10,7 +10,7 @@ import { createPlatesHttpHandler } from '../lib/index.js'
 
 describe('CR-002 Wave-2 dogfood polish (dsh-plates@0.1.2)', () => {
   it('returns PlateReceipt.recommendedBlock when staged and clarifies stageToGalley + columnTitles', async () => {
-    assert.equal(VERSION, '0.1.5')
+    assert.equal(VERSION, '0.1.6')
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'plates-cr002-rcpt-'))
     try {
       const mockPacket = {

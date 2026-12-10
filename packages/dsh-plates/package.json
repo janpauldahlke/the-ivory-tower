@@ -1,6 +1,6 @@
 {
   "name": "dsh-plates",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Deterministic vector plate & figure generator for DeepSeek Harness: declarative timelines, charts, causal schemas, and exercise boxes rendered to print-grade SVG.",
   "type": "module",
   "main": "lib/index.js",
