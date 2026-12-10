@@ -121,7 +121,7 @@ ctx.effect(() => disposeTool, 'fundus: tool fundus_search')
 - **Real Attachment & Session-Log Wire Shapes (Never Invent Synthetic Mocks):**
   - `user/message` attachment content parts carry an **object** `part.attachment = { attachmentId: "sha256:<64hex>", name, mediaType?, bytes? }` (resolved via `ctx.attachments.fileHostPath(part.attachment)` / `imageHostPath(part.attachment)`, stored at `$DSH_HOME/attachments/v1/{files,objects}/<2hex>/<64hex>`).
   - Session logs live **2 directory levels deep** under `$DSH_HOME/sessions/--<encoded-cwd>--/session-<uuid>/session.v4.jsonl.zstd` (decompressible via Node 24's built-in `zlib.zstdDecompressSync`).
-  - Human UI actions over plugin HTTP routes (`/api/galley/*`, `/api/fundus/*`) do **not** trigger `'tools/result'`; emit/record explicit service hooks when compliance/audit organs need human UI visibility.
+  - Human UI actions over plugin HTTP routes (`/api/galley/*`, `/api/fundus/*`) do **not** trigger `'tools/result'`; emit/record explicit service hooks when compliance/audit modules need human UI visibility.
 
 ---
 

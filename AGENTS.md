@@ -8,7 +8,7 @@
 2. **READ THE SINGLE CONTRACT DOC, NOT SIBLING CODE:**
    - Upstream `dsh` (`0.2.2-rc.5`) Cordis, tool schema, GBNF, waterfall, HTTP, and UI-slot rules: [`docs/agent/DSH_PLUGIN_CONTRACT.md`](./docs/agent/DSH_PLUGIN_CONTRACT.md)
    - Studio workflow, Two-Layer Law, new-leaf scaffolding & `pnpm publish` rules: [`docs/agent/STUDIO-WORKFLOW.md`](./docs/agent/STUDIO-WORKFLOW.md)
-   - Cross-organ TypeScript seam contracts: [`lib/index.d.ts`](./lib/index.d.ts)
+   - Cross-module TypeScript seam contracts: [`lib/index.d.ts`](./lib/index.d.ts)
 3. **OFF-LIMITS DIRECTORIES (`DO NOT READ`):**
    - **NEVER** search inside `packages/*/lib/` (compiled bundles + sourcemaps tracked for git/tarball parity).
    - **NEVER** read gitignored `operator/` unless the operator explicitly references `@operator/...` in the prompt.
@@ -37,6 +37,7 @@
 | `packages/dsh-morgue` | Compliance | `ctx.morgue` | `pnpm --filter dsh-morgue test` |
 
 - **Whole-Workspace Gate:** `npm test && pnpm run build && pnpm run test:packages`
+- **Desktop Pre-Release E2E Gate (`< 20 s`):** `pnpm run desktop:stage && pnpm run desktop:e2e`
 - **Start / Sync Local Studio (`:3088`, Zero Symlinks):** `pnpm start` *(or `local-ivory`)*
 
 ## 3. Long-Horizon State & Tech-Talk Telemetry

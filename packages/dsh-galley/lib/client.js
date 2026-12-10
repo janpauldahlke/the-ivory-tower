@@ -878,6 +878,7 @@ function BlockEditor(props) {
         marginTop: 6,
         padding: 8,
         borderRadius: 6,
+        color: "var(--ivory-ink, inherit)",
         background: dropActive ? "rgba(59,130,246,0.1)" : "rgba(128,128,128,0.06)",
         border: dropActive ? "1px dashed #3b82f6" : "1px solid rgba(128,128,128,0.22)",
         display: "flex",
@@ -968,6 +969,7 @@ function BlockEditor(props) {
                 "input",
                 {
                   type: "checkbox",
+                  style: { accentColor: "var(--ivory-verified, #3D6B4F)" },
                   checked: draft.headerShowNameLine,
                   onChange: (e) => updateDraft((p) => ({ ...p, headerShowNameLine: e.target.checked }))
                 }
@@ -1013,6 +1015,7 @@ function BlockEditor(props) {
               "input",
               {
                 type: "checkbox",
+                style: { accentColor: "var(--ivory-verified, #3D6B4F)" },
                 checked: draft.headingNumbered,
                 onChange: (e) => updateDraft((p) => ({ ...p, headingNumbered: e.target.checked }))
               }
@@ -1226,12 +1229,12 @@ function BlockEditor(props) {
                       padding: "2px 5px"
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { color: "#111" }, children: "full (100%)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { color: "#111" }, children: "two-column (2 columns)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { color: "#111" }, children: "card-grid (cut-out cards)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { color: "#111" }, children: "media-right (65/35 image right)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { color: "#111" }, children: "media-left (35/65 image left)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { color: "#111" }, children: "media-below (full-width figure below)" })
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "full (100%)" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "two-column (2 columns)" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "card-grid (cut-out cards)" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-right (65/35 image right)" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-left (35/65 image left)" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-below (full-width figure below)" })
                     ]
                   }
                 ),
@@ -1256,9 +1259,9 @@ function BlockEditor(props) {
                           padding: "1px 4px"
                         },
                         children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "2", style: { color: "#111" }, children: "2" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "3", style: { color: "#111" }, children: "3" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "4", style: { color: "#111" }, children: "4" })
+                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "2", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "2" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "3", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "3" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "4", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "4" })
                         ]
                       }
                     )
@@ -1338,7 +1341,7 @@ function BlockEditor(props) {
                       fontSize: 11,
                       padding: "1px 5px"
                     },
-                    children: assetList.map((a) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: a.id, style: { color: "#111" }, children: [
+                    children: assetList.map((a) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: a.id, style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: [
                       a.id,
                       " (",
                       a.path,
@@ -1375,6 +1378,7 @@ function BlockEditor(props) {
                         "input",
                         {
                           type: "checkbox",
+                          style: { accentColor: "var(--ivory-verified, #3D6B4F)" },
                           "data-testid": `galley-pagebreak-toggle-${block.id}`,
                           checked: draft.pageBreakBefore,
                           onChange: (e) => updateDraft((p) => ({ ...p, pageBreakBefore: e.target.checked }))
@@ -2942,7 +2946,7 @@ function ProofView(props) {
         "data-testid": "galley-paper-insert-picker",
         style: {
           position: "absolute",
-          bottom: overlayBlock ? "calc(62% + 18px)" : 54,
+          bottom: overlayBlock ? "calc(min(54%, 440px) + 18px)" : 54,
           left: "50%",
           transform: "translateX(-50%)",
           zIndex: 35,
@@ -2953,6 +2957,7 @@ function ProofView(props) {
           padding: "8px 10px",
           borderRadius: 10,
           background: "var(--ivory-paper, #FAF7F2)",
+          color: "var(--ivory-ink, #1C1917)",
           border: "1px solid var(--ivory-line-strong, #CFC6B8)",
           boxShadow: "0 10px 28px rgba(28, 25, 23, 0.18)",
           maxWidth: "min(440px, calc(100% - 24px))"
@@ -3008,7 +3013,8 @@ function ProofView(props) {
           gap: 6,
           padding: "4px 8px",
           borderRadius: 999,
-          background: "rgba(250, 247, 242, 0.94)",
+          background: "var(--ivory-paper-translucent, rgba(250, 247, 242, 0.94))",
+          color: "var(--ivory-ink, #1C1917)",
           backdropFilter: "blur(8px)",
           border: "1px solid var(--ivory-line-strong, #CFC6B8)",
           boxShadow: "0 4px 16px rgba(28, 25, 23, 0.12)",
@@ -3082,11 +3088,11 @@ function ProofView(props) {
                         padding: "1px 2px"
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "", style: { color: "#111" }, children: ui.targetUnbounded }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "1", style: { color: "#111" }, children: ui.pageUnit(1) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "2", style: { color: "#111" }, children: ui.pageUnit(2) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "3", style: { color: "#111" }, children: ui.pageUnit(3) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "4", style: { color: "#111" }, children: ui.pageUnit(4) })
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.targetUnbounded }),
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "1", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(1) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "2", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(2) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "3", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(3) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "4", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(4) })
                       ]
                     }
                   )
@@ -3159,11 +3165,12 @@ function ProofView(props) {
           right: 12,
           bottom: 12,
           zIndex: 30,
-          maxHeight: "62%",
+          maxHeight: "min(54%, 440px)",
           display: "flex",
           flexDirection: "column",
           borderRadius: 10,
           background: "var(--ivory-paper, #FAF7F2)",
+          color: "var(--ivory-ink, #1C1917)",
           border: "1px solid var(--ivory-line-strong, #CFC6B8)",
           boxShadow: "0 12px 36px rgba(28, 25, 23, 0.22), 0 2px 8px rgba(28, 25, 23, 0.08)",
           overflow: "hidden"
@@ -3859,7 +3866,7 @@ function GalleyBody(props = {}) {
         fontFamily: "inherit",
         fontSize: 13,
         lineHeight: 1.45,
-        color: "currentColor",
+        color: "var(--ivory-ink, currentColor)",
         boxSizing: "border-box"
       },
       children: [
@@ -4119,11 +4126,11 @@ function GalleyBody(props = {}) {
                       cursor: "pointer"
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "off", style: { color: "#111" }, children: isDeUi ? "Fu\xDFzeile: Aus" : "Footer: Off" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-reviewed", style: { color: "#111" }, children: isDeUi ? "\u2713 KI-gest\xFCtzt & gepr\xFCft" : "\u2713 AI-assisted & reviewed" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-draft", style: { color: "#111" }, children: isDeUi ? "KI-Entwurf (Pr\xFCfung offen)" : "AI Draft (unreviewed)" }),
-                      activeFooterMode === "default" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "default", style: { color: "#111" }, children: "dsh-galley" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "custom", style: { color: "#111" }, children: isDeUi ? "Eigener Text\u2026" : "Custom\u2026" })
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "off", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Fu\xDFzeile: Aus" : "Footer: Off" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-reviewed", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "\u2713 KI-gest\xFCtzt & gepr\xFCft" : "\u2713 AI-assisted & reviewed" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-draft", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "KI-Entwurf (Pr\xFCfung offen)" : "AI Draft (unreviewed)" }),
+                      activeFooterMode === "default" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "default", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "dsh-galley" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "custom", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Eigener Text\u2026" : "Custom\u2026" })
                     ]
                   }
                 ),

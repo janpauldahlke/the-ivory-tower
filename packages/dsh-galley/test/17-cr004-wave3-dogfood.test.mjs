@@ -87,7 +87,7 @@ function makeRealDeps(cwd, registry = new GalleyServiceRegistry()) {
 }
 
 test('CR-004.1: Open-bag BLOCK_SCHEMA & PATCH_SCHEMA, strict runtime validation, slot:null reset, and stringified batch ops', async () => {
-  assert.equal(VERSION, '0.2.10')
+  assert.equal(VERSION, '0.2.11')
   const registered = new Map()
   const dispose = registerGalleyTools({
     tools: {

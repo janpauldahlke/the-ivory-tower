@@ -23,10 +23,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: linux-x64-appimage
+          - label: linux-x64
             os: ubuntu-latest
             cmd: pnpm --filter ivory-desktop run package:linux
-            artifact_glob: apps/ivory-desktop/dist/*.AppImage
+            artifact_glob: |
+              apps/ivory-desktop/dist/*.AppImage
+              apps/ivory-desktop/dist/*.deb
           - label: macos-arm64-dmg
             os: macos-latest
             cmd: pnpm --filter ivory-desktop run package:mac
@@ -67,17 +69,29 @@ jobs:
             exit 1
           fi
 
-      - name: Run headless AppImage smoke check on Linux
+      - name: Run headless AppImage & .deb smoke checks on Linux
         if: runner.os == 'Linux'
         run: |
+          APPIMAGE="$(find apps/ivory-desktop/dist -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          DEB_PKG="$(find apps/ivory-desktop/dist -maxdepth 1 -name '*.deb' | head -n 1)"
+          test -f "$APPIMAGE"
+          test -f "$DEB_PKG"
+          # Verify static FUSE3 AppImage runtime (zero legacy libfuse.so.2 dependency)
+          if head -c 524288 "$APPIMAGE" | strings -n 8 | grep -q 'libfuse\.so\.2'; then
+            echo "ERROR: AppImage still links legacy libfuse.so.2 (broken on stock Ubuntu 24.04)!" >&2
+            exit 1
+          fi
+          dpkg-deb --info "$DEB_PKG"
           SMOKE_DIR="$(mktemp -d)"
           xvfb-run -a env IVORY_DESKTOP_SMOKE=1 \
             DSH_IVORY_HOME="$SMOKE_DIR/Ivory Tower/dsh-home" \
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             ./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop --no-sandbox
           rm -rf "$SMOKE_DIR"
+          xvfb-run -a env IVORY_E2E_EXECUTABLE=./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop \
+            pnpm run desktop:e2e
 
-      - name: Verify Apple Silicon ad-hoc codesign & run live 6-organ macOS smoke check
+      - name: Verify Apple Silicon ad-hoc codesign & run live 6-module macOS smoke + E2E check
         if: runner.os == 'macOS'
         run: |
           APP_BUNDLE="apps/ivory-desktop/dist/mac-arm64/Ivory Tower.app"
@@ -93,6 +107,8 @@ jobs:
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             "$APP_BUNDLE/Contents/MacOS/Ivory Tower"
           rm -rf "$SMOKE_DIR"
+          IVORY_E2E_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Ivory Tower" \
+            pnpm run desktop:e2e
 
       - name: Verify Windows unpacked bundle integrity
         if: runner.os == 'Windows'
@@ -136,7 +152,7 @@ jobs:
         working-directory: release-assets
         run: |
           ls -lh
-          sha256sum *.AppImage *.dmg *.exe > SHA256SUMS.txt
+          sha256sum *.AppImage *.deb *.dmg *.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create or update GitHub Release

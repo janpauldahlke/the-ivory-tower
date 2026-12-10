@@ -1,6 +1,6 @@
 // src/shared/types.ts
 var PLUGIN = "dsh-galley";
-var VERSION = "0.2.10";
+var VERSION = "0.2.11";
 var HEALTH_ROUTE = "/api/galley/health";
 var STATE_ROUTE = "/api/galley/state";
 var EDIT_ROUTE = "/api/galley/edit";
@@ -704,12 +704,45 @@ function normalizeMathForTypst(raw) {
   s = replaceLatexMacrosOutsideQuotes(s);
   return s.trim();
 }
+function textRunToTypst(raw) {
+  if (!/[☐☑☒]/.test(raw)) {
+    return `#text(${typString(raw)})`;
+  }
+  const out = [];
+  let buf = "";
+  const flush = () => {
+    if (buf.length > 0) {
+      out.push(`#text(${typString(buf)})`);
+      buf = "";
+    }
+  };
+  for (const ch of raw) {
+    if (ch === "\u2610") {
+      flush();
+      out.push(`#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)`);
+    } else if (ch === "\u2611") {
+      flush();
+      out.push(
+        `#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)[#place(top + left, curve(stroke: (paint: luma(30), thickness: 0.85pt, cap: "round", join: "round"), curve.move((0.15em, 0.42em)), curve.line((0.34em, 0.62em)), curve.line((0.64em, 0.2em))))]`
+      );
+    } else if (ch === "\u2612") {
+      flush();
+      out.push(
+        `#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)[#place(top + left, line(start: (0.16em, 0.16em), end: (0.62em, 0.62em), stroke: 0.75pt + luma(30)))#place(top + left, line(start: (0.62em, 0.16em), end: (0.16em, 0.62em), stroke: 0.75pt + luma(30)))]`
+      );
+    } else {
+      buf += ch;
+    }
+  }
+  flush();
+  return out.join("");
+}
 function inlineToContent(inlines, depth = 0) {
   const parts = [];
   for (const it of inlines) {
     switch (it.t) {
       case "text":
-        parts.push(`#text(${typString(it.v)})`);
+        parts.push(textRunToTypst(it.v));
         break;
       case "strong":
         parts.push(`#strong[${inlineToContent(it.c, depth + 1)}]`);

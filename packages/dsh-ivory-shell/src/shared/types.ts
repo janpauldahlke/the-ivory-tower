@@ -4,7 +4,7 @@
  */
 
 export const PLUGIN = 'dsh-ivory-shell' as const
-export const VERSION = '0.2.1' as const
+export const VERSION = '0.2.2' as const
 
 export const API_ROUTES = Object.freeze({
   STATUS: '/api/ivory-shell/status',

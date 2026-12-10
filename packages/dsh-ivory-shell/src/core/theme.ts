@@ -53,6 +53,7 @@ export function buildIvoryStylesheet(): string {
   return `
 :root {
   --ivory-paper: ${IVORY_PALETTE.paper.light};
+  --ivory-paper-translucent: rgba(250, 247, 242, 0.94);
   --ivory-desk: ${IVORY_PALETTE.desk.light};
   --ivory-surface-hover: ${IVORY_PALETTE.surfaceHover.light};
   --ivory-ink: ${IVORY_PALETTE.ink.light};
@@ -69,8 +70,9 @@ export function buildIvoryStylesheet(): string {
   --ivory-radius: 6px;
 }
 
-[data-theme="dark"], .dark {
+body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-paper: ${IVORY_PALETTE.paper.dark};
+  --ivory-paper-translucent: rgba(35, 32, 29, 0.94);
   --ivory-desk: ${IVORY_PALETTE.desk.dark};
   --ivory-surface-hover: ${IVORY_PALETTE.surfaceHover.dark};
   --ivory-ink: ${IVORY_PALETTE.ink.dark};
@@ -646,27 +648,27 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
    and docks Chat (the sibling immediately preceding [data-rightbar-col]) to Column 3.
    Automatically yields when rightbar is collapsed (Start Desk stays full center) or fullscreen. */
 html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 268px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+  grid-template-columns: clamp(216px, 17vw, 268px) minmax(380px, 1fr) clamp(296px, 27vw, 430px) !important;
 }
 
 html[data-ivory-layout="workbench-70"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 52px minmax(480px, 1fr) clamp(340px, 28vw, 440px) !important;
+  grid-template-columns: 52px minmax(380px, 1fr) clamp(296px, 27vw, 430px) !important;
 }
 
 html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 268px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+  grid-template-columns: clamp(216px, 17vw, 268px) minmax(320px, 1fr) minmax(300px, 1fr) !important;
 }
 
 html[data-ivory-layout="workbench-50"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 52px minmax(360px, 1fr) minmax(360px, 1fr) !important;
+  grid-template-columns: 52px minmax(320px, 1fr) minmax(300px, 1fr) !important;
 }
 
 html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 268px minmax(480px, 1fr) 0px !important;
+  grid-template-columns: clamp(216px, 17vw, 268px) minmax(380px, 1fr) 0px !important;
 }
 
 html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col])[data-sidebar-collapsed]:not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]):not([data-sidebar-drawer]) {
-  grid-template-columns: 52px minmax(480px, 1fr) 0px !important;
+  grid-template-columns: 52px minmax(380px, 1fr) 0px !important;
 }
 
 html[data-ivory-layout="workbench-full"] :has(> [data-rightbar-col]):not([data-rightbar-collapsed]):not([data-rightbar-fullscreen]) > div:has(+ [data-rightbar-col]) {

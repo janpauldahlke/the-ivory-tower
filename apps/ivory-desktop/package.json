@@ -1,7 +1,8 @@
 {
   "name": "ivory-desktop",
-  "version": "0.2.8",
-  "description": "Zero-fork Electron desktop app for The Ivory Tower Studio (bundles @deepseek-ai/dsh@0.2.2-rc.5 + all 10 Studio organs).",
+  "version": "0.2.9",
+  "description": "Zero-fork Electron desktop app for The Ivory Tower Studio (bundles @deepseek-ai/dsh@0.2.2-rc.5 + all 10 Studio modules).",
+  "homepage": "https://the-ivory-tower.app",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "author": {
@@ -16,13 +17,15 @@
     "stage:runtime": "node ./scripts/stage-runtime.mjs",
     "dev": "electron . --no-sandbox",
     "smoke": "IVORY_DESKTOP_SMOKE=1 electron . --no-sandbox",
+    "e2e": "node --test test/e2e.test.mjs",
     "package:dir": "node ./scripts/stage-runtime.mjs && electron-builder --dir --publish never",
-    "package:linux": "node ./scripts/stage-runtime.mjs && electron-builder --linux AppImage --publish never",
+    "package:linux": "node ./scripts/stage-runtime.mjs && electron-builder --linux AppImage deb --publish never",
     "package:mac": "node ./scripts/stage-runtime.mjs && electron-builder --mac dmg --publish never",
     "package:win": "node ./scripts/stage-runtime.mjs && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "electron": "44.11.6",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.65.2"
   }
 }

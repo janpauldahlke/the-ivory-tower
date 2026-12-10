@@ -292,6 +292,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
         marginTop: 6,
         padding: 8,
         borderRadius: 6,
+        color: 'var(--ivory-ink, inherit)',
         background: dropActive ? 'rgba(59,130,246,0.1)' : 'rgba(128,128,128,0.06)',
         border: dropActive ? '1px dashed #3b82f6' : '1px solid rgba(128,128,128,0.22)',
         display: 'flex',
@@ -378,6 +379,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
             <label style={{ fontSize: 11, opacity: 0.75, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <input
                 type="checkbox"
+                style={{ accentColor: 'var(--ivory-verified, #3D6B4F)' }}
                 checked={draft.headerShowNameLine}
                 onChange={(e) => updateDraft((p) => ({ ...p, headerShowNameLine: e.target.checked }))}
               />
@@ -422,6 +424,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
             <input
               type="checkbox"
+              style={{ accentColor: 'var(--ivory-verified, #3D6B4F)' }}
               checked={draft.headingNumbered}
               onChange={(e) => updateDraft((p) => ({ ...p, headingNumbered: e.target.checked }))}
             />
@@ -645,12 +648,12 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
                 padding: '2px 5px',
               }}
             >
-              <option value="full" style={{ color: '#111' }}>full (100%)</option>
-              <option value="two-column" style={{ color: '#111' }}>two-column (2 columns)</option>
-              <option value="card-grid" style={{ color: '#111' }}>card-grid (cut-out cards)</option>
-              <option value="media-right" style={{ color: '#111' }}>media-right (65/35 image right)</option>
-              <option value="media-left" style={{ color: '#111' }}>media-left (35/65 image left)</option>
-              <option value="media-below" style={{ color: '#111' }}>media-below (full-width figure below)</option>
+              <option value="full" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>full (100%)</option>
+              <option value="two-column" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>two-column (2 columns)</option>
+              <option value="card-grid" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>card-grid (cut-out cards)</option>
+              <option value="media-right" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-right (65/35 image right)</option>
+              <option value="media-left" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-left (35/65 image left)</option>
+              <option value="media-below" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-below (full-width figure below)</option>
             </select>
 
             {draft.slot.mode === 'card-grid' && (
@@ -675,9 +678,9 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
                       padding: '1px 4px',
                     }}
                   >
-                    <option value="2" style={{ color: '#111' }}>2</option>
-                    <option value="3" style={{ color: '#111' }}>3</option>
-                    <option value="4" style={{ color: '#111' }}>4</option>
+                    <option value="2" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>2</option>
+                    <option value="3" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>3</option>
+                    <option value="4" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>4</option>
                   </select>
                 </label>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -754,7 +757,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
                     }}
                   >
                     {assetList.map((a) => (
-                      <option key={a.id} value={a.id} style={{ color: '#111' }}>
+                      <option key={a.id} value={a.id} style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
                         {a.id} ({a.path})
                       </option>
                     ))}
@@ -790,6 +793,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
           >
             <input
               type="checkbox"
+              style={{ accentColor: 'var(--ivory-verified, #3D6B4F)' }}
               data-testid={`galley-pagebreak-toggle-${block.id}`}
               checked={draft.pageBreakBefore}
               onChange={(e) => updateDraft((p) => ({ ...p, pageBreakBefore: e.target.checked }))}
