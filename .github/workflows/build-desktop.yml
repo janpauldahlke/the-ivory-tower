@@ -88,7 +88,7 @@ jobs:
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             ./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop --no-sandbox
           rm -rf "$SMOKE_DIR"
-          xvfb-run -a env IVORY_E2E_EXECUTABLE=./apps/ivory-desktop/dist/linux-unpacked/ivory-desktop \
+          xvfb-run -a env IVORY_E2E_EXECUTABLE="$PWD/apps/ivory-desktop/dist/linux-unpacked/ivory-desktop" \
             pnpm run desktop:e2e
 
       - name: Verify Apple Silicon ad-hoc codesign & run live 6-module macOS smoke + E2E check
@@ -107,7 +107,7 @@ jobs:
             IVORY_COURSES_ROOT="$SMOKE_DIR/IvoryTower/Courses" \
             "$APP_BUNDLE/Contents/MacOS/Ivory Tower"
           rm -rf "$SMOKE_DIR"
-          IVORY_E2E_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Ivory Tower" \
+          IVORY_E2E_EXECUTABLE="$PWD/$APP_BUNDLE/Contents/MacOS/Ivory Tower" \
             pnpm run desktop:e2e
 
       - name: Verify Windows unpacked bundle integrity
