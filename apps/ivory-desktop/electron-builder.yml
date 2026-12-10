@@ -10,6 +10,12 @@ asar: true
 afterPack: ./scripts/after-pack.mjs
 artifactName: IvoryTower-${version}-${os}-${arch}.${ext}
 
+# Use electron-builder's static FUSE3 AppImage runtime (works on stock Ubuntu 24.04+
+# without legacy libfuse2t64; AppRun also auto-falls back to --no-sandbox when
+# Ubuntu 24.04 AppArmor restricts unprivileged user namespaces).
+toolsets:
+  appimage: "1.0.3"
+
 files:
   - src/**/*
   - package.json
@@ -17,6 +23,7 @@ files:
 linux:
   target:
     - target: AppImage
+    - target: deb
   category: Office
   synopsis: Human + Agent Document, Research & Visual Co-Authoring Studio
   syncDesktopName: true

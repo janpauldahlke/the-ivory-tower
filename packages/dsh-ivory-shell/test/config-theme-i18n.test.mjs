@@ -105,10 +105,14 @@ describe('M1 — Paper-first theme token pairs & stylesheet', () => {
   it('publishes --ivory-* CSS custom properties and hero headline suppression', () => {
     const css = buildIvoryStylesheet()
     assert.match(css, /--ivory-paper:\s*#FAF7F2/)
+    assert.match(css, /--ivory-paper-translucent:\s*rgba\(250, 247, 242, 0\.94\)/)
     assert.match(css, /--ivory-desk:\s*#EFE9DF/)
+    assert.match(css, /body\[data-ds-dark-theme\]/)
+    assert.match(css, /--ivory-paper-translucent:\s*rgba\(35, 32, 29, 0\.94\)/)
     assert.match(css, /--ivory-font-serif:/)
     assert.match(css, /\[data-ivory-hero="true"\]\s+\[class\*="headline"\]\s*\{\s*display:\s*none\s*!important;/)
     assert.match(css, /max-width:\s*720px/)
+    assert.match(css, /clamp\(216px, 17vw, 268px\) minmax\(380px, 1fr\) clamp\(296px, 27vw, 430px\)/)
   })
 })
 

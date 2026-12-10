@@ -272,3 +272,21 @@ test('§4 gate: host registerGalleyTools wires assetBytes + locks LLM origin/aut
     dispose()
   }
 })
+
+test('real-compile: Unicode ballot-box checkboxes (☐ ☑ ☒) compile cleanly to Typst vector boxes', async (t) => {
+  if (!nativeAvailable) return t.skip('native binding unavailable')
+  const open = await galleyOpen(deps, {
+    title: 'Checkbox Worksheet',
+    blocks: [
+      { type: 'task', body: [T('Kreuze an: ☐ Option A  ☑ Option B  ☒ Option C')] },
+    ],
+  })
+  assert.equal(open.ok, true)
+  const packet = store.load(open.packetId)
+  const rendered = await arm.render(packet.sheets.s1, packet)
+  assert.equal(rendered.compileError, undefined, 'checkbox vector boxes must compile with zero errors')
+  assert.ok(rendered.pages >= 1)
+  assert.ok(rendered.pdf.subarray(0, 5).toString('utf8') === '%PDF-')
+  assert.ok(rendered.svg.includes('<svg') && rendered.svg.includes('class="typst-shape"'))
+  store.delete(open.packetId)
+})

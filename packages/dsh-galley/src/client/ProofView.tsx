@@ -846,7 +846,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
           data-testid="galley-paper-insert-picker"
           style={{
             position: 'absolute',
-            bottom: overlayBlock ? 'calc(62% + 18px)' : 54,
+            bottom: overlayBlock ? 'calc(min(54%, 440px) + 18px)' : 54,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 35,
@@ -857,6 +857,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
             padding: '8px 10px',
             borderRadius: 10,
             background: 'var(--ivory-paper, #FAF7F2)',
+            color: 'var(--ivory-ink, #1C1917)',
             border: '1px solid var(--ivory-line-strong, #CFC6B8)',
             boxShadow: '0 10px 28px rgba(28, 25, 23, 0.18)',
             maxWidth: 'min(440px, calc(100% - 24px))',
@@ -904,7 +905,8 @@ export function ProofView(props: ProofViewProps): ReactNode {
             gap: 6,
             padding: '4px 8px',
             borderRadius: 999,
-            background: 'rgba(250, 247, 242, 0.94)',
+            background: 'var(--ivory-paper-translucent, rgba(250, 247, 242, 0.94))',
+            color: 'var(--ivory-ink, #1C1917)',
             backdropFilter: 'blur(8px)',
             border: '1px solid var(--ivory-line-strong, #CFC6B8)',
             boxShadow: '0 4px 16px rgba(28, 25, 23, 0.12)',
@@ -974,11 +976,11 @@ export function ProofView(props: ProofViewProps): ReactNode {
                     padding: '1px 2px',
                   }}
                 >
-                  <option value="" style={{ color: '#111' }}>{ui.targetUnbounded}</option>
-                  <option value="1" style={{ color: '#111' }}>{ui.pageUnit(1)}</option>
-                  <option value="2" style={{ color: '#111' }}>{ui.pageUnit(2)}</option>
-                  <option value="3" style={{ color: '#111' }}>{ui.pageUnit(3)}</option>
-                  <option value="4" style={{ color: '#111' }}>{ui.pageUnit(4)}</option>
+                  <option value="" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{ui.targetUnbounded}</option>
+                  <option value="1" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{ui.pageUnit(1)}</option>
+                  <option value="2" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{ui.pageUnit(2)}</option>
+                  <option value="3" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{ui.pageUnit(3)}</option>
+                  <option value="4" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{ui.pageUnit(4)}</option>
                 </select>
               </label>
 
@@ -1041,11 +1043,12 @@ export function ProofView(props: ProofViewProps): ReactNode {
             right: 12,
             bottom: 12,
             zIndex: 30,
-            maxHeight: '62%',
+            maxHeight: 'min(54%, 440px)',
             display: 'flex',
             flexDirection: 'column',
             borderRadius: 10,
             background: 'var(--ivory-paper, #FAF7F2)',
+            color: 'var(--ivory-ink, #1C1917)',
             border: '1px solid var(--ivory-line-strong, #CFC6B8)',
             boxShadow: '0 12px 36px rgba(28, 25, 23, 0.22), 0 2px 8px rgba(28, 25, 23, 0.08)',
             overflow: 'hidden',

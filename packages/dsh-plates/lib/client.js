@@ -556,17 +556,17 @@ var STYLE = `
 .dsh-plates-section-head{font-weight:700;font-size:11px;color:var(--ivory-ink-muted,#57534E);padding:2px 0}
 .dsh-plates-section-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;font-weight:700;font-size:11px;background:var(--ivory-desk,#EFE9DF)}
 .dsh-plates-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.dsh-plates-card{border:1px solid var(--ivory-line,#E3DCD0);border-radius:6px;background:#fff;overflow:hidden}
+.dsh-plates-card{border:1px solid var(--ivory-line,#E3DCD0);border-radius:6px;background:var(--ivory-paper,#fff);color:var(--ivory-ink,#1C1917);overflow:hidden}
 .dsh-plates-card img{display:block;width:100%;max-height:220px;object-fit:contain;background:#FAF7F2;border-bottom:1px solid var(--ivory-line,#E3DCD0);cursor:zoom-in}
 .dsh-plates-meta{padding:8px;display:flex;flex-direction:column;gap:6px}
 .dsh-plates-title{font-weight:700}
 .dsh-plates-sub{display:flex;flex-wrap:wrap;gap:6px 10px;color:var(--ivory-ink-muted,#57534E);align-items:center}
 .dsh-plates-kind{text-transform:uppercase;letter-spacing:.04em;font-size:10px}
-.dsh-plates-id{font:11px/1 "Liberation Mono",ui-monospace,monospace;background:#F3EDE2;padding:1px 4px;border-radius:3px;cursor:pointer}
+.dsh-plates-id{font:11px/1 "Liberation Mono",ui-monospace,monospace;background:var(--ivory-desk,#F3EDE2);color:var(--ivory-ink,#1C1917);padding:1px 4px;border-radius:3px;cursor:pointer}
 .dsh-plates-mounted{color:var(--ivory-verified,#3D6B4F)}
 .dsh-plates-draft{color:var(--ivory-ink-muted,#57534E)}
 .dsh-plates-actions{display:flex;flex-wrap:wrap;gap:6px}
-.dsh-plates-dialog{max-width:92vw;max-height:88vh;border:1px solid var(--ivory-line,#E3DCD0);border-radius:8px;padding:12px;background:#FAF7F2;color:var(--ivory-ink,#1C1917);box-shadow:0 12px 36px rgba(0,0,0,.28)}
+.dsh-plates-dialog{max-width:92vw;max-height:88vh;border:1px solid var(--ivory-line,#E3DCD0);border-radius:8px;padding:12px;background:var(--ivory-paper,#FAF7F2);color:var(--ivory-ink,#1C1917);box-shadow:0 12px 36px rgba(0,0,0,.28)}
 .dsh-plates-dialog::backdrop{background:rgba(28,25,23,.55)}
 .dsh-plates-dialog-body{display:flex;flex-direction:column;gap:8px}
 .dsh-plates-dialog-img{display:block;width:min(86vw,960px);max-height:70vh;object-fit:contain;background:#FAF7F2;border:1px solid var(--ivory-line,#E3DCD0);border-radius:4px}

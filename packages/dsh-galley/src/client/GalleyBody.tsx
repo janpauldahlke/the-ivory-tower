@@ -516,7 +516,7 @@ export function GalleyBody(props: {
         fontFamily: 'inherit',
         fontSize: 13,
         lineHeight: 1.45,
-        color: 'currentColor',
+        color: 'var(--ivory-ink, currentColor)',
         boxSizing: 'border-box',
       }}
     >
@@ -775,17 +775,17 @@ export function GalleyBody(props: {
                 cursor: 'pointer',
               }}
             >
-              <option value="off" style={{ color: '#111' }}>{isDeUi ? 'Fußzeile: Aus' : 'Footer: Off'}</option>
-              <option value="eu-ai-reviewed" style={{ color: '#111' }}>
+              <option value="off" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{isDeUi ? 'Fußzeile: Aus' : 'Footer: Off'}</option>
+              <option value="eu-ai-reviewed" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
                 {isDeUi ? '✓ KI-gestützt & geprüft' : '✓ AI-assisted & reviewed'}
               </option>
-              <option value="eu-ai-draft" style={{ color: '#111' }}>
+              <option value="eu-ai-draft" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
                 {isDeUi ? 'KI-Entwurf (Prüfung offen)' : 'AI Draft (unreviewed)'}
               </option>
               {activeFooterMode === 'default' && (
-                <option value="default" style={{ color: '#111' }}>dsh-galley</option>
+                <option value="default" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>dsh-galley</option>
               )}
-              <option value="custom" style={{ color: '#111' }}>{isDeUi ? 'Eigener Text…' : 'Custom…'}</option>
+              <option value="custom" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>{isDeUi ? 'Eigener Text…' : 'Custom…'}</option>
             </select>
           )}
 

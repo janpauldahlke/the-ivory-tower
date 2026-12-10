@@ -470,13 +470,54 @@ export function normalizeMathForTypst(raw: string): string {
   return s.trim()
 }
 
+/**
+ * Render a plain text run into Typst markup, replacing Unicode ballot-box
+ * checkboxes (`☐`, `☑`, `☒`) with crisp self-contained inline Typst vector
+ * boxes. None of the bundled Liberation/NotoMath fonts carry U+2610..U+2612,
+ * which caused macOS system-font fallback (`Apple Symbols` / `Apple Color Emoji`)
+ * and WASM builds to render distorted or tofu checkboxes on worksheets.
+ */
+function textRunToTypst(raw: string): string {
+  if (!/[☐☑☒]/.test(raw)) {
+    return `#text(${typString(raw)})`
+  }
+  const out: string[] = []
+  let buf = ''
+  const flush = () => {
+    if (buf.length > 0) {
+      out.push(`#text(${typString(buf)})`)
+      buf = ''
+    }
+  }
+  for (const ch of raw) {
+    if (ch === '☐') {
+      flush()
+      out.push(`#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)`)
+    } else if (ch === '☑') {
+      flush()
+      out.push(
+        `#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)[#place(top + left, curve(stroke: (paint: luma(30), thickness: 0.85pt, cap: "round", join: "round"), curve.move((0.15em, 0.42em)), curve.line((0.34em, 0.62em)), curve.line((0.64em, 0.2em))))]`,
+      )
+    } else if (ch === '☒') {
+      flush()
+      out.push(
+        `#box(width: 0.78em, height: 0.78em, baseline: 12%, stroke: 0.7pt + luma(40), radius: 1pt)[#place(top + left, line(start: (0.16em, 0.16em), end: (0.62em, 0.62em), stroke: 0.75pt + luma(30)))#place(top + left, line(start: (0.62em, 0.16em), end: (0.16em, 0.62em), stroke: 0.75pt + luma(30)))]`,
+      )
+    } else {
+      buf += ch
+    }
+  }
+  flush()
+  return out.join('')
+}
+
 /** `#`-safe inline emitter: text → code-mode literal, markup → balanced. */
 function inlineToContent(inlines: Inline[], depth = 0): string {
   const parts: string[] = []
   for (const it of inlines) {
     switch (it.t) {
       case 'text':
-        parts.push(`#text(${typString(it.v)})`)
+        parts.push(textRunToTypst(it.v))
         break
       case 'strong':
         parts.push(`#strong[${inlineToContent(it.c, depth + 1)}]`)
