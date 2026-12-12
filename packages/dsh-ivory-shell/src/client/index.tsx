@@ -41,12 +41,14 @@ import {
   shouldTriggerAutoFollow,
   writeAutoFollowPref,
 } from './StatusBar.tsx'
+import { StudioLeavesModal } from './StudioLeavesModal.tsx'
 
 export const name = PLUGIN
 export const inject = ['slots', 'theme', 'locale']
 export {
   AUTO_FOLLOW_STORAGE_KEY,
   COURSE_SELECT_REFRESH_THROTTLE_MS,
+  StudioLeavesModal,
   UI_ZOOM_FACTORS,
   UI_ZOOM_STORAGE_KEY,
   applyUiZoomFactor,

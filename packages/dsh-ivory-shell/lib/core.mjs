@@ -86,7 +86,45 @@ var EN_MESSAGES = Object.freeze({
   organGalleyLabel: "Galley",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Plates",
-  organChangedTooltip: "Updated by assistant \u2014 click to view"
+  organChangedTooltip: "Updated by assistant \u2014 click to view",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Leaves",
+  leavesButtonTooltip: "Studio module health & runtime focus controls",
+  leavesDrawerTitle: "Studio Leaves",
+  leavesDrawerSubtitle: "Live module health and soft runtime controls",
+  leavesRefreshAction: "Refresh",
+  leavesRefreshingLabel: "Checking\u2026",
+  leavesCloseAction: "Close",
+  leavesGroupSpine: "Core Spine",
+  leavesGroupSpineLocked: "Core Spine \xB7 Locked ON",
+  leavesGroupLeaf: "Optional Leaves",
+  leavesGroupLeafSingle: "Optional Leaf",
+  leavesStatusHealthy: "Healthy",
+  leavesStatusDegraded: "Degraded",
+  leavesStatusFault: "Fault",
+  leavesStatusPaused: "Paused",
+  leavesStatusSilent: "Silent",
+  leavesStatusChecking: "Checking\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Observer errors",
+  leavesLastErrorLabel: "Last observer error",
+  leavesControlLabel: "Runtime mode",
+  leavesOpenTabAction: "Open",
+  leavesSelectPrompt: "Select any node on the branch to inspect details.",
+  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Galley",
+  leafFundus: "Fundus",
+  leafPlates: "Plates",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Off",
+  leafControlCourseOnly: "Course only",
+  leafControlFull: "Full",
+  leafControlHeadless: "Headless",
+  leafControlPill: "Pill"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -163,7 +201,45 @@ var DE_MESSAGES = Object.freeze({
   organGalleyLabel: "Setzerei",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Bildtafeln",
-  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Module",
+  leavesButtonTooltip: "Studio-Modulstatus & Laufzeit-Fokus",
+  leavesDrawerTitle: "Studio-Module",
+  leavesDrawerSubtitle: "Live-Modulstatus und sanfte Laufzeit-Steuerung",
+  leavesRefreshAction: "Aktualisieren",
+  leavesRefreshingLabel: "Pr\xFCft\u2026",
+  leavesCloseAction: "Schlie\xDFen",
+  leavesGroupSpine: "Kern-R\xFCckgrat",
+  leavesGroupSpineLocked: "Kern-R\xFCckgrat \xB7 Fest aktiv",
+  leavesGroupLeaf: "Optionale Module",
+  leavesGroupLeafSingle: "Optionales Modul",
+  leavesStatusHealthy: "Gesund",
+  leavesStatusDegraded: "Eingeschr\xE4nkt",
+  leavesStatusFault: "Fehler",
+  leavesStatusPaused: "Pausiert",
+  leavesStatusSilent: "Leise",
+  leavesStatusChecking: "Pr\xFCft\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Beobachterfehler",
+  leavesLastErrorLabel: "Letzter Beobachterfehler",
+  leavesControlLabel: "Laufzeitmodus",
+  leavesOpenTabAction: "\xD6ffnen",
+  leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
+  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Setzerei",
+  leafFundus: "Fundus",
+  leafPlates: "Bildtafeln",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Aus",
+  leafControlCourseOnly: "Nur Kurs",
+  leafControlFull: "Voll",
+  leafControlHeadless: "Kopflos",
+  leafControlPill: "Kompakt"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -779,7 +855,9 @@ var IVORY_PALETTE = Object.freeze({
   correction: Object.freeze({ light: "#B3402A", dark: "#E06C54" }),
   correctionSoft: Object.freeze({ light: "#F7EAE6", dark: "#3A231E" }),
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
-  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" })
+  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
+  amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -826,6 +904,8 @@ function buildIvoryStylesheet() {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.light};
   --ivory-verified: ${IVORY_PALETTE.verified.light};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
+  --ivory-amber: ${IVORY_PALETTE.amber.light};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -845,6 +925,8 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.dark};
   --ivory-verified: ${IVORY_PALETTE.verified.dark};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
+  --ivory-amber: ${IVORY_PALETTE.amber.dark};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -1520,6 +1602,266 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   background: var(--ivory-verified);
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
+
+/* \u2500\u2500 Studio Leaves Health Branch Drawer (Track B.5) \u2500\u2500 */
+.ivory-leaves-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-leaves-drawer {
+  width: min(528px, calc(100vw - 24px));
+  height: 100%;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  border-left: 1px solid var(--ivory-line-strong);
+  box-shadow: -12px 0 36px rgba(28, 25, 23, 0.16);
+  font-family: var(--ivory-font-sans);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ivory-leaves-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-title {
+  margin: 0;
+  font-family: var(--ivory-font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+  line-height: 1.25;
+}
+
+.ivory-leaves-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ivory-leaves-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-svg-card {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-desk);
+  padding: 10px 8px 8px;
+}
+
+.ivory-leaves-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ivory-leaf-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.ivory-leaf-node:focus-visible rect {
+  stroke: var(--ivory-ink);
+  stroke-width: 2;
+}
+
+.ivory-leaves-inspector {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-paper);
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-name {
+  font-family: var(--ivory-font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+}
+
+.ivory-leaves-inspector-group {
+  font-size: 11px;
+  color: var(--ivory-ink-muted);
+  margin-top: 2px;
+}
+
+.ivory-leaf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  white-space: nowrap;
+}
+
+.ivory-leaf-badge[data-status="healthy"] {
+  border-color: var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+}
+
+.ivory-leaf-badge[data-status="degraded"] {
+  border-color: var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+}
+
+.ivory-leaf-badge[data-status="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaf-badge[data-status="paused"],
+.ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ivory-leaves-meta-cell {
+  padding: 7px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-meta-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-value {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ivory-ink);
+  word-break: break-word;
+}
+
+.ivory-leaves-error-box {
+  padding: 8px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ivory-leaves-error-box[data-severity="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ivory-leaves-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ivory-leaves-seg-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-seg-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-leaves-seg-btn[data-active="true"] {
+  background: var(--ivory-ink);
+  color: var(--ivory-paper);
+  border-color: var(--ivory-ink);
+}
+
+.ivory-leaves-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ivory-leaves-inspector-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 `.trim();
 }
 
@@ -2027,6 +2369,237 @@ function createThrottledFn(fn, throttleMs = COURSE_SELECT_REFRESH_THROTTLE_MS) {
   };
 }
 
+// src/core/leaves.ts
+var DEFAULT_STUDIO_LEAVES = Object.freeze([
+  // Core Spine (locked ON)
+  Object.freeze({
+    id: "dsh-ivory-shell",
+    group: "spine",
+    labelKey: "leafIvoryShell",
+    healthEndpoint: "/api/ivory-shell/status",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-regisseur",
+    group: "spine",
+    labelKey: "leafRegisseur",
+    healthEndpoint: "/api/regisseur/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-galley",
+    group: "spine",
+    labelKey: "leafGalley",
+    healthEndpoint: "/api/galley/health",
+    tabKind: "galley",
+    control: null
+  }),
+  // Optional Leaves
+  Object.freeze({
+    id: "dsh-fundus",
+    group: "leaf",
+    labelKey: "leafFundus",
+    healthEndpoint: "/api/fundus/health",
+    tabKind: "fundus",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-plates",
+    group: "leaf",
+    labelKey: "leafPlates",
+    healthEndpoint: "/api/plates/health",
+    tabKind: "plates",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-morgue",
+    group: "leaf",
+    labelKey: "leafMorgue",
+    healthEndpoint: "/api/morgue/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-echo",
+    group: "leaf",
+    labelKey: "leafEcho",
+    healthEndpoint: "/api/echo/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/echo/mode",
+      field: "mode",
+      valueKey: "mode",
+      options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
+        Object.freeze({ value: "course-only", labelKey: "leafControlCourseOnly" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  }),
+  Object.freeze({
+    id: "dsh-cache-pilot",
+    group: "leaf",
+    labelKey: "leafCachePilot",
+    healthEndpoint: "/api/cache-pilot/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/cache-pilot/settings",
+      field: "uiMode",
+      valueKey: "uiMode",
+      options: Object.freeze([
+        Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
+        Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  })
+]);
+function isPlainRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function readControlValue(payload, descriptor) {
+  const key = descriptor?.control?.valueKey;
+  if (key && key in payload) {
+    const raw = payload[key];
+    if (typeof raw === "string" || typeof raw === "boolean") return raw;
+  }
+  return null;
+}
+function parseObserverError(raw) {
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    return { site: "", message: raw.trim() };
+  }
+  if (!isPlainRecord(raw)) return null;
+  const site = typeof raw.site === "string" ? raw.site.trim() : "";
+  const message = typeof raw.message === "string" ? raw.message.trim() : "";
+  const at = typeof raw.at === "string" && raw.at.trim().length > 0 ? raw.at.trim() : void 0;
+  if (!site && !message) return null;
+  return at ? { site, message, at } : { site, message };
+}
+function deriveLeafStatus(payload, descriptor) {
+  if (!isPlainRecord(payload) || payload.ok !== true) {
+    return "fault";
+  }
+  const observerErrors = typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  if (observerErrors > 0) {
+    return "degraded";
+  }
+  const controlVal = readControlValue(payload, descriptor);
+  if (controlVal === "off" || controlVal === false || payload.mode === "off" || payload.enabled === false) {
+    return "paused";
+  }
+  if (controlVal === "headless" || payload.uiMode === "headless") {
+    return "silent";
+  }
+  return "healthy";
+}
+function buildLeafSnapshot(descriptor, probe) {
+  const payload = isPlainRecord(probe.payload) ? probe.payload : null;
+  const payloadOk = Boolean(probe.ok && payload && payload.ok === true);
+  const status = payloadOk ? deriveLeafStatus(payload, descriptor) : "fault";
+  const version = payload && typeof payload.version === "string" && payload.version.trim().length > 0 ? payload.version.trim() : null;
+  const observerErrors = payload && typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  const lastObserverError = payload ? parseObserverError(payload.lastObserverError) : null;
+  const controlValue = payload ? readControlValue(payload, descriptor) : null;
+  const errorMessage = !payloadOk ? probe.errorMessage || (payload && typeof payload.message === "string" && payload.message.trim().length > 0 ? payload.message.trim() : typeof probe.httpStatus === "number" ? `HTTP ${probe.httpStatus}` : "Unreachable") : null;
+  return {
+    descriptor,
+    status,
+    ok: payloadOk,
+    version,
+    observerErrors,
+    lastObserverError,
+    controlValue,
+    httpStatus: typeof probe.httpStatus === "number" ? probe.httpStatus : null,
+    errorMessage
+  };
+}
+function summarizeLeaves(snapshots) {
+  let healthy = 0;
+  let degraded = 0;
+  let fault = 0;
+  let paused = 0;
+  let silent = 0;
+  for (const snap of snapshots) {
+    if (snap.status === "healthy") healthy += 1;
+    else if (snap.status === "degraded") degraded += 1;
+    else if (snap.status === "fault") fault += 1;
+    else if (snap.status === "paused") paused += 1;
+    else if (snap.status === "silent") silent += 1;
+  }
+  const overall = fault > 0 ? "fault" : degraded > 0 ? "degraded" : healthy > 0 ? "healthy" : paused > 0 ? "paused" : "silent";
+  return {
+    total: snapshots.length,
+    healthy,
+    degraded,
+    fault,
+    paused,
+    silent,
+    overall
+  };
+}
+function computeLeafBranchLayout(descriptors) {
+  const spineItems = descriptors.filter((d) => d.group === "spine");
+  const leafItems = descriptors.filter((d) => d.group !== "spine");
+  const width = 480;
+  const nodeWidth = 176;
+  const nodeHeight = 32;
+  const spineX = 32;
+  const leafX = 272;
+  const spineGap = 54;
+  const leafGap = 44;
+  const topPad = 34;
+  const bottomPad = 24;
+  const spineSpan = spineItems.length > 0 ? (spineItems.length - 1) * spineGap + nodeHeight : 0;
+  const leafSpan = leafItems.length > 0 ? (leafItems.length - 1) * leafGap + nodeHeight : 0;
+  const contentHeight = Math.max(spineSpan, leafSpan, nodeHeight);
+  const height = topPad + contentHeight + bottomPad;
+  const spineOffsetY = topPad + Math.max(0, Math.round((contentHeight - spineSpan) / 2));
+  const leafOffsetY = topPad + Math.max(0, Math.round((contentHeight - leafSpan) / 2));
+  const spineNodes = spineItems.map((descriptor, idx) => ({
+    descriptor,
+    x: spineX,
+    y: spineOffsetY + idx * spineGap,
+    width: nodeWidth,
+    height: nodeHeight,
+    connectorPath: null
+  }));
+  const branchAnchorX = spineX + nodeWidth;
+  const branchAnchorY = spineNodes.length > 0 ? Math.round(
+    (spineNodes[0].y + spineNodes[spineNodes.length - 1].y + nodeHeight) / 2
+  ) : Math.round(height / 2);
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const y = leafOffsetY + idx * leafGap;
+    const targetY = y + Math.round(nodeHeight / 2);
+    const c1x = branchAnchorX + 30;
+    const c2x = leafX - 30;
+    return {
+      descriptor,
+      x: leafX,
+      y,
+      width: nodeWidth,
+      height: nodeHeight,
+      connectorPath: `M ${branchAnchorX} ${branchAnchorY} C ${c1x} ${branchAnchorY}, ${c2x} ${targetY}, ${leafX} ${targetY}`
+    };
+  });
+  const spineLineX = spineX + 16;
+  const spineLineY1 = spineNodes.length > 0 ? spineNodes[0].y + Math.round(nodeHeight / 2) : topPad;
+  const spineLineY2 = spineNodes.length > 0 ? spineNodes[spineNodes.length - 1].y + Math.round(nodeHeight / 2) : topPad;
+  return {
+    width,
+    height,
+    spineLineX,
+    spineLineY1,
+    spineLineY2,
+    spineNodes,
+    leafNodes
+  };
+}
+
 // src/core/index.ts
 function probeHealth() {
   return { ok: true, plugin: PLUGIN, version: VERSION };
@@ -2041,6 +2614,7 @@ export {
   CourseStore,
   CourseStoreError,
   DEFAULT_BRAND_TITLE,
+  DEFAULT_STUDIO_LEAVES,
   DE_MESSAGES,
   DIAGNOSTICS_DIRNAME,
   DiagnosticError,
@@ -2061,12 +2635,16 @@ export {
   VERSION,
   buildDeskSnapshot,
   buildIvoryStylesheet,
+  buildLeafSnapshot,
   collectTrajectoryTail,
+  computeLeafBranchLayout,
   createIvoryTailToolProvider,
   createThrottledFn,
+  deriveLeafStatus,
   formatMessage,
   isValidPngBase64,
   normalizeLocale,
+  parseObserverError,
   pickLocalized,
   probeHealth,
   redactSecrets,
@@ -2075,6 +2653,7 @@ export {
   sanitizeTrajectoryTail,
   slugifyCourseTitle,
   summarizeGalleyPacket,
+  summarizeLeaves,
   translate,
   validateCourseSlug,
   writeIssueReport

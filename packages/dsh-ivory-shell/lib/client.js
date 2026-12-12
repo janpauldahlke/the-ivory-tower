@@ -24,6 +24,7 @@ var index_exports = {};
 __export(index_exports, {
   AUTO_FOLLOW_STORAGE_KEY: () => AUTO_FOLLOW_STORAGE_KEY,
   COURSE_SELECT_REFRESH_THROTTLE_MS: () => COURSE_SELECT_REFRESH_THROTTLE_MS,
+  StudioLeavesModal: () => StudioLeavesModal,
   UI_ZOOM_FACTORS: () => UI_ZOOM_FACTORS,
   UI_ZOOM_STORAGE_KEY: () => UI_ZOOM_STORAGE_KEY,
   apply: () => apply,
@@ -137,7 +138,45 @@ var EN_MESSAGES = Object.freeze({
   organGalleyLabel: "Galley",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Plates",
-  organChangedTooltip: "Updated by assistant \u2014 click to view"
+  organChangedTooltip: "Updated by assistant \u2014 click to view",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Leaves",
+  leavesButtonTooltip: "Studio module health & runtime focus controls",
+  leavesDrawerTitle: "Studio Leaves",
+  leavesDrawerSubtitle: "Live module health and soft runtime controls",
+  leavesRefreshAction: "Refresh",
+  leavesRefreshingLabel: "Checking\u2026",
+  leavesCloseAction: "Close",
+  leavesGroupSpine: "Core Spine",
+  leavesGroupSpineLocked: "Core Spine \xB7 Locked ON",
+  leavesGroupLeaf: "Optional Leaves",
+  leavesGroupLeafSingle: "Optional Leaf",
+  leavesStatusHealthy: "Healthy",
+  leavesStatusDegraded: "Degraded",
+  leavesStatusFault: "Fault",
+  leavesStatusPaused: "Paused",
+  leavesStatusSilent: "Silent",
+  leavesStatusChecking: "Checking\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Observer errors",
+  leavesLastErrorLabel: "Last observer error",
+  leavesControlLabel: "Runtime mode",
+  leavesOpenTabAction: "Open",
+  leavesSelectPrompt: "Select any node on the branch to inspect details.",
+  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Galley",
+  leafFundus: "Fundus",
+  leafPlates: "Plates",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Off",
+  leafControlCourseOnly: "Course only",
+  leafControlFull: "Full",
+  leafControlHeadless: "Headless",
+  leafControlPill: "Pill"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -214,7 +253,45 @@ var DE_MESSAGES = Object.freeze({
   organGalleyLabel: "Setzerei",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Bildtafeln",
-  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Module",
+  leavesButtonTooltip: "Studio-Modulstatus & Laufzeit-Fokus",
+  leavesDrawerTitle: "Studio-Module",
+  leavesDrawerSubtitle: "Live-Modulstatus und sanfte Laufzeit-Steuerung",
+  leavesRefreshAction: "Aktualisieren",
+  leavesRefreshingLabel: "Pr\xFCft\u2026",
+  leavesCloseAction: "Schlie\xDFen",
+  leavesGroupSpine: "Kern-R\xFCckgrat",
+  leavesGroupSpineLocked: "Kern-R\xFCckgrat \xB7 Fest aktiv",
+  leavesGroupLeaf: "Optionale Module",
+  leavesGroupLeafSingle: "Optionales Modul",
+  leavesStatusHealthy: "Gesund",
+  leavesStatusDegraded: "Eingeschr\xE4nkt",
+  leavesStatusFault: "Fehler",
+  leavesStatusPaused: "Pausiert",
+  leavesStatusSilent: "Leise",
+  leavesStatusChecking: "Pr\xFCft\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Beobachterfehler",
+  leavesLastErrorLabel: "Letzter Beobachterfehler",
+  leavesControlLabel: "Laufzeitmodus",
+  leavesOpenTabAction: "\xD6ffnen",
+  leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
+  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Setzerei",
+  leafFundus: "Fundus",
+  leafPlates: "Bildtafeln",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Aus",
+  leafControlCourseOnly: "Nur Kurs",
+  leafControlFull: "Voll",
+  leafControlHeadless: "Kopflos",
+  leafControlPill: "Kompakt"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -264,7 +341,9 @@ var IVORY_PALETTE = Object.freeze({
   correction: Object.freeze({ light: "#B3402A", dark: "#E06C54" }),
   correctionSoft: Object.freeze({ light: "#F7EAE6", dark: "#3A231E" }),
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
-  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" })
+  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
+  amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -311,6 +390,8 @@ function buildIvoryStylesheet() {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.light};
   --ivory-verified: ${IVORY_PALETTE.verified.light};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
+  --ivory-amber: ${IVORY_PALETTE.amber.light};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -330,6 +411,8 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.dark};
   --ivory-verified: ${IVORY_PALETTE.verified.dark};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
+  --ivory-amber: ${IVORY_PALETTE.amber.dark};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -1004,6 +1087,266 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 .ivory-organ-dot[data-state="fresh"] {
   background: var(--ivory-verified);
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
+}
+
+/* \u2500\u2500 Studio Leaves Health Branch Drawer (Track B.5) \u2500\u2500 */
+.ivory-leaves-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-leaves-drawer {
+  width: min(528px, calc(100vw - 24px));
+  height: 100%;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  border-left: 1px solid var(--ivory-line-strong);
+  box-shadow: -12px 0 36px rgba(28, 25, 23, 0.16);
+  font-family: var(--ivory-font-sans);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ivory-leaves-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-title {
+  margin: 0;
+  font-family: var(--ivory-font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+  line-height: 1.25;
+}
+
+.ivory-leaves-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ivory-leaves-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-svg-card {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-desk);
+  padding: 10px 8px 8px;
+}
+
+.ivory-leaves-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ivory-leaf-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.ivory-leaf-node:focus-visible rect {
+  stroke: var(--ivory-ink);
+  stroke-width: 2;
+}
+
+.ivory-leaves-inspector {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-paper);
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-name {
+  font-family: var(--ivory-font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+}
+
+.ivory-leaves-inspector-group {
+  font-size: 11px;
+  color: var(--ivory-ink-muted);
+  margin-top: 2px;
+}
+
+.ivory-leaf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  white-space: nowrap;
+}
+
+.ivory-leaf-badge[data-status="healthy"] {
+  border-color: var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+}
+
+.ivory-leaf-badge[data-status="degraded"] {
+  border-color: var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+}
+
+.ivory-leaf-badge[data-status="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaf-badge[data-status="paused"],
+.ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ivory-leaves-meta-cell {
+  padding: 7px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-meta-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-value {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ivory-ink);
+  word-break: break-word;
+}
+
+.ivory-leaves-error-box {
+  padding: 8px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ivory-leaves-error-box[data-severity="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ivory-leaves-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ivory-leaves-seg-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-seg-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-leaves-seg-btn[data-active="true"] {
+  background: var(--ivory-ink);
+  color: var(--ivory-paper);
+  border-color: var(--ivory-ink);
+}
+
+.ivory-leaves-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ivory-leaves-inspector-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 `.trim();
 }
@@ -2322,8 +2665,792 @@ function createStagedBanner(ctx, deskStore) {
 }
 
 // src/client/StatusBar.tsx
+var import_react6 = require("react");
+
+// src/client/StudioLeavesModal.tsx
 var import_react5 = require("react");
+var import_react_dom = require("react-dom");
+
+// src/core/leaves.ts
+var DEFAULT_STUDIO_LEAVES = Object.freeze([
+  // Core Spine (locked ON)
+  Object.freeze({
+    id: "dsh-ivory-shell",
+    group: "spine",
+    labelKey: "leafIvoryShell",
+    healthEndpoint: "/api/ivory-shell/status",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-regisseur",
+    group: "spine",
+    labelKey: "leafRegisseur",
+    healthEndpoint: "/api/regisseur/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-galley",
+    group: "spine",
+    labelKey: "leafGalley",
+    healthEndpoint: "/api/galley/health",
+    tabKind: "galley",
+    control: null
+  }),
+  // Optional Leaves
+  Object.freeze({
+    id: "dsh-fundus",
+    group: "leaf",
+    labelKey: "leafFundus",
+    healthEndpoint: "/api/fundus/health",
+    tabKind: "fundus",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-plates",
+    group: "leaf",
+    labelKey: "leafPlates",
+    healthEndpoint: "/api/plates/health",
+    tabKind: "plates",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-morgue",
+    group: "leaf",
+    labelKey: "leafMorgue",
+    healthEndpoint: "/api/morgue/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-echo",
+    group: "leaf",
+    labelKey: "leafEcho",
+    healthEndpoint: "/api/echo/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/echo/mode",
+      field: "mode",
+      valueKey: "mode",
+      options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
+        Object.freeze({ value: "course-only", labelKey: "leafControlCourseOnly" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  }),
+  Object.freeze({
+    id: "dsh-cache-pilot",
+    group: "leaf",
+    labelKey: "leafCachePilot",
+    healthEndpoint: "/api/cache-pilot/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/cache-pilot/settings",
+      field: "uiMode",
+      valueKey: "uiMode",
+      options: Object.freeze([
+        Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
+        Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  })
+]);
+function isPlainRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function readControlValue(payload, descriptor) {
+  const key = descriptor?.control?.valueKey;
+  if (key && key in payload) {
+    const raw = payload[key];
+    if (typeof raw === "string" || typeof raw === "boolean") return raw;
+  }
+  return null;
+}
+function parseObserverError(raw) {
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    return { site: "", message: raw.trim() };
+  }
+  if (!isPlainRecord(raw)) return null;
+  const site = typeof raw.site === "string" ? raw.site.trim() : "";
+  const message = typeof raw.message === "string" ? raw.message.trim() : "";
+  const at = typeof raw.at === "string" && raw.at.trim().length > 0 ? raw.at.trim() : void 0;
+  if (!site && !message) return null;
+  return at ? { site, message, at } : { site, message };
+}
+function deriveLeafStatus(payload, descriptor) {
+  if (!isPlainRecord(payload) || payload.ok !== true) {
+    return "fault";
+  }
+  const observerErrors = typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  if (observerErrors > 0) {
+    return "degraded";
+  }
+  const controlVal = readControlValue(payload, descriptor);
+  if (controlVal === "off" || controlVal === false || payload.mode === "off" || payload.enabled === false) {
+    return "paused";
+  }
+  if (controlVal === "headless" || payload.uiMode === "headless") {
+    return "silent";
+  }
+  return "healthy";
+}
+function buildLeafSnapshot(descriptor, probe) {
+  const payload = isPlainRecord(probe.payload) ? probe.payload : null;
+  const payloadOk = Boolean(probe.ok && payload && payload.ok === true);
+  const status = payloadOk ? deriveLeafStatus(payload, descriptor) : "fault";
+  const version = payload && typeof payload.version === "string" && payload.version.trim().length > 0 ? payload.version.trim() : null;
+  const observerErrors = payload && typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  const lastObserverError = payload ? parseObserverError(payload.lastObserverError) : null;
+  const controlValue = payload ? readControlValue(payload, descriptor) : null;
+  const errorMessage = !payloadOk ? probe.errorMessage || (payload && typeof payload.message === "string" && payload.message.trim().length > 0 ? payload.message.trim() : typeof probe.httpStatus === "number" ? `HTTP ${probe.httpStatus}` : "Unreachable") : null;
+  return {
+    descriptor,
+    status,
+    ok: payloadOk,
+    version,
+    observerErrors,
+    lastObserverError,
+    controlValue,
+    httpStatus: typeof probe.httpStatus === "number" ? probe.httpStatus : null,
+    errorMessage
+  };
+}
+function summarizeLeaves(snapshots) {
+  let healthy = 0;
+  let degraded = 0;
+  let fault = 0;
+  let paused = 0;
+  let silent = 0;
+  for (const snap of snapshots) {
+    if (snap.status === "healthy") healthy += 1;
+    else if (snap.status === "degraded") degraded += 1;
+    else if (snap.status === "fault") fault += 1;
+    else if (snap.status === "paused") paused += 1;
+    else if (snap.status === "silent") silent += 1;
+  }
+  const overall = fault > 0 ? "fault" : degraded > 0 ? "degraded" : healthy > 0 ? "healthy" : paused > 0 ? "paused" : "silent";
+  return {
+    total: snapshots.length,
+    healthy,
+    degraded,
+    fault,
+    paused,
+    silent,
+    overall
+  };
+}
+function computeLeafBranchLayout(descriptors) {
+  const spineItems = descriptors.filter((d) => d.group === "spine");
+  const leafItems = descriptors.filter((d) => d.group !== "spine");
+  const width = 480;
+  const nodeWidth = 176;
+  const nodeHeight = 32;
+  const spineX = 32;
+  const leafX = 272;
+  const spineGap = 54;
+  const leafGap = 44;
+  const topPad = 34;
+  const bottomPad = 24;
+  const spineSpan = spineItems.length > 0 ? (spineItems.length - 1) * spineGap + nodeHeight : 0;
+  const leafSpan = leafItems.length > 0 ? (leafItems.length - 1) * leafGap + nodeHeight : 0;
+  const contentHeight = Math.max(spineSpan, leafSpan, nodeHeight);
+  const height = topPad + contentHeight + bottomPad;
+  const spineOffsetY = topPad + Math.max(0, Math.round((contentHeight - spineSpan) / 2));
+  const leafOffsetY = topPad + Math.max(0, Math.round((contentHeight - leafSpan) / 2));
+  const spineNodes = spineItems.map((descriptor, idx) => ({
+    descriptor,
+    x: spineX,
+    y: spineOffsetY + idx * spineGap,
+    width: nodeWidth,
+    height: nodeHeight,
+    connectorPath: null
+  }));
+  const branchAnchorX = spineX + nodeWidth;
+  const branchAnchorY = spineNodes.length > 0 ? Math.round(
+    (spineNodes[0].y + spineNodes[spineNodes.length - 1].y + nodeHeight) / 2
+  ) : Math.round(height / 2);
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const y = leafOffsetY + idx * leafGap;
+    const targetY = y + Math.round(nodeHeight / 2);
+    const c1x = branchAnchorX + 30;
+    const c2x = leafX - 30;
+    return {
+      descriptor,
+      x: leafX,
+      y,
+      width: nodeWidth,
+      height: nodeHeight,
+      connectorPath: `M ${branchAnchorX} ${branchAnchorY} C ${c1x} ${branchAnchorY}, ${c2x} ${targetY}, ${leafX} ${targetY}`
+    };
+  });
+  const spineLineX = spineX + 16;
+  const spineLineY1 = spineNodes.length > 0 ? spineNodes[0].y + Math.round(nodeHeight / 2) : topPad;
+  const spineLineY2 = spineNodes.length > 0 ? spineNodes[spineNodes.length - 1].y + Math.round(nodeHeight / 2) : topPad;
+  return {
+    width,
+    height,
+    spineLineX,
+    spineLineY1,
+    spineLineY2,
+    spineNodes,
+    leafNodes
+  };
+}
+
+// src/client/StudioLeavesModal.tsx
 var import_jsx_runtime5 = require("react/jsx-runtime");
+function resolveLabel(locale, key) {
+  if (Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)) {
+    return translate(locale, key);
+  }
+  return key;
+}
+function statusLabelKey(status) {
+  switch (status) {
+    case "healthy":
+      return "leavesStatusHealthy";
+    case "degraded":
+      return "leavesStatusDegraded";
+    case "fault":
+      return "leavesStatusFault";
+    case "paused":
+      return "leavesStatusPaused";
+    case "silent":
+      return "leavesStatusSilent";
+  }
+}
+function statusSvgColors(status) {
+  if (status === "healthy") {
+    return {
+      accent: "var(--ivory-verified)",
+      fill: "var(--ivory-verified-soft)",
+      text: "var(--ivory-ink)"
+    };
+  }
+  if (status === "degraded") {
+    return {
+      accent: "var(--ivory-amber)",
+      fill: "var(--ivory-amber-soft)",
+      text: "var(--ivory-ink)"
+    };
+  }
+  if (status === "fault") {
+    return {
+      accent: "var(--ivory-correction)",
+      fill: "var(--ivory-correction-soft)",
+      text: "var(--ivory-ink)"
+    };
+  }
+  return {
+    accent: "var(--ivory-ink-muted)",
+    fill: "var(--ivory-paper)",
+    text: "var(--ivory-ink-muted)"
+  };
+}
+async function probeLeafEndpoint(descriptor, fetchImpl) {
+  try {
+    const res = await fetchImpl(descriptor.healthEndpoint, {
+      headers: { accept: "application/json" }
+    });
+    let payload = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+    return buildLeafSnapshot(descriptor, {
+      ok: res.ok,
+      httpStatus: res.status,
+      payload,
+      errorMessage: res.ok ? null : `HTTP ${res.status}`
+    });
+  } catch (err) {
+    return buildLeafSnapshot(descriptor, {
+      ok: false,
+      httpStatus: null,
+      payload: null,
+      errorMessage: err instanceof Error ? err.message : String(err)
+    });
+  }
+}
+function StudioLeavesModal({
+  ctx,
+  open,
+  locale,
+  onClose,
+  descriptors = DEFAULT_STUDIO_LEAVES
+}) {
+  const [snapshotsById, setSnapshotsById] = (0, import_react5.useState)({});
+  const [selectedId, setSelectedId] = (0, import_react5.useState)(() => descriptors[0]?.id ?? "");
+  const [loading, setLoading] = (0, import_react5.useState)(false);
+  const [controlBusyId, setControlBusyId] = (0, import_react5.useState)(null);
+  const [controlError, setControlError] = (0, import_react5.useState)(null);
+  const refreshAll = async () => {
+    if (typeof globalThis.fetch !== "function") return;
+    setLoading(true);
+    setControlError(null);
+    try {
+      const results = await Promise.allSettled(
+        descriptors.map((desc) => probeLeafEndpoint(desc, globalThis.fetch))
+      );
+      const nextMap = {};
+      results.forEach((entry, idx) => {
+        const desc = descriptors[idx];
+        if (!desc) return;
+        if (entry.status === "fulfilled") {
+          nextMap[desc.id] = entry.value;
+        } else {
+          nextMap[desc.id] = buildLeafSnapshot(desc, {
+            ok: false,
+            httpStatus: null,
+            payload: null,
+            errorMessage: entry.reason instanceof Error ? entry.reason.message : String(entry.reason)
+          });
+        }
+      });
+      setSnapshotsById(nextMap);
+    } finally {
+      setLoading(false);
+    }
+  };
+  (0, import_react5.useEffect)(() => {
+    if (!open) return void 0;
+    if (!selectedId || !descriptors.some((d) => d.id === selectedId)) {
+      setSelectedId(descriptors[0]?.id ?? "");
+    }
+    void refreshAll();
+    return void 0;
+  }, [open, descriptors]);
+  (0, import_react5.useEffect)(() => {
+    if (!open || typeof document === "undefined" || typeof document.addEventListener !== "function") {
+      return void 0;
+    }
+    const onKeyDown = (ev) => {
+      if (ev.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose]);
+  if (!open) return null;
+  const layout = computeLeafBranchLayout(descriptors);
+  const orderedSnapshots = descriptors.map((d) => snapshotsById[d.id]).filter((s) => Boolean(s));
+  const summary = orderedSnapshots.length > 0 ? summarizeLeaves(orderedSnapshots) : null;
+  const activeDescriptor = descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null;
+  const activeSnapshot = activeDescriptor ? snapshotsById[activeDescriptor.id] ?? null : null;
+  const applyControlValue = async (descriptor, control, nextValue) => {
+    if (typeof globalThis.fetch !== "function" || controlBusyId) return;
+    setControlBusyId(descriptor.id);
+    setControlError(null);
+    try {
+      const res = await globalThis.fetch(control.endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ [control.field]: nextValue })
+      });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body?.message) msg = body.message;
+        } catch {
+        }
+        setControlError(msg);
+        return;
+      }
+      const updated = await probeLeafEndpoint(descriptor, globalThis.fetch);
+      setSnapshotsById((prev) => ({ ...prev, [descriptor.id]: updated }));
+    } catch (err) {
+      setControlError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setControlBusyId(null);
+    }
+  };
+  const renderSvgNode = (node) => {
+    const snap = snapshotsById[node.descriptor.id] ?? null;
+    const status = snap?.status ?? null;
+    const colors = statusSvgColors(status);
+    const isSelected = activeDescriptor?.id === node.descriptor.id;
+    const label = resolveLabel(locale, node.descriptor.labelKey);
+    const onSelect = () => {
+      setSelectedId(node.descriptor.id);
+      setControlError(null);
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+      "g",
+      {
+        className: "ivory-leaf-node",
+        role: "button",
+        tabIndex: 0,
+        "aria-label": label,
+        "aria-pressed": isSelected,
+        "data-testid": `ivory-leaf-node-${node.descriptor.id}`,
+        "data-leaf-id": node.descriptor.id,
+        "data-leaf-status": status ?? "checking",
+        "data-selected": isSelected ? "true" : "false",
+        onClick: onSelect,
+        onKeyDown: (ev) => {
+          if (ev?.key === "Enter" || ev?.key === " ") {
+            ev?.preventDefault?.();
+            onSelect();
+          }
+        },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "rect",
+            {
+              x: node.x,
+              y: node.y,
+              width: node.width,
+              height: node.height,
+              rx: node.descriptor.group === "spine" ? 6 : 16,
+              fill: colors.fill,
+              stroke: isSelected ? "var(--ivory-ink)" : colors.accent,
+              strokeWidth: isSelected ? 2 : 1.25
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "circle",
+            {
+              cx: node.x + 16,
+              cy: node.y + Math.round(node.height / 2),
+              r: 4.5,
+              fill: colors.accent
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "text",
+            {
+              x: node.x + 30,
+              y: node.y + Math.round(node.height / 2) + 4,
+              fill: colors.text,
+              fontSize: "12",
+              fontWeight: isSelected ? "600" : "500",
+              fontFamily: "var(--ivory-font-sans)",
+              children: label
+            }
+          ),
+          node.descriptor.group === "spine" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "text",
+            {
+              x: node.x + node.width - 12,
+              y: node.y + Math.round(node.height / 2) + 3.5,
+              textAnchor: "end",
+              fill: "var(--ivory-ink-muted)",
+              fontSize: "10",
+              fontFamily: "var(--ivory-font-sans)",
+              children: "ON"
+            }
+          ) : null
+        ]
+      },
+      node.descriptor.id
+    );
+  };
+  const renderControl = (descriptor, control) => {
+    const currentValue = activeSnapshot?.controlValue ?? null;
+    const busy = controlBusyId === descriptor.id;
+    if (control.kind === "toggle") {
+      const optOff = control.options[0];
+      const optOn = control.options[1];
+      const isOn = optOn ? currentValue === optOn.value : Boolean(currentValue);
+      const nextValue = isOn ? optOff ? optOff.value : false : optOn ? optOn.value : true;
+      const activeOpt = isOn ? optOn : optOff;
+      return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-segmented", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-leaves-seg-btn",
+            "data-active": isOn ? "true" : "false",
+            disabled: busy,
+            onClick: () => {
+              void applyControlValue(descriptor, control, nextValue);
+            },
+            children: activeOpt ? resolveLabel(locale, activeOpt.labelKey) : String(isOn)
+          }
+        ) })
+      ] });
+    }
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-segmented", role: "group", children: control.options.map((opt) => {
+        const active = currentValue === opt.value;
+        return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-leaves-seg-btn",
+            "data-testid": `ivory-leaf-opt-${descriptor.id}-${String(opt.value)}`,
+            "data-active": active ? "true" : "false",
+            disabled: busy,
+            onClick: () => {
+              if (!active) {
+                void applyControlValue(descriptor, control, opt.value);
+              }
+            },
+            children: resolveLabel(locale, opt.labelKey)
+          },
+          String(opt.value)
+        );
+      }) })
+    ] });
+  };
+  const overlay = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    "div",
+    {
+      className: "ivory-leaves-backdrop",
+      "data-testid": "ivory-leaves-modal",
+      ref: (el) => {
+        if (!el) return;
+        el.style.setProperty("position", "fixed");
+        el.style.setProperty("top", "0");
+        el.style.setProperty("right", "0");
+        el.style.setProperty("bottom", "0");
+        el.style.setProperty("left", "0");
+      },
+      onClick: (ev) => {
+        if (ev?.target === ev?.currentTarget) {
+          onClose();
+        }
+      },
+      children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+        "aside",
+        {
+          className: "ivory-leaves-drawer",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": translate(locale, "leavesDrawerTitle"),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { className: "ivory-leaves-title", children: translate(locale, "leavesDrawerTitle") }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ivory-leaves-subtitle", children: translate(locale, "leavesDrawerSubtitle") })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-header-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
+                    "data-testid": "ivory-leaves-refresh-btn",
+                    disabled: loading,
+                    onClick: () => {
+                      void refreshAll();
+                    },
+                    children: loading ? translate(locale, "leavesRefreshingLabel") : translate(locale, "leavesRefreshAction")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
+                    "data-testid": "ivory-leaves-close-btn",
+                    onClick: onClose,
+                    children: translate(locale, "leavesCloseAction")
+                  }
+                )
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-body", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-summary-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: translate(locale, "leavesSelectPrompt") }),
+                summary ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                  "span",
+                  {
+                    className: "ivory-leaf-badge",
+                    "data-testid": "ivory-leaves-summary-badge",
+                    "data-status": summary.overall,
+                    children: translate(locale, "leavesSummaryHealthy", {
+                      healthy: summary.healthy,
+                      total: summary.total
+                    })
+                  }
+                ) : null
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-svg-card", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+                "svg",
+                {
+                  className: "ivory-leaves-svg",
+                  "data-testid": "ivory-leaves-svg",
+                  viewBox: `0 0 ${layout.width} ${layout.height}`,
+                  role: "img",
+                  "aria-label": translate(locale, "leavesDrawerTitle"),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "text",
+                      {
+                        x: 32,
+                        y: 18,
+                        fill: "var(--ivory-ink-muted)",
+                        fontSize: "10",
+                        fontWeight: "600",
+                        letterSpacing: "0.06em",
+                        fontFamily: "var(--ivory-font-sans)",
+                        children: translate(locale, "leavesGroupSpine").toUpperCase()
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "text",
+                      {
+                        x: 272,
+                        y: 18,
+                        fill: "var(--ivory-ink-muted)",
+                        fontSize: "10",
+                        fontWeight: "600",
+                        letterSpacing: "0.06em",
+                        fontFamily: "var(--ivory-font-sans)",
+                        children: translate(locale, "leavesGroupLeaf").toUpperCase()
+                      }
+                    ),
+                    layout.spineNodes.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "line",
+                      {
+                        x1: layout.spineLineX,
+                        y1: layout.spineLineY1,
+                        x2: layout.spineLineX,
+                        y2: layout.spineLineY2,
+                        stroke: "var(--ivory-line-strong)",
+                        strokeWidth: "2",
+                        strokeLinecap: "round"
+                      }
+                    ) : null,
+                    layout.leafNodes.map((node) => {
+                      if (!node.connectorPath) return null;
+                      const snap = snapshotsById[node.descriptor.id] ?? null;
+                      const colors = statusSvgColors(snap?.status ?? null);
+                      return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                        "path",
+                        {
+                          d: node.connectorPath,
+                          fill: "none",
+                          stroke: colors.accent,
+                          strokeWidth: "1.5",
+                          strokeOpacity: "0.65"
+                        },
+                        `branch-${node.descriptor.id}`
+                      );
+                    }),
+                    layout.spineNodes.map(renderSvgNode),
+                    layout.leafNodes.map(renderSvgNode)
+                  ]
+                }
+              ) }),
+              activeDescriptor ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+                "section",
+                {
+                  className: "ivory-leaves-inspector",
+                  "data-testid": "ivory-leaves-inspector",
+                  "data-leaf-id": activeDescriptor.id,
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-inspector-head", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-name", children: resolveLabel(locale, activeDescriptor.labelKey) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-group", children: activeDescriptor.group === "spine" ? translate(locale, "leavesGroupSpineLocked") : translate(locale, "leavesGroupLeafSingle") })
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                        "span",
+                        {
+                          className: "ivory-leaf-badge",
+                          "data-testid": "ivory-leaves-inspector-status",
+                          "data-status": activeSnapshot?.status ?? "silent",
+                          children: activeSnapshot ? translate(locale, statusLabelKey(activeSnapshot.status)) : translate(locale, "leavesStatusChecking")
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-grid", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesVersionLabel") }),
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-value", "data-testid": "ivory-leaves-inspector-version", children: activeSnapshot?.version ? `v${activeSnapshot.version}` : "\u2014" })
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesObserverErrorsLabel") }),
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                          "div",
+                          {
+                            className: "ivory-leaves-meta-value",
+                            "data-testid": "ivory-leaves-inspector-observer-errors",
+                            children: activeSnapshot ? String(activeSnapshot.observerErrors) : "\u2014"
+                          }
+                        )
+                      ] })
+                    ] }),
+                    activeSnapshot?.lastObserverError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+                      "div",
+                      {
+                        className: "ivory-leaves-error-box",
+                        "data-testid": "ivory-leaves-inspector-last-error",
+                        "data-severity": "degraded",
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("strong", { children: [
+                            translate(locale, "leavesLastErrorLabel"),
+                            ":"
+                          ] }),
+                          " ",
+                          activeSnapshot.lastObserverError.site ? `[${activeSnapshot.lastObserverError.site}] ` : "",
+                          activeSnapshot.lastObserverError.message
+                        ]
+                      }
+                    ) : null,
+                    activeSnapshot?.status === "fault" && activeSnapshot.errorMessage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "div",
+                      {
+                        className: "ivory-leaves-error-box",
+                        "data-testid": "ivory-leaves-inspector-fault-error",
+                        "data-severity": "fault",
+                        children: activeSnapshot.errorMessage
+                      }
+                    ) : null,
+                    activeDescriptor.control ? renderControl(activeDescriptor, activeDescriptor.control) : null,
+                    controlError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "div",
+                      {
+                        className: "ivory-leaves-error-box",
+                        "data-testid": "ivory-leaves-control-error",
+                        "data-severity": "fault",
+                        children: controlError
+                      }
+                    ) : null,
+                    activeDescriptor.tabKind ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-actions", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "ivory-btn ivory-btn-primary",
+                        "data-testid": `ivory-leaf-open-${activeDescriptor.id}`,
+                        onClick: () => {
+                          openRightTabSafe(ctx, activeDescriptor.tabKind);
+                          onClose();
+                        },
+                        children: translate(locale, "leavesOpenTabAction")
+                      }
+                    ) }) : null
+                  ]
+                }
+              ) : null
+            ] })
+          ]
+        }
+      )
+    }
+  );
+  if (typeof import_react_dom.createPortal === "function" && typeof document !== "undefined" && document.body) {
+    return (0, import_react_dom.createPortal)(overlay, document.body);
+  }
+  return overlay;
+}
+
+// src/client/StatusBar.tsx
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var AUTO_FOLLOW_STORAGE_KEY = "ivory-shell:auto-follow";
 var VALID_ORGANS = /* @__PURE__ */ new Set(["web-missions", "fundus", "plates", "galley"]);
 function readAutoFollowPref(storage) {
@@ -2422,23 +3549,24 @@ function createStatusBar(ctx, deskStore) {
       runtime.anySessionBusy,
       runtime.isTurnBusy
     );
-    const [liveActivity, setLiveActivity] = (0, import_react5.useState)(null);
-    const [autoFollow, setAutoFollow] = (0, import_react5.useState)(() => readAutoFollowPref());
-    const [zoomFactor, setZoomFactor] = (0, import_react5.useState)(() => readStoredZoomFactor());
-    const [reportOpen, setReportOpen] = (0, import_react5.useState)(false);
-    const [reportTitle, setReportTitle] = (0, import_react5.useState)("");
-    const [reportSummary, setReportSummary] = (0, import_react5.useState)("");
-    const [reportSteps, setReportSteps] = (0, import_react5.useState)("");
-    const [attachScreenshot, setAttachScreenshot] = (0, import_react5.useState)(true);
-    const [reportBusy, setReportBusy] = (0, import_react5.useState)(false);
-    const [reportDone, setReportDone] = (0, import_react5.useState)(false);
-    const [reportError, setReportError] = (0, import_react5.useState)(null);
-    const prevOrganRef = (0, import_react5.useRef)(null);
-    const pausedForTurnRef = (0, import_react5.useRef)(null);
-    (0, import_react5.useEffect)(() => {
+    const [liveActivity, setLiveActivity] = (0, import_react6.useState)(null);
+    const [autoFollow, setAutoFollow] = (0, import_react6.useState)(() => readAutoFollowPref());
+    const [zoomFactor, setZoomFactor] = (0, import_react6.useState)(() => readStoredZoomFactor());
+    const [leavesOpen, setLeavesOpen] = (0, import_react6.useState)(false);
+    const [reportOpen, setReportOpen] = (0, import_react6.useState)(false);
+    const [reportTitle, setReportTitle] = (0, import_react6.useState)("");
+    const [reportSummary, setReportSummary] = (0, import_react6.useState)("");
+    const [reportSteps, setReportSteps] = (0, import_react6.useState)("");
+    const [attachScreenshot, setAttachScreenshot] = (0, import_react6.useState)(true);
+    const [reportBusy, setReportBusy] = (0, import_react6.useState)(false);
+    const [reportDone, setReportDone] = (0, import_react6.useState)(false);
+    const [reportError, setReportError] = (0, import_react6.useState)(null);
+    const prevOrganRef = (0, import_react6.useRef)(null);
+    const pausedForTurnRef = (0, import_react6.useRef)(null);
+    (0, import_react6.useEffect)(() => {
       applyUiZoomFactor(zoomFactor);
     }, []);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       if (!runtime.isTurnBusy || !runtime.activeSessionId) {
         pausedForTurnRef.current = null;
         prevOrganRef.current = null;
@@ -2458,7 +3586,7 @@ function createStatusBar(ctx, deskStore) {
         document.removeEventListener("pointerdown", onPointerDown, true);
       };
     }, [runtime.isTurnBusy, runtime.activeSessionId]);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       const sid = runtime.activeSessionId;
       if (!sid || typeof globalThis.fetch !== "function") {
         setLiveActivity(null);
@@ -2504,7 +3632,7 @@ function createStatusBar(ctx, deskStore) {
         window.clearInterval(timer);
       };
     }, [runtime.isTurnBusy, runtime.activeSessionId, runtime.activeCwd]);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       const nextOrgan = liveActivity?.organ ?? null;
       if (shouldTriggerAutoFollow({
         autoFollow,
@@ -2529,7 +3657,7 @@ function createStatusBar(ctx, deskStore) {
       });
     };
     const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       syncCourseTitleToDesktop(courseTitle);
     }, [courseTitle]);
     const activeDoc = desk.activePacketId ? desk.documents.find((d) => d.id === desk.activePacketId) : void 0;
@@ -2599,7 +3727,7 @@ function createStatusBar(ctx, deskStore) {
         setReportBusy(false);
       }
     };
-    const [layoutRatio, setLayoutRatio] = (0, import_react5.useState)(() => {
+    const [layoutRatio, setLayoutRatio] = (0, import_react6.useState)(() => {
       try {
         const stored = globalThis.localStorage?.getItem("ivory:layout-ratio");
         if (stored === "workbench-50" || stored === "workbench-70" || stored === "workbench-full") {
@@ -2609,9 +3737,9 @@ function createStatusBar(ctx, deskStore) {
       }
       return "workbench-70";
     });
-    const [activeOrgan, setActiveOrgan] = (0, import_react5.useState)("galley");
-    const [organState, setOrganState] = (0, import_react5.useState)({ galley: "none", fundus: "none", plates: "none" });
-    (0, import_react5.useEffect)(() => {
+    const [activeOrgan, setActiveOrgan] = (0, import_react6.useState)("galley");
+    const [organState, setOrganState] = (0, import_react6.useState)({ galley: "none", fundus: "none", plates: "none" });
+    (0, import_react6.useEffect)(() => {
       if (typeof document === "undefined") return;
       document.documentElement?.setAttribute("data-ivory-layout", layoutRatio);
       try {
@@ -2619,7 +3747,7 @@ function createStatusBar(ctx, deskStore) {
       } catch {
       }
     }, [layoutRatio]);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       const org = liveActivity?.organ;
       if (org === "galley" || org === "fundus" || org === "plates") {
         setOrganState((prev) => ({
@@ -2628,7 +3756,7 @@ function createStatusBar(ctx, deskStore) {
         }));
       }
     }, [liveActivity?.organ, liveActivity?.stepCount, runtime.isTurnBusy, activeOrgan]);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       if (activeDoc?.statusDot === "staged") {
         setOrganState((prev) => prev.galley === "changed" ? prev : { ...prev, galley: "changed" });
       } else if (activeDoc?.statusDot === "clean") {
@@ -2643,7 +3771,7 @@ function createStatusBar(ctx, deskStore) {
         collapseSidebarIfOpen();
       }
     };
-    const autoOpenedSessionRef = (0, import_react5.useRef)(null);
+    const autoOpenedSessionRef = (0, import_react6.useRef)(null);
     const collapseSidebarIfOpen = () => {
       try {
         const frame = document.querySelector("[data-rightbar-col]")?.parentElement;
@@ -2655,7 +3783,7 @@ function createStatusBar(ctx, deskStore) {
       } catch {
       }
     };
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       const sid = runtime.activeSessionId;
       if (!sid || runtime.activeSession?.blank) return;
       if (!desk.activePacketId) return;
@@ -2667,7 +3795,7 @@ function createStatusBar(ctx, deskStore) {
       openRightTabSafe(ctx, "galley");
       collapseSidebarIfOpen();
     }, [runtime.activeSessionId, runtime.activeSession?.blank, desk.activePacketId]);
-    (0, import_react5.useEffect)(() => {
+    (0, import_react6.useEffect)(() => {
       if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
       const onOpenOrgan = (ev) => {
         const organ = ev.detail?.organ;
@@ -2701,22 +3829,22 @@ function createStatusBar(ctx, deskStore) {
         collapseSidebarIfOpen();
       }
     };
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: courseTitle }),
-          activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "\xB7" }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("footer", { className: "ivory-status-bar", "data-testid": "ivory-status-bar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-left", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: courseTitle }),
+          activeDoc ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: "\xB7" }),
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { "data-testid": "ivory-status-doc-summary", children: formatActiveDocProof(activeDoc, locale) })
           ] }) : null
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-organ-strip", "data-testid": "ivory-organ-switcher", role: "tablist", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "ivory-organ-strip", "data-testid": "ivory-organ-switcher", role: "tablist", children: [
           { id: "galley", icon: "\u{1F4C4}", label: translate(locale, "organGalleyLabel") },
           { id: "fundus", icon: "\u{1F3DB}\uFE0F", label: translate(locale, "organFundusLabel") },
           { id: "plates", icon: "\u{1F4D0}", label: translate(locale, "organPlatesLabel") }
         ].map((item) => {
           const dotState = organState[item.id];
-          return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
             "button",
             {
               type: "button",
@@ -2727,9 +3855,9 @@ function createStatusBar(ctx, deskStore) {
               title: dotState !== "none" ? translate(locale, "organChangedTooltip") : item.label,
               onClick: () => selectOrgan(item.id),
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: item.icon }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: item.label }),
-                dotState !== "none" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: item.icon }),
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: item.label }),
+                dotState !== "none" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                   "span",
                   {
                     className: "ivory-organ-dot",
@@ -2742,8 +3870,8 @@ function createStatusBar(ctx, deskStore) {
             item.id
           );
         }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "ivory-status-side", "data-testid": "ivory-status-right", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "button",
             {
               type: "button",
@@ -2755,7 +3883,7 @@ function createStatusBar(ctx, deskStore) {
               children: layoutRatio === "workbench-70" ? "\u25E7 70/30" : layoutRatio === "workbench-50" ? "\u25EB 50/50" : `\u25AD ${translate(locale, "paperFocusLabel")}`
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
             "button",
             {
               type: "button",
@@ -2770,7 +3898,19 @@ function createStatusBar(ctx, deskStore) {
               ]
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-status-pill",
+              "data-testid": "ivory-leaves-btn",
+              "data-active": leavesOpen ? "true" : void 0,
+              title: translate(locale, "leavesButtonTooltip"),
+              onClick: () => setLeavesOpen((prev) => !prev),
+              children: translate(locale, "leavesButtonLabel")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "button",
             {
               type: "button",
@@ -2781,7 +3921,7 @@ function createStatusBar(ctx, deskStore) {
               children: translate(locale, "reportIssueLabel")
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             "button",
             {
               type: "button",
@@ -2793,7 +3933,7 @@ function createStatusBar(ctx, deskStore) {
               children: translate(locale, "followLabel")
             }
           ),
-          showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          showLiveStagePill && liveActivity ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
             "button",
             {
               type: "button",
@@ -2803,25 +3943,34 @@ function createStatusBar(ctx, deskStore) {
               title: liveActivity.label || liveActivity.tool,
               onClick: () => openRightTabSafe(ctx, liveActivity.organ),
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: formatLiveStagePill(liveActivity, locale) })
               ]
             }
-          ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
             "span",
             {
               className: "ivory-status-side",
               "data-testid": "ivory-turn-status",
               title: leftTooltip || void 0,
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "ivory-dot", "data-status": runtime.anySessionBusy ? "staged" : "clean", children: runtime.anySessionBusy ? "\u25D0" : "\u25CF" }),
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: runtime.anySessionBusy ? translate(locale, "statusWorking") : translate(locale, "statusReady") })
               ]
             }
           )
         ] })
       ] }),
-      reportOpen ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        StudioLeavesModal,
+        {
+          ctx,
+          open: leavesOpen,
+          locale,
+          onClose: () => setLeavesOpen(false)
+        }
+      ),
+      reportOpen ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         "div",
         {
           className: "ivory-report-backdrop",
@@ -2834,12 +3983,12 @@ function createStatusBar(ctx, deskStore) {
             el.style.setProperty("bottom", "0");
             el.style.setProperty("left", "0");
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-report-modal", role: "dialog", "aria-modal": "true", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-report-modal-title", children: translate(locale, "reportIssueTitle") }),
-            reportDone ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ivory-report-done", children: translate(locale, "reportIssueDone") }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+          children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "ivory-report-modal", role: "dialog", "aria-modal": "true", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "ivory-report-modal-title", children: translate(locale, "reportIssueTitle") }),
+            reportDone ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { className: "ivory-report-done", children: translate(locale, "reportIssueDone") }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueTitleField"),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                   "input",
                   {
                     type: "text",
@@ -2851,9 +4000,9 @@ function createStatusBar(ctx, deskStore) {
                   }
                 )
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueNoteField"),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                   "textarea",
                   {
                     className: "ivory-input ivory-report-textarea",
@@ -2865,9 +4014,9 @@ function createStatusBar(ctx, deskStore) {
                   }
                 )
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-label", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueStepsField"),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                   "textarea",
                   {
                     className: "ivory-input ivory-report-textarea",
@@ -2879,8 +4028,8 @@ function createStatusBar(ctx, deskStore) {
                   }
                 )
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: "ivory-report-check", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("label", { className: "ivory-report-check", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                   "input",
                   {
                     type: "checkbox",
@@ -2890,12 +4039,12 @@ function createStatusBar(ctx, deskStore) {
                     onChange: (e) => setAttachScreenshot(Boolean(e?.target?.checked))
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: translate(locale, "reportIssueAttachScreenshot") })
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { children: translate(locale, "reportIssueAttachScreenshot") })
               ] }),
-              reportError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-report-error", "data-testid": "ivory-report-error", children: reportError }) : null
+              reportError ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "ivory-report-error", "data-testid": "ivory-report-error", children: reportError }) : null
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-report-actions", children: [
-              !reportDone ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "ivory-report-actions", children: [
+              !reportDone ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                 "button",
                 {
                   type: "button",
@@ -2908,7 +4057,7 @@ function createStatusBar(ctx, deskStore) {
                   children: reportBusy ? translate(locale, "reportIssueWorking") : translate(locale, "reportIssueSubmit")
                 }
               ) : null,
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                 "button",
                 {
                   type: "button",
