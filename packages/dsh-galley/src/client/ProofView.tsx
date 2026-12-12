@@ -8,7 +8,7 @@
  * sheet to edit text, accept/revert AI proposals, or reorder in-place without ever
  * opening the CMS block drawer). Zero client Typst compiler imports.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, WheelEvent } from 'react'
 import type {
   AssetId,
@@ -215,6 +215,13 @@ export function ProofView(props: ProofViewProps): ReactNode {
   const [hoveredGapKey, setHoveredGapKey] = useState<string | null>(null)
   const [overlayBlockId, setOverlayBlockId] = useState<BlockId | null>(null)
   const [overlayFocusNonce, setOverlayFocusNonce] = useState(0)
+  const overlaySwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (overlaySwitchTimerRef.current) clearTimeout(overlaySwitchTimerRef.current)
+    }
+  }, [])
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
   const [insertPickerAnchor, setInsertPickerAnchor] = useState<
     { kind: 'end' } | { kind: 'after'; blockId: BlockId } | { kind: 'before'; blockId: BlockId } | null
@@ -311,17 +318,42 @@ export function ProofView(props: ProofViewProps): ReactNode {
     setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY))
   }, [])
 
+  const closeOverlayClean = () => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current)
+      overlaySwitchTimerRef.current = null
+    }
+    setOverlayBlockId(null)
+  }
+
   const handlePaperBlockClick = (blockId: BlockId) => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current)
+      overlaySwitchTimerRef.current = null
+    }
     onSelectBlock(blockId, { focusEditor: true })
     if (onCommitPatch && onUploadAsset) {
-      setOverlayBlockId(blockId)
-      setOverlayFocusNonce((n) => n + 1)
-      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-        try {
-          window.dispatchEvent(new CustomEvent('ivory:focus-paper-edit'))
-        } catch {
-          /* ignore */
+      const openTarget = () => {
+        setOverlayBlockId(blockId)
+        setOverlayFocusNonce((n) => n + 1)
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          try {
+            window.dispatchEvent(new CustomEvent('ivory:focus-paper-edit'))
+          } catch {
+            /* ignore */
+          }
         }
+      }
+      if (overlayBlockId && overlayBlockId !== blockId) {
+        // Close the previous block overlay first (letting onBlur flush) and open the new one
+        // after a crisp 90 ms transition beat so switching blocks feels natural and effortless.
+        setOverlayBlockId(null)
+        overlaySwitchTimerRef.current = setTimeout(() => {
+          overlaySwitchTimerRef.current = null
+          openTarget()
+        }, 90)
+      } else {
+        openTarget()
       }
     }
   }
@@ -623,6 +655,9 @@ export function ProofView(props: ProofViewProps): ReactNode {
           if (sheetMenuOpen) setSheetMenuOpen(false)
           if (insertPickerAnchor) setInsertPickerAnchor(null)
         }}
+        onClick={() => {
+          if (overlayBlockId) closeOverlayClean()
+        }}
         style={{
           flex: 1,
           minHeight: 0,
@@ -732,7 +767,10 @@ export function ProofView(props: ProofViewProps): ReactNode {
                       title={ui.clickToEditPaper}
                       onMouseEnter={() => setHoveredBlockId(band.blockId)}
                       onMouseLeave={() => setHoveredBlockId((cur) => (cur === band.blockId ? null : cur))}
-                      onClick={() => handlePaperBlockClick(band.blockId)}
+                      onClick={(ev) => {
+                        ev.stopPropagation()
+                        handlePaperBlockClick(band.blockId)
+                      }}
                       style={{
                         position: 'absolute',
                         left: '2.5%',

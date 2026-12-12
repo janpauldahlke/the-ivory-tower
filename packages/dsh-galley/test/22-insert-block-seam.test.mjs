@@ -190,4 +190,38 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
     assert.ok(clientJs.includes('/api/fundus/library'))
     assert.ok(clientJs.includes('insert_passage'))
   })
+
+  it('decodes a real 64x64 VP8 WebP image to a non-blank PNG when a decoder exists, and never emits a blank Resvg PNG when absent', async () => {
+    const { normalizeWebpAsset } = await import('../lib/galley-core.mjs')
+    const { inflateSync } = await import('node:zlib')
+    const realWebpB64 =
+      'UklGRs4DAABXRUJQVlA4IMIDAABwGgCdASpAAEAAPlEijEQjoiEXDbVUOAUEtgBpGKC/APwA61qd3M/xA/YD/VdIPpB2w/Yz/AZidxj/Xvuv9wHMT/0v8leAB/AP47/gP8BwgH7M9aT6AHlO/tj8Ff69/7n/h+zHmi39d7Ov5x+PFkH/lvyA9AP7BujMZr/b5wF/nfuO9uP0r/nfYZ/mn+K/NjsQPYA/R4uNsNvEWKYZW3cf6n6Rx+TWtbdlmzMG9e0eR086d7FxwV3GiFMlJRe+/rZc+c63WpVToMd+hC+QWm/Ucjfatt5v+LYP2qsAAP7l2XEjdmJyIOAFrgSugp/0sEJ6r3GqZIO+PlntW94+P3OnI7208EiiCl9mADzLcCEO6uDeT7JlizA2KJO8GPLcEs9GjnOb2C/SVCayd+x74N262vNaZpkbdjx4GE+dvH4Kw9mZeE3/BI2yf8LvnkCI2qDVOHFbs9znLZ8KWuDvpY8nkH91/69//UjAfg5ic0regSIF8MX0tKJCxP8clKx8DIVivMgxMysGrj5H+HGaVbIj72g0x8gRNNgtLylV0O/GbVIZQqa4zXGH75oe8i7ywU8gkUL1+dG4l/uH638/D5m8AFFTJ75tBlitNa+SK9ibI1fRekW2vrHHs2DCfFMB3Sd8vde/IXYTnfli00DhQK6OPVw0FVtfayacf//2LMzI9k//iWZJEiT2pqDP23OXpd0tNFtiTtfcWBEhRK/kyeBb6KfgyF3AKGhNg688I9d/42yT5K+xJ8TIIlIqrh1lffi2QlS8965H7CaZBEg9kEwaM92wccpyxKE3V9VOf+BYp/7fKDkl5qnhPn/1bCLr1wIjbVbx5JwABd6Z5G/qGu/+F+/+lqvuSn1ZPyZPMTXRMm2NdyPfX1vaX5IfOO5xTg/15Pzh2Qi8cNXyzw+jNZLmW5dQWpaYDASgSVcUNJTrSSUJbIYEKHT2/pfNPcx8qetW/tbNswVW2sef2uL9Kb2ZwagHiNXml4K5tnkTpfOwoi7fHQf8hz41BSSM4xZPCCEYBcv5uZ8OvU9MMrtFAMQFUn+jrN0nNXxQTHRPm7YAdzdNvZLv/WQ6Ix+Bc6tFETigGIXq8wSI2FNfZ7eSMWaVQkJubnl/qBLZBXy2nAKfi3uGx5xONEXoTLjuApo5qeuJgf361c9//5bYhryAoH2f2+nPtPdqMF5rWcqNqI1rL9WWzkWnaO72lGfxq4DblFnbi+BBMrPC3LTlV94txeM6n1YFD8pwfZ7ydRqrynJN/mdtw8VEMnh580bDWr51YiWAAA=='
+    const webpBytes = Buffer.from(realWebpB64, 'base64')
+    assert.ok(webpBytes.length > 128)
+    const out = normalizeWebpAsset(webpBytes, 'image/webp')
+    assert.equal(out.widthPx, 64)
+    assert.equal(out.heightPx, 64)
+    if (out.converted) {
+      assert.equal(out.mimeType, 'image/png')
+      // Extract and inflate PNG IDAT chunks to confirm real non-zero RGB pixels (not a blank canvas)
+      const idatParts = []
+      let pos = 8
+      while (pos + 8 <= out.bytes.length) {
+        const len = out.bytes.readUInt32BE(pos)
+        const type = out.bytes.toString('ascii', pos + 4, pos + 8)
+        if (type === 'IDAT') idatParts.push(out.bytes.subarray(pos + 8, pos + 8 + len))
+        pos += 12 + len
+      }
+      const rawPixels = inflateSync(Buffer.concat(idatParts))
+      const nonZeroBytes = rawPixels.reduce((acc, b) => acc + (b !== 0 ? 1 : 0), 0)
+      assert.ok(
+        nonZeroBytes > 1000,
+        `expected decoded PNG to contain real pixel data (>1000 non-zero bytes), got ${nonZeroBytes}`,
+      )
+    } else {
+      // Bare CI runner without sharp/ffmpeg/sips: preserve original WebP bytes rather than blank Resvg PNG
+      assert.equal(out.mimeType, 'image/webp')
+      assert.equal(Buffer.compare(out.bytes, webpBytes), 0)
+    }
+  })
 })

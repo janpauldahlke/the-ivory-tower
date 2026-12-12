@@ -1754,8 +1754,10 @@ import { createHash as createHash2 } from "node:crypto";
 
 // src/host/docx.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
+import { existsSync as existsSync3, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, realpathSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
-import { join as join4 } from "node:path";
+import { dirname as dirname3, join as join4 } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 var TWIPS_PER_PT = 20;
 var TWIPS_PER_CM = 566.9291338582677;
@@ -1847,6 +1849,44 @@ function probeWebpDimensions(bytes) {
   }
   return null;
 }
+var cachedSharpDir;
+function resolveHostSharpDir() {
+  if (cachedSharpDir !== void 0) return cachedSharpDir;
+  const rawAnchors = [process.argv[1], process.cwd()].filter(
+    (p) => typeof p === "string" && p.trim().length > 0
+  );
+  const starts = /* @__PURE__ */ new Set();
+  for (const a of rawAnchors) {
+    starts.add(a);
+    try {
+      starts.add(realpathSync(a));
+    } catch {
+    }
+  }
+  const relCandidates = [
+    join4("node_modules", "sharp"),
+    join4("node_modules", ".pnpm", "node_modules", "sharp"),
+    join4("packages", "plugin", "attachment-local", "node_modules", "sharp")
+  ];
+  for (const start of starts) {
+    let dir = start;
+    if (/\.[a-z0-9]+$/i.test(dir)) dir = dirname3(dir);
+    for (let depth = 0; depth < 8; depth += 1) {
+      for (const rel of relCandidates) {
+        const candidate = join4(dir, rel);
+        if (existsSync3(join4(candidate, "package.json"))) {
+          cachedSharpDir = candidate;
+          return candidate;
+        }
+      }
+      const parent = dirname3(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  cachedSharpDir = null;
+  return null;
+}
 function normalizeWebpAsset(bytes, mimeType) {
   const cleanMime = (mimeType || "image/png").trim().toLowerCase();
   if (cleanMime !== "image/webp" && !isWebpBuffer(bytes)) {
@@ -1862,18 +1902,25 @@ function normalizeWebpAsset(bytes, mimeType) {
   const w = Math.max(1, webpDims.widthPx);
   const h = Math.max(1, webpDims.heightPx);
   try {
+    const sharpDir = resolveHostSharpDir();
     const anchor = process.argv[1] || process.cwd();
     const script = `
       const { createRequire } = require("node:module");
       const fs = require("node:fs");
-      const req = createRequire(process.env.GALLEY_REQ_ANCHOR);
-      const sharp = req("sharp");
+      const sharp = process.env.GALLEY_SHARP_DIR
+        ? require(process.env.GALLEY_SHARP_DIR)
+        : createRequire(process.env.GALLEY_REQ_ANCHOR)("sharp");
       const input = fs.readFileSync(0);
       sharp(input).png().toBuffer().then((b) => process.stdout.write(b)).catch(() => process.exit(2));
     `;
     const decoded = execFileSync2(process.execPath, ["-e", script], {
       input: bytes,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", GALLEY_REQ_ANCHOR: anchor },
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        GALLEY_REQ_ANCHOR: anchor,
+        ...sharpDir ? { GALLEY_SHARP_DIR: sharpDir } : {}
+      },
       maxBuffer: 32 * 1024 * 1024,
       timeout: 8e3,
       stdio: ["pipe", "pipe", "ignore"]
@@ -1891,12 +1938,20 @@ function normalizeWebpAsset(bytes, mimeType) {
   } catch {
   }
   try {
-    const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
-    const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng());
-    if (pngBytes.length > 0) {
-      const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h };
+    const decoded = execFileSync2(
+      "ffmpeg",
+      ["-v", "error", "-f", "webp_pipe", "-i", "pipe:0", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+      {
+        input: bytes,
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: 8e3,
+        stdio: ["pipe", "pipe", "ignore"]
+      }
+    );
+    if (decoded && decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
+      const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
       return {
-        bytes: pngBytes,
+        bytes: Buffer.from(decoded),
         mimeType: "image/png",
         widthPx: pngDims.widthPx,
         heightPx: pngDims.heightPx,
@@ -1904,6 +1959,59 @@ function normalizeWebpAsset(bytes, mimeType) {
       };
     }
   } catch {
+  }
+  if (process.platform === "darwin") {
+    let tmpDir = null;
+    try {
+      tmpDir = mkdtempSync2(join4(tmpdir3(), "galley-webp-"));
+      const inPath = join4(tmpDir, "in.webp");
+      const outPath = join4(tmpDir, "out.png");
+      writeFileSync2(inPath, bytes);
+      execFileSync2("sips", ["-s", "format", "png", inPath, "--out", outPath], {
+        timeout: 8e3,
+        stdio: "ignore"
+      });
+      if (existsSync3(outPath)) {
+        const decoded = readFileSync3(outPath);
+        if (decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
+          const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
+          return {
+            bytes: decoded,
+            mimeType: "image/png",
+            widthPx: pngDims.widthPx,
+            heightPx: pngDims.heightPx,
+            converted: true
+          };
+        }
+      }
+    } catch {
+    } finally {
+      if (tmpDir) {
+        try {
+          rmSync2(tmpDir, { recursive: true, force: true });
+        } catch {
+        }
+      }
+    }
+  }
+  if (bytes.length < 128) {
+    try {
+      const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
+      const pngBytes = Buffer.from(
+        new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng()
+      );
+      if (pngBytes.length > 0) {
+        const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h };
+        return {
+          bytes: pngBytes,
+          mimeType: "image/png",
+          widthPx: pngDims.widthPx,
+          heightPx: pngDims.heightPx,
+          converted: true
+        };
+      }
+    } catch {
+    }
   }
   return {
     bytes,
@@ -2733,20 +2841,20 @@ function exportSheetDocx(sheet, packet, assetBytes = {}) {
 import { createHash, randomBytes } from "node:crypto";
 import {
   mkdirSync as mkdirSync2,
-  rmSync as rmSync2,
-  readFileSync as readFileSync3,
-  writeFileSync as writeFileSync2,
+  rmSync as rmSync3,
+  readFileSync as readFileSync4,
+  writeFileSync as writeFileSync3,
   copyFileSync,
   renameSync,
   unlinkSync,
   readdirSync as readdirSync2,
-  existsSync as existsSync3,
+  existsSync as existsSync4,
   openSync,
   writeSync,
   closeSync,
   fsyncSync
 } from "node:fs";
-import { join as join5, basename, dirname as dirname3 } from "node:path";
+import { join as join5, basename, dirname as dirname4 } from "node:path";
 var UNDO_DEPTH = 50;
 var JOURNAL_KEEP = 3;
 var MAX_ASSETS_PER_PACKET = 20;
@@ -2920,14 +3028,14 @@ var GalleyStore = class {
   }
   load(id) {
     const p = this.packetPath(id);
-    if (!existsSync3(p)) return null;
-    const packet = JSON.parse(readFileSync3(p, "utf8"));
+    if (!existsSync4(p)) return null;
+    const packet = JSON.parse(readFileSync4(p, "utf8"));
     recomputeStale(packet);
     return packet;
   }
   list() {
-    if (!existsSync3(this.root)) return [];
-    return readdirSync2(this.root, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "templates" && existsSync3(join5(this.root, e.name, "packet.json"))).map((e) => {
+    if (!existsSync4(this.root)) return [];
+    return readdirSync2(this.root, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "templates" && existsSync4(join5(this.root, e.name, "packet.json"))).map((e) => {
       const p = this.load(e.name);
       return {
         id: p.id,
@@ -2941,13 +3049,13 @@ var GalleyStore = class {
   }
   delete(id) {
     const dir = this.dir(id);
-    if (!existsSync3(dir)) throw new StoreError("not_found", `packet ${id} not found`);
+    if (!existsSync4(dir)) throw new StoreError("not_found", `packet ${id} not found`);
     if (this.getActivePacket() === id) {
       const remaining = this.list().filter((p) => p.id !== id);
       if (remaining.length > 0) this.setActivePacket(remaining[0].id);
       else this.clearActivePacket();
     }
-    rmSync2(dir, { recursive: true, force: true });
+    rmSync3(dir, { recursive: true, force: true });
     this.pruneSessionPackets(id);
   }
   renamePacket(id, title, actor = "human") {
@@ -3076,7 +3184,7 @@ var GalleyStore = class {
     copy.title = newTitle?.trim() || `${src.title} (Kopie)`;
     this.create(copy);
     const srcAssetsDir = join5(this.dir(id), "assets");
-    if (existsSync3(srcAssetsDir)) {
+    if (existsSync4(srcAssetsDir)) {
       const dstAssetsDir = join5(this.dir(newId), "assets");
       mkdirSync2(dstAssetsDir, { recursive: true });
       for (const entry of readdirSync2(srcAssetsDir)) {
@@ -3255,7 +3363,7 @@ var GalleyStore = class {
   }
   listSavedTemplates() {
     const dir = this.templatesDir();
-    if (!existsSync3(dir)) return [];
+    if (!existsSync4(dir)) return [];
     const out = [];
     for (const entry of readdirSync2(dir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
@@ -3270,7 +3378,7 @@ var GalleyStore = class {
     const safe = templateId.replace(/[^A-Za-z0-9_-]/g, "");
     if (!safe) return false;
     const p = join5(this.templatesDir(), `${safe}.json`);
-    if (!existsSync3(p)) return false;
+    if (!existsSync4(p)) return false;
     unlinkSync(p);
     return true;
   }
@@ -3323,7 +3431,7 @@ var GalleyStore = class {
     const map = this.readSessionMap();
     const pid = map[sid];
     if (!pid) return null;
-    if (!existsSync3(this.packetPath(pid))) {
+    if (!existsSync4(this.packetPath(pid))) {
       delete map[sid];
       this.atomicWrite(this.sessionsPath(), JSON.stringify(map, null, 2));
       return null;
@@ -3332,7 +3440,7 @@ var GalleyStore = class {
   }
   getPacketSessionId(packetId) {
     const pid = packetId.trim();
-    if (!pid || !existsSync3(this.packetPath(pid))) return null;
+    if (!pid || !existsSync4(this.packetPath(pid))) return null;
     const entries = Object.entries(this.readSessionMap());
     for (let i = entries.length - 1; i >= 0; i -= 1) {
       if (entries[i][1] === pid) return entries[i][0];
@@ -3343,7 +3451,7 @@ var GalleyStore = class {
     return new Set(Object.values(this.readSessionMap()));
   }
   pruneSessionPackets(deletedPacketId) {
-    if (!existsSync3(this.sessionsPath())) return;
+    if (!existsSync4(this.sessionsPath())) return;
     const map = this.readSessionMap();
     let changed = false;
     for (const [sid, pid] of Object.entries(map)) {
@@ -3741,7 +3849,7 @@ var GalleyStore = class {
     }
     const assetsDir = join5(this.dir(id), "assets");
     mkdirSync2(assetsDir, { recursive: true });
-    writeFileSync2(join5(assetsDir, basename(meta.path)), bytes);
+    writeFileSync3(join5(assetsDir, basename(meta.path)), bytes);
     packet.assets = { ...existing, [meta.id]: meta };
     const mSeq = meta.id.match(/^a(\d+)$/);
     if (mSeq) packet.nextAssetSeq = Math.max(packet.nextAssetSeq ?? 1, Number(mSeq[1]) + 1);
@@ -3761,7 +3869,7 @@ var GalleyStore = class {
     const meta = this.load(id)?.assets?.[assetId];
     if (!meta) return null;
     const p = join5(this.dir(id), meta.path);
-    return existsSync3(p) ? readFileSync3(p) : null;
+    return existsSync4(p) ? readFileSync4(p) : null;
   }
   /**
    * Remove an asset (CR-001): unlink its bytes, drop the metadata entry,
@@ -3783,7 +3891,7 @@ var GalleyStore = class {
       }
     }
     const file = join5(this.dir(id), "assets", basename(meta.path));
-    if (existsSync3(file)) unlinkSync(file);
+    if (existsSync4(file)) unlinkSync(file);
     const rest = { ...assets };
     delete rest[assetId];
     packet.assets = rest;
@@ -3796,7 +3904,7 @@ var GalleyStore = class {
   }
   // ── atomic write (spec 01 §9): temp → fsync → rename ─────────────────────
   atomicWrite(path, data) {
-    mkdirSync2(dirname3(path), { recursive: true });
+    mkdirSync2(dirname4(path), { recursive: true });
     const tmp = `${path}.tmp-${process.pid}-${Date.now().toString(36)}`;
     const fd = openSync(tmp, "w");
     try {
@@ -3808,9 +3916,9 @@ var GalleyStore = class {
     renameSync(tmp, path);
   }
   readJson(path, fallback) {
-    if (!existsSync3(path)) return fallback;
+    if (!existsSync4(path)) return fallback;
     try {
-      return JSON.parse(readFileSync3(path, "utf8"));
+      return JSON.parse(readFileSync4(path, "utf8"));
     } catch {
       return fallback;
     }
@@ -4607,13 +4715,13 @@ var defaultGalleyRegistry = new GalleyServiceRegistry();
 
 // src/host/tools.ts
 import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync5, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync3, readFileSync as readFileSync6, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename3, join as join7, resolve as resolve4, sep as sep2 } from "node:path";
 
 // src/host/httpDispatch.ts
 import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync4, readFileSync as readFileSync4, statSync } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync5, statSync } from "node:fs";
 import { basename as basename2, extname, resolve as resolve3, sep } from "node:path";
 import { URL } from "node:url";
 
@@ -5803,11 +5911,11 @@ function createGalleyHttpDispatcher(hostDeps) {
       });
       return;
     }
-    if (!existsSync4(targetAbs) || !statSync(targetAbs).isFile()) {
+    if (!existsSync5(targetAbs) || !statSync(targetAbs).isFile()) {
       sendFailure(res, { ok: false, code: Err.EXPORT_FAILED, message: `exported file '${relPath}' not found` });
       return;
     }
-    const bytes = readFileSync4(targetAbs);
+    const bytes = readFileSync5(targetAbs);
     const safeName = basename2(targetAbs).replace(/[^A-Za-z0-9._-]/g, "_");
     res.writeHead(200, {
       "content-type": contentTypeForExt(extname(targetAbs)),
@@ -6761,11 +6869,11 @@ function resolveOpenAssetPayload(deps, a) {
   let diskBytes = null;
   if (rawInputPath) {
     const candidate = resolve4(wsRoot, rawInputPath);
-    if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync5(candidate)) {
+    if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync6(candidate)) {
       try {
         const st = statSync2(candidate);
         if (st.isFile() && st.size <= 12 * 1024 * 1024) {
-          diskBytes = readFileSync5(candidate);
+          diskBytes = readFileSync6(candidate);
         }
       } catch {
         diskBytes = null;
@@ -8295,7 +8403,7 @@ async function galleyExport(deps, args) {
       for (const item of prepared) {
         const filename = omitSheetSuffix ? `${slug}.${args.format}` : `${slug}-${item.sid}.${args.format}`;
         const relPath = `${relBaseDir}/${filename}`;
-        writeFileSync3(join7(args.outDir, relPath), item.bytes);
+        writeFileSync4(join7(args.outDir, relPath), item.bytes);
         files.push({
           sheetId: item.sid,
           path: relPath,

@@ -377,4 +377,112 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('skips archive media src-* provenance blocks in verifyPacketQuotes (zero false QUOTE_DRIFT_FLAGGED)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-morgue-media-prov-'))
+    const courseDir = join(root, 'deutsch-abi')
+    mkdirSync(courseDir, { recursive: true })
+
+    let verifyCalls = 0
+    const mediaPacket = {
+      id: 'p-media01',
+      title: 'Arbeitsblatt mit Bild',
+      locale: 'de',
+      colophon: 'eu-ai-reviewed',
+      rev: 1,
+      sheetOrder: ['s1'],
+      sheets: {
+        s1: {
+          blocks: [
+            {
+              id: 'b1',
+              type: 'prose',
+              hash: 'h-img-1',
+              origin: 'human',
+              body: [{ t: 'text', v: 'image' }],
+              provenance: { sourceId: 'src-b1a06ec2f733', citation: 'image' },
+            },
+          ],
+        },
+      },
+    }
+
+    const listeners = new Map()
+    const provided = {}
+    const disposers = []
+    const services = {
+      galley: {
+        getStore: () => ({ load: () => mediaPacket }),
+      },
+      fundus: {
+        read: ({ id }) =>
+          id === 'src-b1a06ec2f733' ? { ok: true, kind: 'media' } : { ok: false },
+        verifyQuote: () => {
+          verifyCalls += 1
+          return {
+            ok: false,
+            code: 'FUNDUS_QUOTE_DRIFT',
+            sourceId: 'src-b1a06ec2f733',
+            canonicalSha256: '0'.repeat(64),
+          }
+        },
+      },
+    }
+    const fakeCtx = {
+      provide(key, val) {
+        provided[key] = val
+        return () => {
+          delete provided[key]
+        }
+      },
+      inject(keys, fn) {
+        const inner = {
+          ...fakeCtx,
+          ...Object.fromEntries(keys.map((k) => [k, services[k]])),
+        }
+        if (keys.every((k) => services[k])) fn(inner)
+      },
+      effect(fn) {
+        const d = fn()
+        if (typeof d === 'function') disposers.push(d)
+      },
+      on(event, fn) {
+        const arr = listeners.get(event) ?? []
+        arr.push(fn)
+        listeners.set(event, arr)
+        return () => {
+          const i = arr.indexOf(fn)
+          if (i >= 0) arr.splice(i, 1)
+        }
+      },
+      emit(event, ...args) {
+        for (const fn of listeners.get(event) ?? []) fn(...args)
+      },
+      logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
+    }
+
+    try {
+      apply(fakeCtx, { enabled: true })
+      fakeCtx.emit('ivory:galley-action', {
+        cwd: courseDir,
+        sessionId: 's-media',
+        actor: 'human',
+        kind: 'block-committed',
+        packetId: 'p-media01',
+        rev: 1,
+        sheetId: 's1',
+        blockId: 'b1',
+        op: 'insert',
+      })
+      assert.equal(verifyCalls, 0, 'verifyQuote must not run against Fundus media src-* blocks')
+      const chain = provided.morgue.verifyChain(courseDir)
+      assert.equal(chain.ok, true)
+      assert.equal(chain.entryCount, 1)
+      const projection = provided.morgue.replay(courseDir, { packetId: 'p-media01' })
+      assert.equal(projection.sourceProvenance.driftFlags, 0)
+    } finally {
+      for (const d of disposers.reverse()) d()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

@@ -23,6 +23,7 @@ export interface GalleyInlineNodeLike {
 
 export interface GalleyBlockView {
   readonly id: string
+  readonly type?: string
   readonly hash: string
   readonly origin: 'human' | 'agent'
   readonly body?: readonly GalleyInlineNodeLike[]
@@ -53,6 +54,10 @@ export interface ObserverGalleyPeer {
 }
 
 export interface ObserverFundusPeer {
+  read?(input: { readonly id: string }): {
+    readonly ok?: boolean
+    readonly kind?: string
+  }
   verifyQuote?(input: {
     readonly text: string
     readonly provenance: NonNullable<GalleyBlockView['provenance']>
@@ -240,6 +245,21 @@ export function installMorgueObservers(ctx: Context, deps: MorgueObserverDeps): 
         if (!sheet) continue
         for (const block of sheet.blocks) {
           if (!block.provenance) continue
+          const provSourceId = String(block.provenance.sourceId ?? '').trim()
+          // Archive media provenance (`src-*` on figure/prose/task blocks) has no text passages;
+          // mirror `dsh-fundus`'s `checkQuotes()` skip so inserted images never log false drift.
+          if (
+            provSourceId.startsWith('src-') &&
+            block.type !== 'source_text' &&
+            typeof fundus.read === 'function'
+          ) {
+            try {
+              const meta = fundus.read({ id: provSourceId })
+              if (meta?.ok && meta.kind === 'media') continue
+            } catch {
+              /* fall through to verifyQuote on read error */
+            }
+          }
           const sig = `${packetId}:${block.id}:${block.hash}:${block.provenance.sourceId}:${block.provenance.quoteSha256 ?? ''}:${block.provenance.mode ?? 'verbatim'}`
           if (seen.has(sig)) continue
           seen.add(sig)

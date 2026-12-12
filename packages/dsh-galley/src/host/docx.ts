@@ -9,8 +9,10 @@
  * correct aspect ratio (CR-001).
  */
 import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from 'node:zlib'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import { BUNDLED_FONT_FILES, resolveBundledFontsDir } from './arms/fonts.ts'
 import { formatProvenanceCitation, getGalleyStrings, resolveColophonText } from '../shared/i18n.ts'
@@ -154,12 +156,60 @@ export function probeWebpDimensions(bytes: Buffer): { widthPx: number; heightPx:
   return null
 }
 
+let cachedSharpDir: string | null | undefined
+
 /**
- * WebP -> PNG normalizer (`#W6-2`):
- * Uses `sharp` bundled in the `@deepseek-ai/dsh` host runtime when available so real
- * `dsh-attachment-local` WebP images decode with full pixel fidelity (Resvg `usvg`
- * ignores `data:image/webp` and emits a blank transparent canvas!), falling back to
- * `Resvg` only in minimal unit-test sandboxes with synthetic 1×1 RIFF stubs.
+ * Locate host-bundled `sharp` across both hoisted Electron `.staged/dsh-cli`
+ * layouts AND strict `pnpm` monorepo stores (`node_modules/.pnpm/node_modules/sharp`).
+ */
+export function resolveHostSharpDir(): string | null {
+  if (cachedSharpDir !== undefined) return cachedSharpDir
+  const rawAnchors = [process.argv[1], process.cwd()].filter(
+    (p): p is string => typeof p === 'string' && p.trim().length > 0,
+  )
+  const starts = new Set<string>()
+  for (const a of rawAnchors) {
+    starts.add(a)
+    try {
+      starts.add(realpathSync(a))
+    } catch {
+      /* ignore broken symlinks */
+    }
+  }
+  const relCandidates = [
+    join('node_modules', 'sharp'),
+    join('node_modules', '.pnpm', 'node_modules', 'sharp'),
+    join('packages', 'plugin', 'attachment-local', 'node_modules', 'sharp'),
+  ]
+  for (const start of starts) {
+    let dir = start
+    // If start looks like a file (has extension or exists and isn't a dir), step to parent
+    if (/\.[a-z0-9]+$/i.test(dir)) dir = dirname(dir)
+    for (let depth = 0; depth < 8; depth += 1) {
+      for (const rel of relCandidates) {
+        const candidate = join(dir, rel)
+        if (existsSync(join(candidate, 'package.json'))) {
+          cachedSharpDir = candidate
+          return candidate
+        }
+      }
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+  }
+  cachedSharpDir = null
+  return null
+}
+
+/**
+ * Convert `image/webp` bytes to PNG (`image/png`) so Typst (which only decodes
+ * PNG/JPEG/GIF/SVG) and Word OOXML render WebP assets identically.
+ *
+ * Uses host-bundled `sharp` (resolved across hoisted & pnpm virtual stores) with
+ * `ffmpeg` fallback so real `dsh-attachment-local` WebP images decode with full
+ * pixel fidelity. Never silently replaces real WebP images with a blank `Resvg`
+ * canvas (Resvg `usvg` ignores `data:image/webp`!).
  */
 export function normalizeWebpAsset(
   bytes: Buffer,
@@ -181,18 +231,25 @@ export function normalizeWebpAsset(
 
   // 1. Primary decoder: host-bundled `sharp` (real VP8/VP8L/VP8X WebP -> PNG)
   try {
+    const sharpDir = resolveHostSharpDir()
     const anchor = process.argv[1] || process.cwd()
     const script = `
       const { createRequire } = require("node:module");
       const fs = require("node:fs");
-      const req = createRequire(process.env.GALLEY_REQ_ANCHOR);
-      const sharp = req("sharp");
+      const sharp = process.env.GALLEY_SHARP_DIR
+        ? require(process.env.GALLEY_SHARP_DIR)
+        : createRequire(process.env.GALLEY_REQ_ANCHOR)("sharp");
       const input = fs.readFileSync(0);
       sharp(input).png().toBuffer().then((b) => process.stdout.write(b)).catch(() => process.exit(2));
     `
     const decoded = execFileSync(process.execPath, ['-e', script], {
       input: bytes,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', GALLEY_REQ_ANCHOR: anchor },
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        GALLEY_REQ_ANCHOR: anchor,
+        ...(sharpDir ? { GALLEY_SHARP_DIR: sharpDir } : {}),
+      },
       maxBuffer: 32 * 1024 * 1024,
       timeout: 8_000,
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -208,19 +265,25 @@ export function normalizeWebpAsset(
       }
     }
   } catch {
-    /* fall through to synthetic unit-test fallback when sharp is absent or synthetic RIFF stub */
+    /* try secondary CLI decoder before synthetic fallback */
   }
 
+  // 2. Secondary decoder: system `ffmpeg` (Linux/CI) or macOS built-in `sips`
   try {
-    const svgWrapper =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
-      `<image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString('base64')}"/>` +
-      `</svg>`
-    const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng())
-    if (pngBytes.length > 0) {
-      const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h }
+    const decoded = execFileSync(
+      'ffmpeg',
+      ['-v', 'error', '-f', 'webp_pipe', '-i', 'pipe:0', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+      {
+        input: bytes,
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: 8_000,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      },
+    )
+    if (decoded && decoded.length > 0 && decoded[0] === 0x89 && decoded[1] === 0x50) {
+      const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h }
       return {
-        bytes: pngBytes,
+        bytes: Buffer.from(decoded),
         mimeType: 'image/png',
         widthPx: pngDims.widthPx,
         heightPx: pngDims.heightPx,
@@ -228,7 +291,70 @@ export function normalizeWebpAsset(
       }
     }
   } catch {
-    /* fall back to raw WebP bytes if Resvg rejects malformed input */
+    /* ffmpeg absent or synthetic stub */
+  }
+
+  if (process.platform === 'darwin') {
+    let tmpDir: string | null = null
+    try {
+      tmpDir = mkdtempSync(join(tmpdir(), 'galley-webp-'))
+      const inPath = join(tmpDir, 'in.webp')
+      const outPath = join(tmpDir, 'out.png')
+      writeFileSync(inPath, bytes)
+      execFileSync('sips', ['-s', 'format', 'png', inPath, '--out', outPath], {
+        timeout: 8_000,
+        stdio: 'ignore',
+      })
+      if (existsSync(outPath)) {
+        const decoded = readFileSync(outPath)
+        if (decoded.length > 0 && decoded[0] === 0x89 && decoded[1] === 0x50) {
+          const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h }
+          return {
+            bytes: decoded,
+            mimeType: 'image/png',
+            widthPx: pngDims.widthPx,
+            heightPx: pngDims.heightPx,
+            converted: true,
+          }
+        }
+      }
+    } catch {
+      /* sips failed */
+    } finally {
+      if (tmpDir) {
+        try {
+          rmSync(tmpDir, { recursive: true, force: true })
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  // 3. Synthetic unit-test RIFF stub fallback ONLY (< 128 bytes):
+  // NEVER run Resvg on real WebP images — Resvg ignores data:image/webp and emits a blank white PNG!
+  if (bytes.length < 128) {
+    try {
+      const svgWrapper =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+        `<image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString('base64')}"/>` +
+        `</svg>`
+      const pngBytes = Buffer.from(
+        new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng(),
+      )
+      if (pngBytes.length > 0) {
+        const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h }
+        return {
+          bytes: pngBytes,
+          mimeType: 'image/png',
+          widthPx: pngDims.widthPx,
+          heightPx: pngDims.heightPx,
+          converted: true,
+        }
+      }
+    } catch {
+      /* fall back to raw WebP bytes */
+    }
   }
   return {
     bytes,

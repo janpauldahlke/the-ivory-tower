@@ -926,8 +926,17 @@ function BlockEditor(props) {
   const supportsRichText = block.type === "heading" || block.type === "prose" || block.type === "source_text" || block.type === "task" || block.type === "callout" || block.type === "answer";
   const supportsSlot = block.type !== "header" && block.type !== "heading";
   const assetList = Object.values(assets);
+  const lastAssetRef = (0, import_react.useRef)(block.slot?.asset);
+  const lastAssetBlockIdRef = (0, import_react.useRef)(block.id);
+  if (lastAssetBlockIdRef.current !== block.id) {
+    lastAssetBlockIdRef.current = block.id;
+    lastAssetRef.current = block.slot?.asset;
+  } else if (draft.slot.asset) {
+    lastAssetRef.current = draft.slot.asset;
+  }
   const handleSlotModeChange = (nextMode) => {
     updateDraft((prev) => {
+      if (prev.slot.asset) lastAssetRef.current = prev.slot.asset;
       if (nextMode === "full" || nextMode === "two-column") {
         return { ...prev, slot: { mode: nextMode } };
       }
@@ -941,7 +950,9 @@ function BlockEditor(props) {
           }
         };
       }
-      const fallbackAsset = prev.slot.asset ? prev.slot.asset : assetList[0] ? { id: assetList[0].id, path: assetList[0].path, alt: assetList[0].id } : void 0;
+      const remembered = lastAssetRef.current;
+      const latestAsset = assetList[assetList.length - 1];
+      const fallbackAsset = prev.slot.asset ?? (remembered && (!Object.keys(assets).length || assets[remembered.id]) ? remembered : void 0) ?? (latestAsset ? { id: latestAsset.id, path: latestAsset.path, alt: latestAsset.id } : void 0);
       return {
         ...prev,
         slot: {
@@ -1307,7 +1318,7 @@ function BlockEditor(props) {
             },
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.78 }, children: "Slot:" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.78 }, children: isDe ? "Layout:" : "Layout:" }),
                 /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
                   "select",
                   {
@@ -1323,12 +1334,30 @@ function BlockEditor(props) {
                       padding: "2px 5px"
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "full (100%)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "two-column (2 columns)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "card-grid (cut-out cards)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-right (65/35 image right)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-left (35/65 image left)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-below (full-width figure below)" })
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                        "optgroup",
+                        {
+                          label: isDe ? "Nur Text (ohne Bild)" : "Text only (no image)",
+                          style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" },
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Standard (nur Text)" : "Standard (text only)" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "2 Spalten (nur Text)" : "2 columns (text only)" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Ausschneidekarten (nur Text)" : "Cut-out cards (text only)" })
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                        "optgroup",
+                        {
+                          label: isDe ? "Mit Bild" : "With image",
+                          style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" },
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild unter Text" : "Image below text" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild rechts neben Text" : "Image right of text" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild links neben Text" : "Image left of text" })
+                          ]
+                        }
+                      )
                     ]
                   }
                 ),
@@ -1404,6 +1433,25 @@ function BlockEditor(props) {
                     children: [
                       "\u{1F5BC} ",
                       isDe ? "Bild hochladen / ablegen" : "Upload / Drop Image"
+                    ]
+                  }
+                ),
+                draft.slot.mode !== "media-below" && draft.slot.mode !== "media-right" && draft.slot.mode !== "media-left" && lastAssetRef.current && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                  "button",
+                  {
+                    type: "button",
+                    "data-testid": "galley-restore-slot-asset",
+                    onClick: () => handleSlotModeChange("media-below"),
+                    style: {
+                      ...smallBtn,
+                      borderColor: "#3D6B4F",
+                      color: "#3D6B4F",
+                      fontWeight: 600
+                    },
+                    title: lastAssetRef.current.path,
+                    children: [
+                      "\u21A9 ",
+                      isDe ? `Bild wiederherstellen (${lastAssetRef.current.id})` : `Restore image (${lastAssetRef.current.id})`
                     ]
                   }
                 )
@@ -3088,6 +3136,12 @@ function ProofView(props) {
   const [hoveredGapKey, setHoveredGapKey] = (0, import_react4.useState)(null);
   const [overlayBlockId, setOverlayBlockId] = (0, import_react4.useState)(null);
   const [overlayFocusNonce, setOverlayFocusNonce] = (0, import_react4.useState)(0);
+  const overlaySwitchTimerRef = (0, import_react4.useRef)(null);
+  (0, import_react4.useEffect)(() => {
+    return () => {
+      if (overlaySwitchTimerRef.current) clearTimeout(overlaySwitchTimerRef.current);
+    };
+  }, []);
   const [sheetMenuOpen, setSheetMenuOpen] = (0, import_react4.useState)(false);
   const [insertPickerAnchor, setInsertPickerAnchor] = (0, import_react4.useState)(null);
   const [spotlightMode, setSpotlightMode] = (0, import_react4.useState)(false);
@@ -3159,16 +3213,38 @@ function ProofView(props) {
     e.preventDefault();
     setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY));
   }, []);
+  const closeOverlayClean = () => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current);
+      overlaySwitchTimerRef.current = null;
+    }
+    setOverlayBlockId(null);
+  };
   const handlePaperBlockClick = (blockId) => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current);
+      overlaySwitchTimerRef.current = null;
+    }
     onSelectBlock(blockId, { focusEditor: true });
     if (onCommitPatch && onUploadAsset) {
-      setOverlayBlockId(blockId);
-      setOverlayFocusNonce((n) => n + 1);
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        try {
-          window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
-        } catch {
+      const openTarget = () => {
+        setOverlayBlockId(blockId);
+        setOverlayFocusNonce((n) => n + 1);
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+          try {
+            window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
+          } catch {
+          }
         }
+      };
+      if (overlayBlockId && overlayBlockId !== blockId) {
+        setOverlayBlockId(null);
+        overlaySwitchTimerRef.current = setTimeout(() => {
+          overlaySwitchTimerRef.current = null;
+          openTarget();
+        }, 90);
+      } else {
+        openTarget();
       }
     }
   };
@@ -3480,6 +3556,9 @@ function ProofView(props) {
           if (sheetMenuOpen) setSheetMenuOpen(false);
           if (insertPickerAnchor) setInsertPickerAnchor(null);
         },
+        onClick: () => {
+          if (overlayBlockId) closeOverlayClean();
+        },
         style: {
           flex: 1,
           minHeight: 0,
@@ -3578,7 +3657,10 @@ function ProofView(props) {
                               title: ui.clickToEditPaper,
                               onMouseEnter: () => setHoveredBlockId(band.blockId),
                               onMouseLeave: () => setHoveredBlockId((cur) => cur === band.blockId ? null : cur),
-                              onClick: () => handlePaperBlockClick(band.blockId),
+                              onClick: (ev) => {
+                                ev.stopPropagation();
+                                handlePaperBlockClick(band.blockId);
+                              },
                               style: {
                                 position: "absolute",
                                 left: "2.5%",
