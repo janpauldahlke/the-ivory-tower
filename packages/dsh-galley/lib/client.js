@@ -2426,20 +2426,19 @@ var import_react4 = require("react");
 var import_react3 = require("react");
 var import_jsx_runtime3 = require("react/jsx-runtime");
 var SPOTLIGHT_LIMIT = 6;
-var cachedFundusAvailable = null;
+var cachedFundusAvailable = false;
 async function probeFundusAvailable() {
-  if (cachedFundusAvailable !== null) return cachedFundusAvailable;
+  if (cachedFundusAvailable) return true;
   try {
     const res = await fetch("/api/fundus/health");
-    if (!res.ok) {
-      cachedFundusAvailable = false;
-      return false;
-    }
+    if (!res.ok) return false;
     const json = await res.json().catch(() => null);
-    cachedFundusAvailable = Boolean(json?.ok);
-    return cachedFundusAvailable;
+    if (json?.ok) {
+      cachedFundusAvailable = true;
+      return true;
+    }
+    return false;
   } catch {
-    cachedFundusAvailable = false;
     return false;
   }
 }
@@ -2494,6 +2493,8 @@ function FundusSpotlight(props) {
     sessionId,
     packetId,
     sheetId,
+    beforeBlockId,
+    afterBlockId,
     onBack,
     onClose,
     onOpenFundus,
@@ -2581,6 +2582,8 @@ function FundusSpotlight(props) {
           op: "insert_passage",
           passageId,
           sheetId,
+          ...beforeBlockId ? { beforeId: beforeBlockId } : {},
+          ...afterBlockId ? { afterId: afterBlockId } : {},
           ...packetId ? { packetId } : {},
           ...cwd ? { cwd } : {},
           ...sessionId ? { sessionId } : {}
@@ -2611,6 +2614,8 @@ function FundusSpotlight(props) {
           sourceId,
           insertBlock: true,
           sheetId,
+          ...beforeBlockId ? { beforeId: beforeBlockId } : {},
+          ...afterBlockId ? { afterId: afterBlockId } : {},
           ...packetId ? { packetId } : {},
           ...cwd ? { cwd } : {},
           ...sessionId ? { sessionId } : {}
@@ -3911,6 +3916,8 @@ function ProofView(props) {
             sessionId,
             packetId,
             sheetId: activeSheet.id,
+            beforeBlockId: insertPickerAnchor.kind === "before" ? insertPickerAnchor.blockId : void 0,
+            afterBlockId: insertPickerAnchor.kind === "after" ? insertPickerAnchor.blockId : void 0,
             onBack: () => setSpotlightMode(false),
             onClose: () => {
               setSpotlightMode(false);

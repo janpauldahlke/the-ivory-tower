@@ -115,6 +115,7 @@ export {
   BOTANICAL_VEIN_PATH,
   MINI_SPRIG_LEAF_PATH,
   MINI_SPRIG_VEIN_PATH,
+  isSafeRelativeApiEndpoint,
   mergeStudioLeaves,
   resolveLeafLabel,
   parseObserverError,

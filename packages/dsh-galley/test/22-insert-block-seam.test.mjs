@@ -224,4 +224,62 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
       assert.equal(Buffer.compare(out.bytes, webpBytes), 0)
     }
   })
+
+  it('insertBlock enforces source_text size budget, validates Inline[] & slot, and supports beforeId/afterId positioning', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'galley-insert-audit-'))
+    try {
+      const { store } = getStoreForCwd(dir)
+      const openRes = await galleyOpen({ store, cwd: dir }, {
+        title: 'Insert Audit',
+        blocks: [
+          { type: 'prose', body: 'First block' },
+          { type: 'prose', body: 'Second block' },
+        ],
+      })
+      assert.equal(openRes.ok, true)
+      const pid = openRes.packetId
+      const reg = new GalleyServiceRegistry()
+
+      // 1. Oversized source_text rejected (MEDIUM-1)
+      const huge = reg.insertBlock({
+        cwd: dir,
+        packetId: pid,
+        block: { type: 'source_text', body: 'x'.repeat(8500) },
+      })
+      assert.equal(huge.ok, false)
+      assert.equal(huge.code, 'INVALID_BLOCK')
+
+      // 2. Malformed Inline[] rejected (MEDIUM-1)
+      const badInline = reg.insertBlock({
+        cwd: dir,
+        packetId: pid,
+        block: { type: 'prose', body: [{ t: 'bogus', v: 123 }] },
+      })
+      assert.equal(badInline.ok, false)
+      assert.equal(badInline.code, 'INVALID_BLOCK')
+
+      // 3. Invalid slot mode rejected (MEDIUM-1)
+      const badSlot = reg.insertBlock({
+        cwd: dir,
+        packetId: pid,
+        block: { type: 'prose', body: 'ok', slot: { mode: 'nonexistent-mode' } },
+      })
+      assert.equal(badSlot.ok, false)
+      assert.equal(badSlot.code, 'INVALID_BLOCK')
+
+      // 4. Positional insert with beforeId lands before b1 (LOW-2)
+      const beforeRes = reg.insertBlock({
+        cwd: dir,
+        packetId: pid,
+        beforeId: 'b1',
+        block: { type: 'prose', body: 'Inserted before b1' },
+      })
+      assert.equal(beforeRes.ok, true)
+      const ids = store.load(pid).sheets.s1.blocks.map((b) => b.id)
+      assert.equal(ids[0], beforeRes.blockId)
+      assert.equal(ids[1], 'b1')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

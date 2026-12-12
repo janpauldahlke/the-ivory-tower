@@ -2703,6 +2703,11 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
 function isPlainRecord(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+function isSafeRelativeApiEndpoint(endpoint) {
+  if (typeof endpoint !== "string") return false;
+  const trimmed = endpoint.trim();
+  return trimmed.startsWith("/api/") && !trimmed.startsWith("//") && !/\s/.test(trimmed);
+}
 function resolveLeafLabel(locale, item, translateKey, fallback) {
   const localized = item.label?.[locale];
   if (typeof localized === "string" && localized.trim().length > 0) {
@@ -2882,7 +2887,7 @@ async function fetchStudioLeaves(fetchImpl) {
     }
     const valid = payload.leaves.filter(
       (item) => Boolean(
-        item && typeof item === "object" && typeof item.id === "string" && item.id.trim().length > 0 && typeof item.healthEndpoint === "string" && item.healthEndpoint.trim().length > 0
+        item && typeof item === "object" && typeof item.id === "string" && item.id.trim().length > 0 && isSafeRelativeApiEndpoint(item.healthEndpoint) && (!item.control || isSafeRelativeApiEndpoint(item.control?.endpoint))
       )
     );
     return valid.length > 0 ? valid : DEFAULT_STUDIO_LEAVES;
@@ -3044,8 +3049,11 @@ function StudioLeavesModal({
         return;
       }
       const updated = await probeLeafEndpoint(descriptor, globalThis.fetch);
-      const nextMap = { ...snapshotsById, [descriptor.id]: updated };
-      commitSnapshots(nextMap);
+      setSnapshotsById((prev) => {
+        const nextMap = { ...prev, [descriptor.id]: updated };
+        onSnapshotsChange?.(nextMap);
+        return nextMap;
+      });
     } catch (err) {
       setControlError(err instanceof Error ? err.message : String(err));
     } finally {

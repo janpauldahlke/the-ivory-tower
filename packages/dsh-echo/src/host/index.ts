@@ -3,8 +3,9 @@
  *
  * Opt-in Affirmative Craft & Preference Intuition Leaf (`v0.1.0`):
  * - Provides `ctx.echo` (`remember`, `list`, `forget`, `evaluateTurn`, `getMode`, `setMode`).
- * - Registers `echo_remember`, `echo_list`, `echo_forget` inward on
- *   `ctx.regisseur.registerTailProvider('echo', service)` (`0` Prime-tool token cost at rest).
+ * - Registers 1 compact Prime tool `echo_memory` on `ctx.tools` (frozen from Turn 1 for
+ *   zero KV-cache drift) plus `echo_remember`, `echo_list`, `echo_forget` inward on
+ *   `ctx.regisseur.registerTailProvider('echo', service)`.
  * - Installs KV-cache-safe `agent/pre-step` tail-delta injector + passive affirmative observers.
  * - Serves `/api/echo/{health,state,mode,forget}` on `ctx.webServer`.
  */

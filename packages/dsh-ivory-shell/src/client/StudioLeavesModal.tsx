@@ -13,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
   buildLeafSnapshot,
+  isSafeRelativeApiEndpoint,
   resolveLeafLabel,
   summarizeLeaves,
   type StudioLeafControl,
@@ -123,8 +124,9 @@ export async function fetchStudioLeaves(
             typeof item === 'object' &&
             typeof (item as StudioLeafDescriptor).id === 'string' &&
             (item as StudioLeafDescriptor).id.trim().length > 0 &&
-            typeof (item as StudioLeafDescriptor).healthEndpoint === 'string' &&
-            (item as StudioLeafDescriptor).healthEndpoint.trim().length > 0,
+            isSafeRelativeApiEndpoint((item as StudioLeafDescriptor).healthEndpoint) &&
+            (!(item as StudioLeafDescriptor).control ||
+              isSafeRelativeApiEndpoint((item as StudioLeafDescriptor).control?.endpoint)),
         ),
     )
     return valid.length > 0 ? valid : DEFAULT_STUDIO_LEAVES
@@ -317,8 +319,11 @@ export function StudioLeavesModal({
         return
       }
       const updated = await probeLeafEndpoint(descriptor, globalThis.fetch)
-      const nextMap = { ...snapshotsById, [descriptor.id]: updated }
-      commitSnapshots(nextMap)
+      setSnapshotsById((prev) => {
+        const nextMap = { ...prev, [descriptor.id]: updated }
+        onSnapshotsChange?.(nextMap)
+        return nextMap
+      })
     } catch (err) {
       setControlError(err instanceof Error ? err.message : String(err))
     } finally {

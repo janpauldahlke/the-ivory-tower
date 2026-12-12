@@ -1754,7 +1754,15 @@ import { createHash as createHash2 } from "node:crypto";
 
 // src/host/docx.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, realpathSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import {
+  existsSync as existsSync3,
+  mkdtempSync as mkdtempSync2,
+  readFileSync as readFileSync3,
+  realpathSync,
+  rmSync as rmSync2,
+  statSync,
+  writeFileSync as writeFileSync2
+} from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { dirname as dirname3, join as join4 } from "node:path";
@@ -1870,7 +1878,10 @@ function resolveHostSharpDir() {
   ];
   for (const start of starts) {
     let dir = start;
-    if (/\.[a-z0-9]+$/i.test(dir)) dir = dirname3(dir);
+    try {
+      if (existsSync3(dir) && statSync(dir).isFile()) dir = dirname3(dir);
+    } catch {
+    }
     for (let depth = 0; depth < 8; depth += 1) {
       for (const rel of relCandidates) {
         const candidate = join4(dir, rel);
@@ -1903,7 +1914,14 @@ function normalizeWebpAsset(bytes, mimeType) {
   const h = Math.max(1, webpDims.heightPx);
   try {
     const sharpDir = resolveHostSharpDir();
-    const anchor = process.argv[1] || process.cwd();
+    const rawAnchor = process.argv[1] || process.cwd();
+    let anchor = rawAnchor;
+    try {
+      if (existsSync3(rawAnchor) && statSync(rawAnchor).isDirectory()) {
+        anchor = join4(rawAnchor, "package.json");
+      }
+    } catch {
+    }
     const script = `
       const { createRequire } = require("node:module");
       const fs = require("node:fs");
@@ -1972,16 +1990,19 @@ function normalizeWebpAsset(bytes, mimeType) {
         stdio: "ignore"
       });
       if (existsSync3(outPath)) {
-        const decoded = readFileSync3(outPath);
-        if (decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
-          const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
-          return {
-            bytes: decoded,
-            mimeType: "image/png",
-            widthPx: pngDims.widthPx,
-            heightPx: pngDims.heightPx,
-            converted: true
-          };
+        const outSize = statSync(outPath).size;
+        if (outSize > 0 && outSize <= 32 * 1024 * 1024) {
+          const decoded = readFileSync3(outPath);
+          if (decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
+            const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
+            return {
+              bytes: decoded,
+              mimeType: "image/png",
+              widthPx: pngDims.widthPx,
+              heightPx: pngDims.heightPx,
+              converted: true
+            };
+          }
         }
       }
     } catch {
@@ -4066,6 +4087,112 @@ var BUILTIN_TEMPLATES = [
     ]
   }
 ];
+var SOURCE_TEXT_MAX_CHARS = 8e3;
+var SOURCE_TEXT_MAX_LINES = 150;
+function measureInlinesPlainSize(inlines) {
+  const parts = [];
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.t === "text" || node.t === "code" || node.t === "math") {
+        parts.push(node.v);
+      } else if (node.t === "newline") {
+        parts.push("\n");
+      } else if (node.t === "cloze") {
+        parts.push(node.hint ?? "___");
+      } else if (node.t === "strong" || node.t === "emph") {
+        walk(node.c);
+      }
+    }
+  };
+  walk(inlines);
+  const text = parts.join("");
+  const trimmed = text.trim();
+  if (!trimmed) return { chars: 0, lines: 0 };
+  return {
+    chars: trimmed.length,
+    lines: trimmed.split(/\r?\n/).length
+  };
+}
+function validateSourceTextSize(inlines) {
+  const { chars, lines } = measureInlinesPlainSize(inlines);
+  if (chars > SOURCE_TEXT_MAX_CHARS || lines > SOURCE_TEXT_MAX_LINES) {
+    return {
+      ok: false,
+      chars,
+      lines,
+      message: `source_text block exceeds worksheet size budget (${chars} chars, ${lines} lines; max ${SOURCE_TEXT_MAX_CHARS} chars / ${SOURCE_TEXT_MAX_LINES} lines). Select a specific Fundus pas-* passage or excerpt/adapt the text instead of inserting a full document.`
+    };
+  }
+  return { ok: true, chars, lines };
+}
+var VALID_SLOT_MODES = /* @__PURE__ */ new Set([
+  "full",
+  "two-column",
+  "card-grid",
+  "media-right",
+  "media-left",
+  "media-below"
+]);
+function isValidInlineNode(node, depth = 0) {
+  if (depth > 8 || !node || typeof node !== "object" || Array.isArray(node)) return false;
+  const n = node;
+  switch (n.t) {
+    case "text":
+    case "code":
+    case "math":
+      return typeof n.v === "string";
+    case "newline":
+      return true;
+    case "cloze":
+      return (n.hint === void 0 || typeof n.hint === "string") && (n.widthMm === void 0 || typeof n.widthMm === "number" && Number.isFinite(n.widthMm));
+    case "strong":
+    case "emph":
+      return Array.isArray(n.c) && n.c.every((child) => isValidInlineNode(child, depth + 1));
+    default:
+      return false;
+  }
+}
+function validateLayoutSlotInput(rawSlot) {
+  if (!rawSlot || typeof rawSlot !== "object" || Array.isArray(rawSlot)) return null;
+  const s = rawSlot;
+  if (typeof s.mode !== "string" || !VALID_SLOT_MODES.has(s.mode)) return null;
+  const mode = s.mode;
+  if (s.asset !== void 0) {
+    if (!s.asset || typeof s.asset !== "object" || Array.isArray(s.asset)) return null;
+    const a = s.asset;
+    if (typeof a.id !== "string" || !a.id.trim() || typeof a.path !== "string" || !a.path.trim()) {
+      return null;
+    }
+    const widthCm = typeof a.widthCm === "number" && Number.isFinite(a.widthCm) && a.widthCm > 0 ? a.widthCm : void 0;
+    return {
+      mode,
+      asset: {
+        id: a.id.trim(),
+        path: a.path.trim(),
+        alt: typeof a.alt === "string" ? a.alt : a.id.trim(),
+        ...widthCm !== void 0 ? { widthCm } : {}
+      }
+    };
+  }
+  return { mode };
+}
+function insertBlockAtPosition(blocks, block, beforeId, afterId) {
+  if (beforeId) {
+    const idx = blocks.findIndex((b) => b.id === beforeId);
+    if (idx >= 0) {
+      blocks.splice(idx, 0, block);
+      return;
+    }
+  }
+  if (afterId) {
+    const idx = blocks.findIndex((b) => b.id === afterId);
+    if (idx >= 0) {
+      blocks.splice(idx + 1, 0, block);
+      return;
+    }
+  }
+  blocks.push(block);
+}
 function computeDefaultImageWidthCm(widthPx, heightPx, mimeType, slotMode = "media-below") {
   if (slotMode !== "media-below") return void 0;
   if (mimeType === "image/svg+xml") return void 0;
@@ -4433,7 +4560,7 @@ var GalleyServiceRegistry = class {
             body: parseInlines(bodyText)
           };
           block.hash = hashBlock(block);
-          sh.blocks.push(block);
+          insertBlockAtPosition(sh.blocks, block, input.beforeId, input.afterId);
           p.nextBlockSeq += 1;
           insertedBlockId = id;
           committedSheetId = targetSheetId;
@@ -4537,8 +4664,41 @@ var GalleyServiceRegistry = class {
       }
       prov = provRes.provenance;
     }
-    const bodyInlines = typeof raw.body === "string" ? parseInlines(raw.body) : Array.isArray(raw.body) ? raw.body : [];
-    const slot = raw.slot && typeof raw.slot === "object" && !Array.isArray(raw.slot) && "mode" in raw.slot ? raw.slot : { mode: "full" };
+    let bodyInlines = [];
+    if (typeof raw.body === "string") {
+      bodyInlines = parseInlines(raw.body);
+    } else if (Array.isArray(raw.body)) {
+      if (!raw.body.every((node) => isValidInlineNode(node))) {
+        return {
+          ok: false,
+          code: "INVALID_BLOCK",
+          message: "insertBlock received malformed Inline[] node(s) in block.body"
+        };
+      }
+      bodyInlines = raw.body;
+    }
+    if (type === "source_text") {
+      const sizeCheck = validateSourceTextSize(bodyInlines);
+      if (!sizeCheck.ok) {
+        return {
+          ok: false,
+          code: "INVALID_BLOCK",
+          message: sizeCheck.message
+        };
+      }
+    }
+    let slot = { mode: "full" };
+    if (raw.slot !== void 0 && raw.slot !== null) {
+      const validatedSlot = validateLayoutSlotInput(raw.slot);
+      if (!validatedSlot) {
+        return {
+          ok: false,
+          code: "INVALID_BLOCK",
+          message: "insertBlock received invalid block.slot"
+        };
+      }
+      slot = validatedSlot;
+    }
     const effectiveActor = input.actor === "human" ? "human" : "agent";
     let insertedBlockId = "";
     let committedSheetId = "";
@@ -4604,7 +4764,7 @@ var GalleyServiceRegistry = class {
         }
         const block = base;
         block.hash = hashBlock(block);
-        sh.blocks.push(block);
+        insertBlockAtPosition(sh.blocks, block, input.beforeId, input.afterId);
         p.nextBlockSeq += 1;
         insertedBlockId = id;
         committedSheetId = targetSheetId;
@@ -4715,13 +4875,13 @@ var defaultGalleyRegistry = new GalleyServiceRegistry();
 
 // src/host/tools.ts
 import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync6, mkdirSync as mkdirSync3, readFileSync as readFileSync6, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync3, readFileSync as readFileSync6, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename3, join as join7, resolve as resolve4, sep as sep2 } from "node:path";
 
 // src/host/httpDispatch.ts
 import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync5, readFileSync as readFileSync5, statSync } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync5, statSync as statSync2 } from "node:fs";
 import { basename as basename2, extname, resolve as resolve3, sep } from "node:path";
 import { URL } from "node:url";
 
@@ -5911,7 +6071,7 @@ function createGalleyHttpDispatcher(hostDeps) {
       });
       return;
     }
-    if (!existsSync5(targetAbs) || !statSync(targetAbs).isFile()) {
+    if (!existsSync5(targetAbs) || !statSync2(targetAbs).isFile()) {
       sendFailure(res, { ok: false, code: Err.EXPORT_FAILED, message: `exported file '${relPath}' not found` });
       return;
     }
@@ -6673,44 +6833,6 @@ function buildBlock(packet, raw, origin, opts) {
   block.hash = hashBlock(block);
   return { block, error: null };
 }
-var SOURCE_TEXT_MAX_CHARS = 8e3;
-var SOURCE_TEXT_MAX_LINES = 150;
-function measureInlinesPlainSize(inlines) {
-  const parts = [];
-  const walk = (nodes) => {
-    for (const node of nodes) {
-      if (node.t === "text" || node.t === "code" || node.t === "math") {
-        parts.push(node.v);
-      } else if (node.t === "newline") {
-        parts.push("\n");
-      } else if (node.t === "cloze") {
-        parts.push(node.hint ?? "___");
-      } else if (node.t === "strong" || node.t === "emph") {
-        walk(node.c);
-      }
-    }
-  };
-  walk(inlines);
-  const text = parts.join("");
-  const trimmed = text.trim();
-  if (!trimmed) return { chars: 0, lines: 0 };
-  return {
-    chars: trimmed.length,
-    lines: trimmed.split(/\r?\n/).length
-  };
-}
-function validateSourceTextSize(inlines) {
-  const { chars, lines } = measureInlinesPlainSize(inlines);
-  if (chars > SOURCE_TEXT_MAX_CHARS || lines > SOURCE_TEXT_MAX_LINES) {
-    return {
-      ok: false,
-      chars,
-      lines,
-      message: `source_text block exceeds worksheet size budget (${chars} chars, ${lines} lines; max ${SOURCE_TEXT_MAX_CHARS} chars / ${SOURCE_TEXT_MAX_LINES} lines). Select a specific Fundus pas-* passage or excerpt/adapt the text instead of inserting a full document.`
-    };
-  }
-  return { ok: true, chars, lines };
-}
 function buildSheetsMeta(packet) {
   const out = {};
   for (const sid of packet.sheetOrder) {
@@ -6871,7 +6993,7 @@ function resolveOpenAssetPayload(deps, a) {
     const candidate = resolve4(wsRoot, rawInputPath);
     if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync6(candidate)) {
       try {
-        const st = statSync2(candidate);
+        const st = statSync3(candidate);
         if (st.isFile() && st.size <= 12 * 1024 * 1024) {
           diskBytes = readFileSync6(candidate);
         }

@@ -8,7 +8,7 @@
  * - `echo.sqlite`       (100% derived FTS5 cache; safe to delete & rebuild on boot)
  */
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -122,7 +122,41 @@ export class EchoVault {
   constructor(rawConfig?: EchoConfig) {
     this.config = resolveEchoConfig(rawConfig)
     mkdirSync(this.config.vaultDir, { recursive: true })
+    // Restore user-persisted mode override (from POST /api/echo/mode) when present
+    const persistedMode = this.readPersistedMode()
+    if (persistedMode) {
+      this.config = { ...this.config, mode: persistedMode }
+    }
     this.openAndRebuild()
+  }
+
+  private get modePath(): string {
+    return join(this.config.vaultDir, 'mode.json')
+  }
+
+  private readPersistedMode(): EchoOperatingMode | null {
+    try {
+      if (!existsSync(this.modePath)) return null
+      const parsed = JSON.parse(readFileSync(this.modePath, 'utf8')) as { mode?: unknown }
+      if (parsed?.mode === 'off' || parsed?.mode === 'course-only' || parsed?.mode === 'full') {
+        return parsed.mode
+      }
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  private writePersistedMode(mode: EchoOperatingMode): void {
+    try {
+      writeFileSync(
+        this.modePath,
+        `${JSON.stringify({ mode, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+        'utf8',
+      )
+    } catch {
+      /* best-effort persistence */
+    }
   }
 
   private get tracesPath(): string {
@@ -147,6 +181,7 @@ export class EchoVault {
 
   setMode(mode: EchoOperatingMode): EchoOperatingMode {
     if (mode === 'off' || mode === 'course-only' || mode === 'full') {
+      this.writePersistedMode(mode)
       if (mode === this.config.mode) return this.config.mode
       this.config = { ...this.config, mode }
       // Reset lastTip cache so next turn cleanly reflects mode change
@@ -211,6 +246,21 @@ export class EchoVault {
     this.tracesById = folded.tracesById
     this.hotBySession = folded.hotBySession
     this.lastSeq = folded.lastSeq
+
+    // Seed lastTipBySession from restored HOT seats so resuming a session after restart
+    // never re-injects an identical [dsh-echo] tip message.
+    this.lastTipBySession.clear()
+    for (const [sid, seats] of this.hotBySession.entries()) {
+      const hotTraces: EchoFoldedTrace[] = []
+      for (const seat of seats) {
+        const t = this.tracesById.get(seat.traceId)
+        if (t && !t.forgotten) hotTraces.push(t)
+      }
+      if (hotTraces.length > 0) {
+        const rendered = renderTransientTip(hotTraces, this.config.maxHotTokens)
+        if (rendered.text) this.lastTipBySession.set(sid, rendered.text)
+      }
+    }
 
     const db = this.ensureDb()
     db.exec('DELETE FROM traces; DELETE FROM traces_fts;')

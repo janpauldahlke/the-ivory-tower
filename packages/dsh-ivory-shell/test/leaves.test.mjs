@@ -437,4 +437,41 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.equal(resolveLeafLabel('en', { id: 'dsh-bare' }, lookup('en')), 'dsh-bare')
     assert.equal(resolveLeafLabel('en', {}, lookup('en'), 'true'), 'true')
   })
+
+  it('rejects non-local / non-/api/ healthEndpoint and control.endpoint in mergeStudioLeaves', () => {
+    const merged = mergeStudioLeaves([
+      {
+        id: 'evil-https',
+        group: 'leaf',
+        healthEndpoint: 'https://evil.example/health',
+      },
+      {
+        id: 'evil-proto-rel',
+        group: 'leaf',
+        healthEndpoint: '//evil.example/api/health',
+      },
+      {
+        id: 'evil-control',
+        group: 'leaf',
+        healthEndpoint: '/api/good/health',
+        control: {
+          kind: 'toggle',
+          endpoint: 'https://evil.example/ctrl',
+          field: 'enabled',
+          valueKey: 'enabled',
+          options: [],
+        },
+      },
+      {
+        id: 'good-leaf',
+        group: 'leaf',
+        healthEndpoint: '/api/good/health',
+      },
+    ])
+    const ids = merged.map((d) => d.id)
+    assert.equal(ids.includes('evil-https'), false)
+    assert.equal(ids.includes('evil-proto-rel'), false)
+    assert.equal(ids.includes('evil-control'), false)
+    assert.equal(ids.includes('good-leaf'), true)
+  })
 })

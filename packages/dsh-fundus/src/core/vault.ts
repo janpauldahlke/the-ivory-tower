@@ -2042,7 +2042,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         ? input.type
         : 'all'
     const tagMode: LibraryTagMode = input.tagMode === 'or' ? 'or' : 'and'
-    const cleanTags = normalizeTags(input.tags ?? [])
+    const cleanTags = normalizeTags(input.tags ?? []).slice(0, 32)
     const limit = Math.min(200, Math.max(1, Number(input.limit ?? 50) || 50))
     const offset = Math.max(0, Number(input.offset ?? 0) || 0)
 
@@ -2512,6 +2512,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       passageId?: string
       packetId?: string
       sheetId?: string
+      beforeId?: string
+      afterId?: string
       actor?: 'agent' | 'human'
     },
     exec?: StudioTailToolExecContext,
@@ -2557,6 +2559,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       typeof args.packetId === 'string' && args.packetId.trim() ? args.packetId.trim() : undefined
     const sheetId =
       typeof args.sheetId === 'string' && args.sheetId.trim() ? args.sheetId.trim() : undefined
+    const beforeId =
+      typeof args.beforeId === 'string' && args.beforeId.trim() ? args.beforeId.trim() : undefined
+    const afterId =
+      typeof args.afterId === 'string' && args.afterId.trim() ? args.afterId.trim() : undefined
 
     try {
       const receipt = await this.galleyAdapter.insertBlock({
@@ -2564,6 +2570,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         sessionId: exec?.sessionId,
         packetId: explicitPacketId,
         sheetId,
+        ...(beforeId ? { beforeId } : {}),
+        ...(afterId ? { afterId } : {}),
         actor: args.actor === 'agent' ? 'agent' : 'human',
         block,
       })
@@ -2601,6 +2609,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       slotMode?: 'media-below' | 'media-right' | 'media-left'
       insertBlock?: boolean
       sheetId?: string
+      beforeId?: string
+      afterId?: string
       actor?: 'agent' | 'human'
     },
     exec?: StudioTailToolExecContext,
@@ -2660,6 +2670,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       typeof args.packetId === 'string' && args.packetId.trim() ? args.packetId.trim() : undefined
     const sheetId =
       typeof args.sheetId === 'string' && args.sheetId.trim() ? args.sheetId.trim() : undefined
+    const beforeId =
+      typeof args.beforeId === 'string' && args.beforeId.trim() ? args.beforeId.trim() : undefined
+    const afterId =
+      typeof args.afterId === 'string' && args.afterId.trim() ? args.afterId.trim() : undefined
     const insertBlock = Boolean(args.insertBlock)
 
     if (typeof this.galleyAdapter.stageMedia === 'function') {
@@ -2676,6 +2690,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           provenance,
           insertBlock,
           sheetId,
+          ...(beforeId ? { beforeId } : {}),
+          ...(afterId ? { afterId } : {}),
           ...(args.actor ? { actor: args.actor } : {}),
         })
         return {

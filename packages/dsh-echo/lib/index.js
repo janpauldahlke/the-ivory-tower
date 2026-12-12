@@ -155,7 +155,7 @@ var DEFAULT_ECHO_PARAMS = Object.freeze({
 
 // src/core/vault.ts
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1016,7 +1016,37 @@ var EchoVault = class {
   constructor(rawConfig) {
     this.config = resolveEchoConfig(rawConfig);
     mkdirSync(this.config.vaultDir, { recursive: true });
+    const persistedMode = this.readPersistedMode();
+    if (persistedMode) {
+      this.config = { ...this.config, mode: persistedMode };
+    }
     this.openAndRebuild();
+  }
+  get modePath() {
+    return join(this.config.vaultDir, "mode.json");
+  }
+  readPersistedMode() {
+    try {
+      if (!existsSync(this.modePath)) return null;
+      const parsed = JSON.parse(readFileSync(this.modePath, "utf8"));
+      if (parsed?.mode === "off" || parsed?.mode === "course-only" || parsed?.mode === "full") {
+        return parsed.mode;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  writePersistedMode(mode) {
+    try {
+      writeFileSync(
+        this.modePath,
+        `${JSON.stringify({ mode, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2)}
+`,
+        "utf8"
+      );
+    } catch {
+    }
   }
   get tracesPath() {
     return join(this.config.vaultDir, "traces.jsonl");
@@ -1035,6 +1065,7 @@ var EchoVault = class {
   }
   setMode(mode) {
     if (mode === "off" || mode === "course-only" || mode === "full") {
+      this.writePersistedMode(mode);
       if (mode === this.config.mode) return this.config.mode;
       this.config = { ...this.config, mode };
       this.lastTipBySession.clear();
@@ -1093,6 +1124,18 @@ var EchoVault = class {
     this.tracesById = folded.tracesById;
     this.hotBySession = folded.hotBySession;
     this.lastSeq = folded.lastSeq;
+    this.lastTipBySession.clear();
+    for (const [sid, seats] of this.hotBySession.entries()) {
+      const hotTraces = [];
+      for (const seat of seats) {
+        const t = this.tracesById.get(seat.traceId);
+        if (t && !t.forgotten) hotTraces.push(t);
+      }
+      if (hotTraces.length > 0) {
+        const rendered = renderTransientTip(hotTraces, this.config.maxHotTokens);
+        if (rendered.text) this.lastTipBySession.set(sid, rendered.text);
+      }
+    }
     const db = this.ensureDb();
     db.exec("DELETE FROM traces; DELETE FROM traces_fts;");
     const insertTrace = db.prepare(`
@@ -1523,8 +1566,18 @@ function probeHealth(config) {
 }
 
 // src/host/hooks.ts
+import { randomUUID } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { resolve as resolve2, sep } from "node:path";
+var SAFE_PACKET_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+function resolveSafeGalleyFile(cwd, packetId, filename) {
+  const cleanId = packetId.trim();
+  if (!SAFE_PACKET_ID_RE.test(cleanId)) return null;
+  const galleyRoot = resolve2(cwd, ".dsh", "galley");
+  const target = resolve2(galleyRoot, cleanId, filename);
+  if (!target.startsWith(`${galleyRoot}${sep}`)) return null;
+  return target;
+}
 function flattenInlineBody(body) {
   if (typeof body === "string") return body.trim();
   if (!Array.isArray(body)) return "";
@@ -1540,8 +1593,8 @@ function flattenInlineBody(body) {
 }
 function readGalleyAnnotationText(cwd, packetId, annotationId, observerErrors) {
   try {
-    const file = join2(cwd, ".dsh", "galley", packetId, "annotations.json");
-    if (!existsSync2(file)) return "";
+    const file = resolveSafeGalleyFile(cwd, packetId, "annotations.json");
+    if (!file || !existsSync2(file)) return "";
     const arr = JSON.parse(readFileSync2(file, "utf8"));
     if (!Array.isArray(arr)) return "";
     const match = arr.find((a) => a && typeof a === "object" && a.id === annotationId);
@@ -1553,8 +1606,8 @@ function readGalleyAnnotationText(cwd, packetId, annotationId, observerErrors) {
 }
 function readGalleyPacketTitle(cwd, packetId, observerErrors) {
   try {
-    const file = join2(cwd, ".dsh", "galley", packetId, "packet.json");
-    if (!existsSync2(file)) return "";
+    const file = resolveSafeGalleyFile(cwd, packetId, "packet.json");
+    if (!file || !existsSync2(file)) return "";
     const pkt = JSON.parse(readFileSync2(file, "utf8"));
     return typeof pkt?.title === "string" ? pkt.title.trim() : "";
   } catch (err) {
@@ -1569,41 +1622,53 @@ function extractSessionAndCourse(agent) {
   const course = typeof rawCwd === "string" && rawCwd.trim() ? sanitizeCourseSlug(rawCwd) : null;
   return { sessionId, course };
 }
-function extractLatestUserText(messages) {
-  if (!Array.isArray(messages) || messages.length === 0) return "";
-  for (let i = messages.length - 1; i >= 0; i--) {
+function extractLatestUserPrompt(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return { text: "", key: "" };
+  let userCount = 0;
+  let latestText = "";
+  let latestId = "";
+  for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (!m || typeof m !== "object") continue;
     const obj = m;
     if (obj.role !== "user") continue;
     if (obj.source?.kind && obj.source.kind !== "user") continue;
-    if (typeof obj.content === "string" && obj.content.trim()) return obj.content.trim();
-    if (Array.isArray(obj.content)) {
+    let extracted = "";
+    if (typeof obj.content === "string" && obj.content.trim()) {
+      extracted = obj.content.trim();
+    } else if (Array.isArray(obj.content)) {
       const texts = [];
       for (const part of obj.content) {
         if (part && typeof part === "object" && part.type === "text" && typeof part.text === "string") {
           texts.push(part.text);
         }
       }
-      const joined = texts.join("\n").trim();
-      if (joined) return joined;
+      extracted = texts.join("\n").trim();
+    }
+    if (extracted) {
+      userCount += 1;
+      latestText = extracted;
+      latestId = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : "";
     }
   }
-  return "";
+  const key = latestId ? `id:${latestId}` : `n:${userCount}:${latestText.slice(0, 120)}`;
+  return { text: latestText, key };
 }
 function buildEchoTipMessage(text, course, turn) {
-  return {
+  return Object.freeze({
+    id: randomUUID(),
     role: "user",
-    content: [{ type: "text", text }],
-    source: {
+    timestamp: Date.now(),
+    content: Object.freeze([Object.freeze({ type: "text", text })]),
+    source: Object.freeze({
       kind: "dsh-echo",
       course,
       turn
-    }
-  };
+    })
+  });
 }
 function installEchoHooks(ctx, service, observerErrors = createObserverErrorTracker(ctx, PLUGIN)) {
-  const lastEvalTurnBySession = /* @__PURE__ */ new Map();
+  const lastEvalBySession = /* @__PURE__ */ new Map();
   const disposePreStep = ctx.on(
     "agent/pre-step",
     async (payload, next) => {
@@ -1613,21 +1678,23 @@ function installEchoHooks(ctx, service, observerErrors = createObserverErrorTrac
       try {
         const { sessionId, course } = extractSessionAndCourse(payload?.agent);
         if (!sessionId || !course) return decision;
-        const turn = typeof payload?.turn === "number" ? payload.turn : typeof payload?.agent?.turn === "number" ? payload.agent.turn : 1;
-        const prevTurn = lastEvalTurnBySession.get(sessionId);
-        if (prevTurn === turn) {
+        const explicitTurn = typeof payload?.turn === "number" && Number.isFinite(payload.turn) ? payload.turn : typeof payload?.agent?.turn === "number" && Number.isFinite(payload.agent.turn) ? payload.agent.turn : null;
+        const latestPrompt = extractLatestUserPrompt(payload?.messages ?? decision.messages);
+        const prev = lastEvalBySession.get(sessionId);
+        const turnKey = explicitTurn !== null ? `t:${explicitTurn}` : `p:${latestPrompt.key}`;
+        if (prev && prev.turnKey === turnKey) {
           return decision;
         }
-        lastEvalTurnBySession.set(sessionId, turn);
-        if (lastEvalTurnBySession.size > 128) {
-          const oldest = lastEvalTurnBySession.keys().next().value;
-          if (oldest !== void 0) lastEvalTurnBySession.delete(oldest);
+        const turn = explicitTurn !== null ? explicitTurn : (prev?.fallbackTurn ?? 0) + 1;
+        lastEvalBySession.set(sessionId, { turnKey, fallbackTurn: turn });
+        if (lastEvalBySession.size > 128) {
+          const oldest = lastEvalBySession.keys().next().value;
+          if (oldest !== void 0) lastEvalBySession.delete(oldest);
         }
-        const queryText = extractLatestUserText(payload?.messages ?? decision.messages);
         const stepRes = service.evaluateTurn({
           sessionId,
           course,
-          queryText,
+          queryText: latestPrompt.text,
           turn
         });
         if (!stepRes.tipChanged || !stepRes.tipText) {

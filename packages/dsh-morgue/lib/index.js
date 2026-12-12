@@ -1646,6 +1646,7 @@ function installMorgueObservers(ctx, deps) {
   const seenQuoteChecks = /* @__PURE__ */ new Map();
   const seenPreflightDrift = /* @__PURE__ */ new Map();
   const seenVerifiedMissions = /* @__PURE__ */ new Map();
+  const seenBlockCommits = /* @__PURE__ */ new Map();
   const getDedupeSet = (map, key) => {
     let set = map.get(key);
     if (!set) {
@@ -2099,24 +2100,30 @@ function installMorgueObservers(ctx, deps) {
             const insertedBlockId = typeof stagedObj.insertedBlockId === "string" ? stagedObj.insertedBlockId : "";
             if (pid && insertedBlockId) {
               const pkt = deps.getGalley()?.getStore?.(cwd)?.load?.(pid);
-              const nestedArgs = args.args && typeof args.args === "object" ? args.args : {};
-              deps.service.record(cwd, {
-                type: "BLOCK_COMMITTED",
-                actor: "agent",
-                ref: {
-                  sessionId,
-                  turn,
-                  packetId: pid,
-                  rev: pkt?.rev,
-                  blockId: insertedBlockId,
-                  sourceId: typeof nestedArgs.sourceId === "string" ? nestedArgs.sourceId : void 0
-                },
-                payload: {
-                  op: "insert",
-                  via: tailName
-                }
-              });
-              verifyPacketQuotes(cwd, pid, pkt?.rev, sessionId, turn);
+              const rev = pkt?.rev;
+              const commitSet = getDedupeSet(seenBlockCommits, cwd);
+              const commitKey = typeof rev === "number" ? `${pid}:${rev}:${insertedBlockId}` : null;
+              if (!commitKey || !commitSet.has(commitKey)) {
+                if (commitKey) commitSet.add(commitKey);
+                const nestedArgs = args.args && typeof args.args === "object" ? args.args : {};
+                deps.service.record(cwd, {
+                  type: "BLOCK_COMMITTED",
+                  actor: "agent",
+                  ref: {
+                    sessionId,
+                    turn,
+                    packetId: pid,
+                    rev,
+                    blockId: insertedBlockId,
+                    sourceId: typeof nestedArgs.sourceId === "string" ? nestedArgs.sourceId : void 0
+                  },
+                  payload: {
+                    op: "insert",
+                    via: tailName
+                  }
+                });
+              }
+              verifyPacketQuotes(cwd, pid, rev, sessionId, turn);
             }
           }
         }
@@ -2194,16 +2201,21 @@ function installMorgueObservers(ctx, deps) {
             break;
           }
           case "block-committed": {
-            deps.service.record(cwd, {
-              type: "BLOCK_COMMITTED",
-              actor,
-              ref: { sessionId, packetId, rev, sheetId, blockId },
-              payload: {
-                op: typeof ev.op === "string" ? ev.op : "patch",
-                ...typeof ev.committedBlockIds === "string" ? { committedBlockIds: ev.committedBlockIds } : {},
-                ...typeof ev.removedBlockIds === "string" ? { removedBlockIds: ev.removedBlockIds } : {}
-              }
-            });
+            const commitSet = getDedupeSet(seenBlockCommits, cwd);
+            const commitKey = packetId && blockId && typeof rev === "number" ? `${packetId}:${rev}:${blockId}` : null;
+            if (!commitKey || !commitSet.has(commitKey)) {
+              if (commitKey) commitSet.add(commitKey);
+              deps.service.record(cwd, {
+                type: "BLOCK_COMMITTED",
+                actor,
+                ref: { sessionId, packetId, rev, sheetId, blockId },
+                payload: {
+                  op: typeof ev.op === "string" ? ev.op : "patch",
+                  ...typeof ev.committedBlockIds === "string" ? { committedBlockIds: ev.committedBlockIds } : {},
+                  ...typeof ev.removedBlockIds === "string" ? { removedBlockIds: ev.removedBlockIds } : {}
+                }
+              });
+            }
             if (packetId) verifyPacketQuotes(cwd, packetId, rev, sessionId);
             break;
           }

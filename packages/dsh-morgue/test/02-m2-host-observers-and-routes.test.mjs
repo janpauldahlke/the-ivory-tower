@@ -480,6 +480,24 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       assert.equal(chain.entryCount, 1)
       const projection = provided.morgue.replay(courseDir, { packetId: 'p-media01' })
       assert.equal(projection.sourceProvenance.driftFlags, 0)
+
+      // Audit regression (HIGH-2): subsequent tools/result for the same (packetId, rev, blockId)
+      // must NOT append a duplicate BLOCK_COMMITTED entry.
+      fakeCtx.emit(
+        'tools/result',
+        {
+          name: 'studio_call_tool',
+          arguments: { name: 'fundus_stage_media', args: { sourceId: 'src-b1a06ec2f733' } },
+          agent: { sessionId: 's-media', turn: 2, session: { header: { cwd: courseDir } } },
+        },
+        {
+          isError: false,
+          value: { ok: true, packetId: 'p-media01', insertedBlockId: 'b1' },
+        },
+      )
+      const chainAfter = provided.morgue.verifyChain(courseDir)
+      assert.equal(chainAfter.ok, true)
+      assert.equal(chainAfter.entryCount, 1, 'duplicate BLOCK_COMMITTED from tools/result must be deduped')
     } finally {
       for (const d of disposers.reverse()) d()
       rmSync(root, { recursive: true, force: true })

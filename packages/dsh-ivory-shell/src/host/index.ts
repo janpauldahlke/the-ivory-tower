@@ -15,6 +15,7 @@ import {
   PLUGIN,
   VERSION,
   createIvoryTailToolProvider,
+  isSafeRelativeApiEndpoint,
   probeHealth,
   resolveIvoryShellConfig,
   type CompanionShelfItem,
@@ -233,6 +234,15 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
       }
     },
     registerLeaf(descriptor: StudioLeafDescriptor): () => void {
+      if (
+        !descriptor ||
+        typeof descriptor.id !== 'string' ||
+        descriptor.id.trim().length === 0 ||
+        !isSafeRelativeApiEndpoint(descriptor.healthEndpoint) ||
+        (descriptor.control && !isSafeRelativeApiEndpoint(descriptor.control.endpoint))
+      ) {
+        return () => {}
+      }
       registeredLeaves.set(descriptor.id, descriptor)
       return () => {
         if (registeredLeaves.get(descriptor.id) === descriptor) {
