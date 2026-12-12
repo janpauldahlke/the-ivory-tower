@@ -62,6 +62,14 @@ export function getLeafWashStyle(status: StudioLeafHealthStatus | null): LeafWas
       veinStroke: 'var(--ivory-leaf-healthy)',
     }
   }
+  if (status === 'silent') {
+    return {
+      fill: 'var(--ivory-leaf-silent)',
+      fillOpacity: 0.26,
+      stroke: 'var(--ivory-leaf-silent)',
+      veinStroke: 'var(--ivory-leaf-silent)',
+    }
+  }
   if (status === 'degraded') {
     return {
       fill: 'var(--ivory-leaf-degraded)',
@@ -543,7 +551,7 @@ export function StudioLeavesModal({
                 data-status={summary.overall}
               >
                 {translate(locale, 'leavesSummaryHealthy', {
-                  healthy: summary.healthy,
+                  healthy: summary.healthy + summary.silent,
                   total: summary.total,
                 })}
               </span>

@@ -108,8 +108,8 @@ var EN_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Healthy",
   leavesStatusDegraded: "Degraded",
   leavesStatusFault: "Fault",
-  leavesStatusPaused: "Paused",
-  leavesStatusSilent: "Silent",
+  leavesStatusPaused: "Off",
+  leavesStatusSilent: "Active (background)",
   leavesStatusChecking: "Checking\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Observer errors",
@@ -117,7 +117,7 @@ var EN_MESSAGES = Object.freeze({
   leavesControlLabel: "Runtime mode",
   leavesOpenTabAction: "Open",
   leavesSelectPrompt: "Select any node on the branch to inspect details.",
-  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leavesSummaryHealthy: "{healthy}/{total} active",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Galley",
@@ -129,8 +129,8 @@ var EN_MESSAGES = Object.freeze({
   leafControlOff: "Off",
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
-  leafControlHeadless: "Headless",
-  leafControlPill: "Pill",
+  leafControlHeadless: "Background",
+  leafControlPill: "Chat pill",
   leavesCheckUpdatesAction: "Check for updates",
   leavesUpdateChecking: "Checking\u2026",
   leavesUpdateUpToDate: "Up to date",
@@ -233,8 +233,8 @@ var DE_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Gesund",
   leavesStatusDegraded: "Eingeschr\xE4nkt",
   leavesStatusFault: "Fehler",
-  leavesStatusPaused: "Pausiert",
-  leavesStatusSilent: "Leise",
+  leavesStatusPaused: "Aus",
+  leavesStatusSilent: "Aktiv (Hintergrund)",
   leavesStatusChecking: "Pr\xFCft\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Beobachterfehler",
@@ -242,7 +242,7 @@ var DE_MESSAGES = Object.freeze({
   leavesControlLabel: "Laufzeitmodus",
   leavesOpenTabAction: "\xD6ffnen",
   leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
-  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leavesSummaryHealthy: "{healthy}/{total} aktiv",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Setzerei",
@@ -254,8 +254,8 @@ var DE_MESSAGES = Object.freeze({
   leafControlOff: "Aus",
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
-  leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt",
+  leafControlHeadless: "Im Hintergrund",
+  leafControlPill: "Chat-Anzeige",
   leavesCheckUpdatesAction: "Nach Updates suchen",
   leavesUpdateChecking: "Pr\xFCft\u2026",
   leavesUpdateUpToDate: "Aktuell",
@@ -878,7 +878,9 @@ var IVORY_PALETTE = Object.freeze({
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
   verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
   amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
-  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" }),
+  silent: Object.freeze({ light: "#3D6A73", dark: "#6FA9B5" }),
+  silentSoft: Object.freeze({ light: "#E6F0F2", dark: "#1D3035" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -927,7 +929,10 @@ function buildIvoryStylesheet() {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-silent: ${IVORY_PALETTE.silent.light};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.light};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.light};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
@@ -952,7 +957,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-silent: ${IVORY_PALETTE.silent.dark};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.dark};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.dark};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
@@ -1978,8 +1986,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   color: var(--ivory-correction);
 }
 
-.ivory-leaf-badge[data-status="paused"],
 .ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-silent);
+  background: var(--ivory-silent-soft);
+  color: var(--ivory-silent);
+}
+
+.ivory-leaf-badge[data-status="paused"] {
   border-color: var(--ivory-line-strong);
   background: var(--ivory-desk);
   color: var(--ivory-ink-muted);
