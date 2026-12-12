@@ -17,4 +17,7 @@ contextBridge.exposeInMainWorld('__IVORY_DESKTOP__', {
   setCourseTitle: (courseTitle) =>
     ipcRenderer.invoke('ivory:set-course-title', String(courseTitle ?? '')),
   captureWindowScreenshot: () => ipcRenderer.invoke('ivory:capture-window-png'),
+  getAppVersion: () => ipcRenderer.invoke('ivory:get-app-version'),
+  checkForUpdates: (opts) => ipcRenderer.invoke('ivory:check-for-updates', Boolean(opts?.force)),
+  openExternalUrl: (url) => ipcRenderer.invoke('ivory:open-external-url', String(url ?? '')),
 })
