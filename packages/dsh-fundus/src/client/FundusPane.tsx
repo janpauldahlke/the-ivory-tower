@@ -502,16 +502,57 @@ export function FundusPane(props: FundusSlotProps = {}) {
       })
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean
+        code?: string
         assetId?: string
         message?: string
       }
       if (!res.ok || json.ok === false) {
-        setNotice(json.message ?? `HTTP ${res.status}`)
+        setNotice(
+          json.code === 'NO_ACTIVE_PACKET'
+            ? t(locale, 'noActiveDocNotice')
+            : (json.message ?? `HTTP ${res.status}`),
+        )
       } else {
         setNotice(t(locale, 'insertedNotice').replace('{assetId}', String(json.assetId ?? 'a1')))
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Stage failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleInsertPassageIntoGalley = async (passageId: string) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/fundus/ingest', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          op: 'insert_passage',
+          passageId,
+          ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+          ...(cleanSessionId ? { sessionId: cleanSessionId } : {}),
+        }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        code?: string
+        blockId?: string
+        message?: string
+      }
+      if (!res.ok || json.ok === false) {
+        setNotice(
+          json.code === 'NO_ACTIVE_PACKET'
+            ? t(locale, 'noActiveDocNotice')
+            : (json.message ?? `HTTP ${res.status}`),
+        )
+      } else {
+        setNotice(t(locale, 'insertedQuoteNotice'))
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Insert failed')
     } finally {
       setBusy(false)
     }
@@ -794,8 +835,11 @@ export function FundusPane(props: FundusSlotProps = {}) {
                 isSearch={isSearch}
                 expanded={expandedId === item.sourceId}
                 selectedTags={selectedTags}
+                canInsert={canInsertMedia}
+                busy={busy}
                 onToggleExpand={(sid) => setExpandedId((cur) => (cur === sid ? null : sid))}
                 onToggleTag={toggleTag}
+                onInsertPassage={(pasId) => void handleInsertPassageIntoGalley(pasId)}
               />
             ),
           )

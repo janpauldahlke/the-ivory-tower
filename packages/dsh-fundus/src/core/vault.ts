@@ -1433,6 +1433,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     quoteSha256: string
     citation?: string
     locator?: string
+    title?: string
   } | null {
     const cleanId = passageId.trim()
     if (!cleanId.startsWith('pas-')) return null
@@ -1458,6 +1459,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     if (!row || !row.body) return null
     const citation = (row.citation || row.title || '').trim() || undefined
     const locator = (row.locator || '').trim() || undefined
+    const title = (row.title || '').trim() || undefined
     return {
       passageId: row.passage_id,
       sourceId: row.source_id,
@@ -1465,6 +1467,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       quoteSha256: row.quote_sha256,
       ...(citation ? { citation } : {}),
       ...(locator ? { locator } : {}),
+      ...(title ? { title } : {}),
     }
   }
 
@@ -2491,6 +2494,93 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }))
     }
     return base
+  }
+
+  async insertPassageToGalley(
+    args: {
+      passageId?: string
+      packetId?: string
+      sheetId?: string
+      actor?: 'agent' | 'human'
+    },
+    exec?: StudioTailToolExecContext,
+  ): Promise<Record<string, unknown>> {
+    const passageId = String(args.passageId ?? '').trim()
+    if (!/^pas-[0-9a-f]{12}$/.test(passageId)) {
+      return {
+        ok: false,
+        code: 'INVALID_ID',
+        message: 'passageId (pas-<12hex>) is required',
+      }
+    }
+    const resolved = this.resolvePassageForGalley(passageId)
+    if (!resolved) {
+      return {
+        ok: false,
+        code: 'NOT_FOUND',
+        message: `Unknown Fundus passage ${passageId}`,
+      }
+    }
+    if (!this.galleyAdapter || typeof this.galleyAdapter.insertBlock !== 'function') {
+      return {
+        ok: false,
+        code: 'GALLEY_UNAVAILABLE',
+        message: 'Galley service is not mounted in this profile',
+      }
+    }
+
+    const sourceTitle = resolved.title || resolved.citation || undefined
+    const provenance: SourceProvenanceLike = {
+      sourceId: resolved.passageId,
+      quoteSha256: resolved.quoteSha256,
+      ...(resolved.citation ? { citation: resolved.citation } : {}),
+      ...(resolved.locator ? { locator: resolved.locator } : {}),
+    }
+    const block: Record<string, unknown> & { type: 'source_text' } = {
+      type: 'source_text',
+      ...(sourceTitle ? { title: sourceTitle } : {}),
+      body: resolved.body,
+      provenance,
+    }
+    const explicitPacketId =
+      typeof args.packetId === 'string' && args.packetId.trim() ? args.packetId.trim() : undefined
+    const sheetId =
+      typeof args.sheetId === 'string' && args.sheetId.trim() ? args.sheetId.trim() : undefined
+
+    try {
+      const receipt = await this.galleyAdapter.insertBlock({
+        cwd: exec?.cwd,
+        sessionId: exec?.sessionId,
+        packetId: explicitPacketId,
+        sheetId,
+        actor: args.actor === 'agent' ? 'agent' : 'human',
+        block,
+      })
+      if (!receipt.ok) {
+        return {
+          ok: false,
+          code: receipt.code || 'INSERT_FAILED',
+          message: receipt.message || 'Failed to insert passage into document',
+        }
+      }
+      return {
+        ok: true,
+        passageId: resolved.passageId,
+        sourceId: resolved.sourceId,
+        packetId: receipt.packetId,
+        sheetId: receipt.sheetId,
+        blockId: receipt.blockId,
+        rev: receipt.rev,
+      }
+    } catch (err) {
+      const errCode = (err as { code?: string })?.code
+      const msg = err instanceof Error ? err.message : String(err)
+      return {
+        ok: false,
+        code: errCode === 'no_active_packet' ? 'NO_ACTIVE_PACKET' : 'INSERT_FAILED',
+        message: msg,
+      }
+    }
   }
 
   async stageMediaToGalley(

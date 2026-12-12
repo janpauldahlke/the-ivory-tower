@@ -243,12 +243,22 @@ export function createFundusHttpHandler(
             },
             exec,
           )
+        } else if (op === 'insert_passage') {
+          result = await vault.insertPassageToGalley(
+            {
+              passageId: typeof body.passageId === 'string' ? body.passageId : undefined,
+              packetId: typeof body.packetId === 'string' ? body.packetId : undefined,
+              sheetId: typeof body.sheetId === 'string' ? body.sheetId : undefined,
+              actor: body.actor === 'agent' ? 'agent' : 'human',
+            },
+            exec,
+          )
         } else if (op === 'delete') {
           result = await vault.executeTailTool('fundus_delete', body, exec)
         } else {
           result = { ok: false, code: 'UNKNOWN_OP', message: `Unknown op ${op}` }
         }
-        if (result.ok && op !== 'stage_media') opts?.onMutate?.()
+        if (result.ok && op !== 'stage_media' && op !== 'insert_passage') opts?.onMutate?.()
         sendJson(res, result.ok ? 200 : 400, result)
         return
       }

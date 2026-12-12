@@ -43,8 +43,11 @@ import { registerGalleyRoutes } from './routes.ts'
 import {
   defaultGalleyRegistry,
   GalleyServiceRegistry,
+  type GalleyActionListener,
   type GalleyAssetResolverFn,
   type GalleyHousekeepingReceipt,
+  type GalleyInsertBlockInput,
+  type GalleyInsertBlockReceipt,
   type GalleyService,
   type GalleyStageMediaInput,
   type GalleyStagedMediaReceipt,
@@ -91,7 +94,10 @@ export {
   getSessionActivePacket,
 }
 export type {
+  GalleyActionListener,
   GalleyAssetResolverFn,
+  GalleyInsertBlockInput,
+  GalleyInsertBlockReceipt,
   GalleyService,
   GalleyStageMediaInput,
   GalleyStagedMediaReceipt,
@@ -769,11 +775,23 @@ function registerHealthRoute(ctx: Context): void {
 }
 
 export function apply(ctx: Context): void {
+  const emitGalleyAction: GalleyActionListener = (ev) => {
+    try {
+      const emit = (ctx as unknown as { emit?: (name: string, payload: unknown) => void }).emit
+      if (typeof emit === 'function') emit.call(ctx, 'ivory:galley-action', ev)
+    } catch {
+      /* ignore */
+    }
+  }
+
   // Expose `ctx.galley` Cordis service so companion leaf bundles can register
   // reusable templates and deterministic preflight checks cleanly.
   try {
     if (typeof ctx.provide === 'function') {
-      const withdraw = ctx.provide('galley', defaultGalleyRegistry.toCordisService())
+      const withdraw = ctx.provide(
+        'galley',
+        defaultGalleyRegistry.toCordisService({ onGalleyAction: emitGalleyAction }),
+      )
       if (typeof withdraw === 'function') {
         ctx.effect(() => withdraw, 'galley: cordis service')
       }
@@ -826,14 +844,7 @@ export function apply(ctx: Context): void {
       registerGalleyRoutes(webCtx, {
         getDepsForCwd,
         registry: defaultGalleyRegistry,
-        onGalleyAction: (ev) => {
-          try {
-            const emit = (ctx as unknown as { emit?: (name: string, payload: unknown) => void }).emit
-            if (typeof emit === 'function') emit.call(ctx, 'ivory:galley-action', ev)
-          } catch {
-            /* ignore */
-          }
-        },
+        onGalleyAction: emitGalleyAction,
       })
     } catch (error) {
       webCtx.logger?.(PLUGIN)?.error?.('route registration failed: %s', errorMessage(error))
