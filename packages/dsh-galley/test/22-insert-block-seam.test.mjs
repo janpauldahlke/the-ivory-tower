@@ -191,7 +191,7 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
     assert.ok(clientJs.includes('insert_passage'))
   })
 
-  it('decodes a real 64x64 VP8 WebP image to a non-blank PNG (never Resvg blank canvas)', async () => {
+  it('decodes a real 64x64 VP8 WebP image to a non-blank PNG when a decoder exists, and never emits a blank Resvg PNG when absent', async () => {
     const { normalizeWebpAsset } = await import('../lib/galley-core.mjs')
     const { inflateSync } = await import('node:zlib')
     const realWebpB64 =
@@ -199,24 +199,29 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
     const webpBytes = Buffer.from(realWebpB64, 'base64')
     assert.ok(webpBytes.length > 128)
     const out = normalizeWebpAsset(webpBytes, 'image/webp')
-    assert.equal(out.converted, true)
-    assert.equal(out.mimeType, 'image/png')
     assert.equal(out.widthPx, 64)
     assert.equal(out.heightPx, 64)
-    // Extract and inflate PNG IDAT chunks to confirm real non-zero RGB pixels (not a blank canvas)
-    const idatParts = []
-    let pos = 8
-    while (pos + 8 <= out.bytes.length) {
-      const len = out.bytes.readUInt32BE(pos)
-      const type = out.bytes.toString('ascii', pos + 4, pos + 8)
-      if (type === 'IDAT') idatParts.push(out.bytes.subarray(pos + 8, pos + 8 + len))
-      pos += 12 + len
+    if (out.converted) {
+      assert.equal(out.mimeType, 'image/png')
+      // Extract and inflate PNG IDAT chunks to confirm real non-zero RGB pixels (not a blank canvas)
+      const idatParts = []
+      let pos = 8
+      while (pos + 8 <= out.bytes.length) {
+        const len = out.bytes.readUInt32BE(pos)
+        const type = out.bytes.toString('ascii', pos + 4, pos + 8)
+        if (type === 'IDAT') idatParts.push(out.bytes.subarray(pos + 8, pos + 8 + len))
+        pos += 12 + len
+      }
+      const rawPixels = inflateSync(Buffer.concat(idatParts))
+      const nonZeroBytes = rawPixels.reduce((acc, b) => acc + (b !== 0 ? 1 : 0), 0)
+      assert.ok(
+        nonZeroBytes > 1000,
+        `expected decoded PNG to contain real pixel data (>1000 non-zero bytes), got ${nonZeroBytes}`,
+      )
+    } else {
+      // Bare CI runner without sharp/ffmpeg/sips: preserve original WebP bytes rather than blank Resvg PNG
+      assert.equal(out.mimeType, 'image/webp')
+      assert.equal(Buffer.compare(out.bytes, webpBytes), 0)
     }
-    const rawPixels = inflateSync(Buffer.concat(idatParts))
-    const nonZeroBytes = rawPixels.reduce((acc, b) => acc + (b !== 0 ? 1 : 0), 0)
-    assert.ok(
-      nonZeroBytes > 1000,
-      `expected decoded PNG to contain real pixel data (>1000 non-zero bytes), got ${nonZeroBytes}`,
-    )
   })
 })
