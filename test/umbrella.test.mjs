@@ -48,6 +48,7 @@ describe('the-ivory-tower umbrella package', () => {
     assert.equal(Object.isFrozen(STUDIO_EXTERNAL_PLUGINS), true)
     const cachePilot = STUDIO_EXTERNAL_PLUGINS.find((p) => p.name === 'dsh-cache-pilot')
     assert.ok(cachePilot, 'STUDIO_EXTERNAL_PLUGINS must include dsh-cache-pilot')
+    assert.equal(cachePilot.spec, 'dsh-cache-pilot@0.1.2')
     assert.equal(cachePilot.license, 'MIT')
     assert.equal(cachePilot.defaultConfig.uiMode, 'headless')
   })

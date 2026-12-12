@@ -69,6 +69,9 @@ jobs:
             exit 1
           fi
 
+      - name: Verify staged compaction contract (non-reasoning & custom-effort models)
+        run: pnpm --filter ivory-desktop run test:staged-compaction
+
       - name: Run headless AppImage & .deb smoke checks on Linux
         if: runner.os == 'Linux'
         run: |
