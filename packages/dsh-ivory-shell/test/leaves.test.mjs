@@ -86,14 +86,15 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     const cacheDesc = DEFAULT_STUDIO_LEAVES.find((d) => d.id === 'dsh-cache-pilot')
     const galleyDesc = DEFAULT_STUDIO_LEAVES.find((d) => d.id === 'dsh-galley')
 
-    // healthy
+    // healthy (leaves with visible UI)
     assert.equal(deriveLeafStatus({ ok: true, observerErrors: 0 }, galleyDesc), 'healthy')
     assert.equal(deriveLeafStatus({ ok: true }, galleyDesc), 'healthy')
-    assert.equal(deriveLeafStatus({ ok: true, mode: 'full', observerErrors: 0 }, echoDesc), 'healthy')
     assert.equal(
       deriveLeafStatus({ ok: true, uiMode: 'pill', observerErrors: 0 }, cacheDesc),
       'healthy',
     )
+    // echo runs in background (ghost leaf) when active
+    assert.equal(deriveLeafStatus({ ok: true, mode: 'full', observerErrors: 0 }, echoDesc), 'silent')
 
     // degraded
     assert.equal(

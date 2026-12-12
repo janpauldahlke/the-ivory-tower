@@ -237,6 +237,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     descriptionKey: 'leafDescEcho',
     healthEndpoint: '/api/echo/health',
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: 'select',
       endpoint: '/api/echo/mode',

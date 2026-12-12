@@ -1483,6 +1483,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     descriptionKey: "leafDescEcho",
     healthEndpoint: "/api/echo/health",
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: "select",
       endpoint: "/api/echo/mode",
