@@ -297,34 +297,77 @@ function useFundusLocale(ctx) {
 var import_react2 = require("react");
 
 // src/client/composerRef.ts
-function insertFundusRefInComposer(id, title) {
-  const safeTitle = title.replace(/"/g, "'").trim();
-  const token = `[Source ${id} "${safeTitle}"] `;
-  if (typeof document !== "undefined") {
-    const el = document.querySelector("[data-composer-input]");
-    if (el) {
-      el.focus();
-      try {
-        if (typeof document.execCommand === "function" && document.execCommand("insertText", false, token)) {
-          return;
-        }
-      } catch {
+function findComposerInput() {
+  if (typeof document === "undefined") return null;
+  const direct = document.querySelector("[data-composer-input]");
+  if (direct) {
+    if (direct instanceof HTMLTextAreaElement || direct instanceof HTMLInputElement || direct.isContentEditable) {
+      return direct;
+    }
+    const nested = direct.querySelector(
+      'textarea, input[type="text"], [contenteditable="true"]'
+    );
+    if (nested) return nested;
+    return direct;
+  }
+  return document.querySelector(
+    'textarea[placeholder], [contenteditable="true"][role="textbox"]'
+  ) ?? null;
+}
+function focusAndInsert(el, token) {
+  try {
+    el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  } catch {
+  }
+  el.focus();
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    const needsSpaceBefore = start > 0 && !/\s$/.test(el.value.slice(0, start));
+    const insertStr = needsSpaceBefore ? ` ${token}` : token;
+    const nextVal = el.value.slice(0, start) + insertStr + el.value.slice(end);
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, nextVal);
+    else el.value = nextVal;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    const caret = start + insertStr.length;
+    el.setSelectionRange(caret, caret);
+    el.focus();
+    return true;
+  }
+  try {
+    if (typeof document.execCommand === "function") {
+      const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
+      if (sel && (!sel.rangeCount || !el.contains(sel.anchorNode))) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
       }
-      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
-        const start = el.selectionStart ?? el.value.length;
-        const end = el.selectionEnd ?? el.value.length;
-        const nextVal = el.value.slice(0, start) + token + el.value.slice(end);
-        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-        if (setter) setter.call(el, nextVal);
-        else el.value = nextVal;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.setSelectionRange(start + token.length, start + token.length);
-        return;
+      if (document.execCommand("insertText", false, token)) {
+        el.focus();
+        return true;
       }
     }
+  } catch {
   }
-  void globalThis.navigator?.clipboard?.writeText?.(token);
+  return false;
+}
+function insertFundusRefInComposer(id, title, opts) {
+  const safeTitle = title.replace(/"/g, "'").trim();
+  const token = `[Source ${id} "${safeTitle}"] `;
+  const run = () => {
+    const el = findComposerInput();
+    if (el && focusAndInsert(el, token)) return;
+    void globalThis.navigator?.clipboard?.writeText?.(token);
+  };
+  if (opts?.deferMs && opts.deferMs > 0) {
+    setTimeout(run, opts.deferMs);
+  } else {
+    run();
+  }
 }
 
 // src/client/MediaGrid.tsx
@@ -551,7 +594,10 @@ function MediaLightbox({
                 type: "button",
                 className: "dsh-fundus-btn",
                 title: `${t(locale, "citeInChatTitle")} (${item.sourceId})`,
-                onClick: () => insertFundusRefInComposer(item.sourceId, item.title),
+                onClick: () => {
+                  onClose();
+                  insertFundusRefInComposer(item.sourceId, item.title, { deferMs: 20 });
+                },
                 children: [
                   "\u{1F4AC} ",
                   t(locale, "citeInChat")

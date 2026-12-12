@@ -261,7 +261,10 @@ export function MediaLightbox({
                 type="button"
                 className="dsh-fundus-btn"
                 title={`${t(locale, 'citeInChatTitle')} (${item.sourceId})`}
-                onClick={() => insertFundusRefInComposer(item.sourceId, item.title)}
+                onClick={() => {
+                  onClose()
+                  insertFundusRefInComposer(item.sourceId, item.title, { deferMs: 20 })
+                }}
               >
                 💬 {t(locale, 'citeInChat')}
               </button>
