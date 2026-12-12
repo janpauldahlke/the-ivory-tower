@@ -1,14 +1,15 @@
 /**
- * Minimalist, stylistic 130×390 (exact 3H:1W) Ivory Tower & Spiraling Vine SVG.
- * Lives directly at the bottom of the left sidebar (above `··· Mehr`), showing
- * live module health at a glance with zero clipped text clutter. Clicking any
- * leaf or spine ring opens the Studio Leaves inspector pre-selected to that module.
+ * Abstract pixel-sprite Ivory Tower totem (`32×96`, exact 3H:1W, `crispEdges`).
+ *
+ * Fits identically in both the collapsed 44px left rail and the expanded left sidebar,
+ * anchored cleanly right above `···` / `··· Mehr`. Every Core Spine stone block and
+ * flanking Optional Leaf pixel sprig reflects real live `/health` status at a glance;
+ * clicking any pixel or the tower opens the Studio Leaves inspector drawer.
  */
-import {
-  buildBotanicalTreeLayout,
-  type StudioLeafDescriptor,
-  type StudioLeafHealthStatus,
-  type StudioLeafSnapshot,
+import type {
+  StudioLeafDescriptor,
+  StudioLeafHealthStatus,
+  StudioLeafSnapshot,
 } from '../core/leaves.ts'
 import {
   EN_MESSAGES,
@@ -49,301 +50,178 @@ export function IvoryTowerSvg({
   selectedId,
   onSelectLeaf,
 }: IvoryTowerSvgProps) {
-  const tree = buildBotanicalTreeLayout(descriptors)
+  const spineItems = descriptors.filter((d) => d.group === 'spine')
+  const leafItems = descriptors.filter((d) => d.group !== 'spine')
+
+  // Dynamic vertical spacing across the shaft (y = 26..78) so any N spine/leaf modules fit cleanly
+  const shaftTop = 28
+  const shaftBottom = 78
 
   return (
     <svg
       className="ivory-leaves-tower-svg"
       data-testid="ivory-leaves-svg"
-      viewBox={`0 0 ${tree.width} ${tree.height}`}
+      viewBox="0 0 32 96"
+      width={32}
+      height={96}
+      shapeRendering="crispEdges"
       role="img"
       aria-label={translate(locale, 'leavesDrawerTitle')}
     >
-      {/* Minimalist Two-Stroke Stacked Book Base */}
-      <g
-        data-testid="ivory-tower-books"
-        transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
-      >
-        <path
-          d="M -28 8 L 0 15 L 28 8 L 28 13 L 0 20 L -28 13 Z"
+      {/* Abstract Pixel-Sprite Ivory Tower Silhouette (100% crisp geometric blocks) */}
+      <g data-testid="ivory-tower-architecture">
+        {/* Finial spire */}
+        <rect x="15" y="4" width="2" height="6" fill="var(--ivory-ink)" fillOpacity="0.82" />
+        {/* Stepped dome / cupola */}
+        <rect x="13" y="10" width="6" height="3" fill="var(--ivory-ink)" fillOpacity="0.72" />
+        <rect x="12" y="13" width="8" height="7" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        {/* Gallery balcony bar */}
+        <rect x="10" y="20" width="12" height="3" fill="var(--ivory-ink)" fillOpacity="0.82" />
+        {/* Slender vertical tower shaft */}
+        <rect
+          x="12"
+          y="23"
+          width="8"
+          height="61"
           fill="var(--ivory-paper)"
           stroke="var(--ivory-ink)"
-          strokeWidth="1.05"
-          strokeLinejoin="round"
+          strokeWidth="1"
         />
-        <path
-          d="M -22 2 L 0 8 L 22 2 L 22 6.5 L 0 12.5 L -22 6.5 Z"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.05"
-          strokeLinejoin="round"
-        />
+        {/* Subtle right-side architectural shade */}
+        <rect x="17" y="24" width="2" height="59" fill="var(--ivory-ink)" fillOpacity="0.08" />
+        {/* Minimal pixel doorway */}
+        <rect x="15" y="79" width="2" height="5" fill="var(--ivory-ink)" fillOpacity="0.55" />
       </g>
 
-      {/* Slender Minimalist Architectural Ivory Tower Silhouette */}
-      <g
-        data-testid="ivory-tower-architecture"
-        transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
-      >
-        <path
-          d="M -11 2 L -7 -226 L 7 -226 L 11 2 Z"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.15"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M 3 2 L 2 -226 L 7 -226 L 11 2 Z"
-          fill="var(--ivory-ink)"
-          fillOpacity="0.06"
-        />
-        <path
-          d="M -3.2 2 L -3.2 -8 Q 0 -13 3.2 -8 L 3.2 2 Z"
-          fill="var(--ivory-ink)"
-          fillOpacity="0.18"
-          stroke="var(--ivory-ink)"
-          strokeWidth="0.9"
-        />
-        <line
-          x1="0"
-          y1="-102"
-          x2="0"
-          y2="-112"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeOpacity="0.55"
-        />
-        <line
-          x1="0"
-          y1="-168"
-          x2="0"
-          y2="-178"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeOpacity="0.55"
-        />
-        <rect
-          x="-11.5"
-          y="-235"
-          width="23"
-          height="9"
-          rx="1.2"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.1"
-        />
-        <rect
-          x="-6"
-          y="-266"
-          width="12"
-          height="31"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.05"
-        />
-        <line
-          x1="0"
-          y1="-256"
-          x2="0"
-          y2="-244"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeOpacity="0.5"
-        />
-        <path
-          d="M -7 -266 Q -6 -279 0 -286 Q 6 -279 7 -266 Z"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.1"
-          strokeLinejoin="round"
-        />
-        <line
-          x1="0"
-          y1="-286"
-          x2="0"
-          y2="-308"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1.05"
-          strokeLinecap="round"
-        />
+      {/* Minimal 2-bar stacked book plinth */}
+      <g data-testid="ivory-tower-books">
+        <rect x="8" y="84" width="16" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="6" y="88" width="20" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
       </g>
 
-      {/* Two Quiet Engraved Roots */}
-      {tree.rootPaths.map((d, idx) => (
-        <path
-          key={`root-${idx}`}
-          d={d}
-          fill="none"
-          stroke="var(--ivory-ink-muted)"
-          strokeWidth="0.95"
-          strokeLinecap="round"
-        />
-      ))}
-
-      {/* Single Graceful Spiraling Botanical Vine */}
-      <path
-        d={tree.rootTrunkPath}
-        fill="none"
-        stroke="var(--ivory-ink)"
-        strokeWidth="1.45"
-        strokeLinecap="round"
-        strokeOpacity="0.78"
-      />
-      <path
-        d={tree.upperTrunkPath}
-        fill="none"
-        stroke="var(--ivory-ink)"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-        strokeOpacity="0.72"
-      />
-
-      {/* Minimal 2-Bud Crown Accent */}
-      {tree.ambientLeaves.map((lf, idx) => (
-        <g
-          key={`amb-${idx}`}
-          transform={`translate(${lf.cx}, ${lf.cy}) rotate(${lf.angleDeg}) scale(${lf.scale})`}
-          aria-hidden="true"
-        >
-          <path
-            d={lf.leafPath}
-            fill="var(--ivory-leaf-healthy)"
-            fillOpacity={0.22 * lf.opacityMul}
-            stroke="var(--ivory-ink-muted)"
-            strokeWidth="0.95"
-            strokeLinejoin="round"
-          />
-        </g>
-      ))}
-
-      {/* Core Spine Nodes (clickable, tooltip on hover, zero clipped labels) */}
-      {tree.spineNodes.map((node) => {
-        const snap = snapshotsById[node.descriptor.id] ?? null
+      {/* Core Spine Pixel Blocks embedded cleanly inside the shaft (bottom -> top) */}
+      {spineItems.map((desc, idx) => {
+        const snap = snapshotsById[desc.id] ?? null
         const status = snap?.status ?? null
         const wash = getLeafWashStyle(status)
-        const isSelected = selectedId === node.descriptor.id
-        const label = resolveLabel(locale, node.descriptor.labelKey)
+        const isSelected = selectedId === desc.id
+        const label = resolveLabel(locale, desc.labelKey)
         const tip = `${label} · ${statusLabel(locale, status)}`
+        const frac = spineItems.length <= 1 ? 0.5 : idx / (spineItems.length - 1)
+        const y = Math.round(70 - frac * 40)
+        const isDormant = status === 'paused' || status === 'silent'
 
         return (
           <g
-            key={node.descriptor.id}
+            key={desc.id}
             className="ivory-leaf-node"
             role="button"
             tabIndex={0}
             aria-label={tip}
-            data-testid={`ivory-leaf-node-${node.descriptor.id}`}
-            data-leaf-id={node.descriptor.id}
+            data-testid={`ivory-leaf-node-${desc.id}`}
+            data-leaf-id={desc.id}
             data-leaf-status={status ?? 'checking'}
             onClick={(ev: any) => {
               ev?.stopPropagation?.()
-              onSelectLeaf(node.descriptor.id)
+              onSelectLeaf(desc.id)
             }}
             onKeyDown={(ev: any) => {
               if (ev?.key === 'Enter' || ev?.key === ' ') {
                 ev?.preventDefault?.()
                 ev?.stopPropagation?.()
-                onSelectLeaf(node.descriptor.id)
+                onSelectLeaf(desc.id)
               }
             }}
           >
             <title>{tip}</title>
-            <circle
+            <rect
               className="ivory-spine-ring"
-              cx={node.cx}
-              cy={node.cy}
-              r={node.ringRadius}
-              fill="var(--ivory-paper)"
+              x="14"
+              y={y}
+              width="4"
+              height="4"
+              fill={isDormant ? 'var(--ivory-paper)' : wash.fill}
+              fillOpacity={isDormant ? 1 : 0.85}
               stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
-              strokeWidth={isSelected ? 1.8 : 1.3}
-            />
-            <circle
-              cx={node.cx}
-              cy={node.cy}
-              r={1.7}
-              fill={wash.fill}
-              fillOpacity={Math.min(1, wash.fillOpacity + 0.5)}
+              strokeWidth={isSelected ? 1.5 : 0.8}
             />
           </g>
         )
       })}
 
-      {/* Optional Leaves (alternating twigs + calm watercolor leaves, clickable, tooltip on hover) */}
-      {tree.leafNodes.map((node) => {
-        const snap = snapshotsById[node.descriptor.id] ?? null
+      {/* Flanking Optional Leaf Pixel Sprigs (alternating left/right up the tower) */}
+      {leafItems.map((desc, idx) => {
+        const snap = snapshotsById[desc.id] ?? null
         const status = snap?.status ?? null
         const wash = getLeafWashStyle(status)
-        const isSelected = selectedId === node.descriptor.id
-        const label = resolveLabel(locale, node.descriptor.labelKey)
+        const isSelected = selectedId === desc.id
+        const label = resolveLabel(locale, desc.labelKey)
         const tip = `${label} · ${statusLabel(locale, status)}`
+        const isLeft = idx % 2 === 0
+        const frac = leafItems.length <= 1 ? 0.5 : idx / (leafItems.length - 1)
+        const y = Math.round(shaftBottom - 6 - frac * (shaftBottom - shaftTop - 4))
+        const isDormant = status === 'paused' || status === 'silent'
+
+        // Pixel stem connecting tower wall to the 2-pixel leaf sprig
+        const stemX = isLeft ? 8 : 21
+        const leafX1 = isLeft ? 4 : 24
+        const leafX2 = isLeft ? 2 : 27
 
         return (
           <g
-            key={node.descriptor.id}
+            key={desc.id}
             className="ivory-leaf-node"
             role="button"
             tabIndex={0}
             aria-label={tip}
-            data-testid={`ivory-leaf-node-${node.descriptor.id}`}
-            data-leaf-id={node.descriptor.id}
+            data-testid={`ivory-leaf-node-${desc.id}`}
+            data-leaf-id={desc.id}
             data-leaf-status={status ?? 'checking'}
             onClick={(ev: any) => {
               ev?.stopPropagation?.()
-              onSelectLeaf(node.descriptor.id)
+              onSelectLeaf(desc.id)
             }}
             onKeyDown={(ev: any) => {
               if (ev?.key === 'Enter' || ev?.key === ' ') {
                 ev?.preventDefault?.()
                 ev?.stopPropagation?.()
-                onSelectLeaf(node.descriptor.id)
+                onSelectLeaf(desc.id)
               }
             }}
           >
             <title>{tip}</title>
-            <path
-              d={node.twigPath}
-              fill="none"
-              stroke={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-              strokeWidth={isSelected ? 1.4 : 1.05}
-              strokeLinecap="round"
+            {/* 1px crisp pixel twig */}
+            <rect
+              x={stemX}
+              y={y + 1}
+              width="3"
+              height="1"
+              fill="var(--ivory-ink-muted)"
+              fillOpacity="0.7"
             />
-            {node.subTwigPaths.map((subPath, idx) => (
-              <path
-                key={`sub-${idx}`}
-                d={subPath}
-                fill="none"
-                stroke={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-                strokeWidth="0.85"
-                strokeLinecap="round"
-              />
-            ))}
-            {node.leaflets.map((lf, idx) => (
-              <g
-                key={`lf-${idx}`}
-                transform={`translate(${lf.cx}, ${lf.cy}) rotate(${lf.angleDeg}) scale(${lf.scale})`}
-              >
-                <path
-                  className="ivory-leaf-blade"
-                  d={lf.leafPath}
-                  fill={wash.fill}
-                  fillOpacity={Math.min(0.65, Math.max(0.06, wash.fillOpacity * lf.opacityMul))}
-                  stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
-                  strokeWidth={isSelected ? 1.45 : 1.05}
-                  strokeLinejoin="round"
-                />
-                <path
-                  d={lf.veinPath}
-                  fill="none"
-                  stroke={isSelected ? 'var(--ivory-ink)' : wash.veinStroke}
-                  strokeWidth="0.6"
-                  strokeOpacity="0.65"
-                  strokeLinecap="round"
-                />
-              </g>
-            ))}
+            {/* Primary 4×4 pixel leaf block */}
+            <rect
+              className="ivory-leaf-blade"
+              x={leafX1}
+              y={y - 1}
+              width="4"
+              height="4"
+              fill={isDormant ? 'var(--ivory-paper)' : wash.fill}
+              fillOpacity={isDormant ? 1 : 0.85}
+              stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
+              strokeWidth={isSelected ? 1.4 : 0.9}
+            />
+            {/* Tiny 2×2 upper pixel bud for organic sprig silhouette */}
+            <rect
+              x={leafX2}
+              y={y - 3}
+              width="2"
+              height="2"
+              fill={isDormant ? 'none' : wash.fill}
+              fillOpacity={isDormant ? 0 : 0.6}
+              stroke={wash.stroke}
+              strokeWidth="0.7"
+            />
           </g>
         )
       })}

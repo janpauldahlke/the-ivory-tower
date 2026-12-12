@@ -122,6 +122,7 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 100%;
+  min-height: 100cqh;
   box-sizing: border-box;
   gap: 12px;
   padding: 10px 10px 8px;
@@ -134,7 +135,11 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 0;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-height: 100cqh;
+  box-sizing: border-box;
+  padding: 8px 0 6px;
 }
 
 .ivory-shelf-top-row {
@@ -786,17 +791,20 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   gap: 2px;
   width: 100%;
   margin-top: auto;
-  padding: 14px 4px 2px;
+  padding: 10px 2px 2px;
   cursor: pointer;
   box-sizing: border-box;
 }
 
+.ivory-leaves-tower-plaque-collapsed {
+  padding: 8px 0 2px;
+}
+
 .ivory-leaves-tower-svg {
   display: block;
-  width: 108px;
-  max-width: 100%;
-  height: auto;
-  max-height: 324px;
+  width: 32px;
+  height: 96px;
+  image-rendering: pixelated;
   overflow: visible;
 }
 

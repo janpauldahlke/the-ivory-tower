@@ -226,6 +226,35 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
           >
             ≡
           </button>
+
+          {/* Abstract Pixel-Sprite Ivory Tower anchored at bottom of collapsed rail above ··· */}
+          <div
+            className="ivory-leaves-tower-plaque ivory-leaves-tower-plaque-collapsed"
+            data-testid="ivory-leaves-btn"
+            title={translate(locale, 'leavesButtonTooltip')}
+            onClick={() => setLeavesOpen(true)}
+          >
+            <IvoryTowerSvg
+              descriptors={DEFAULT_STUDIO_LEAVES}
+              snapshotsById={leafSnapshots}
+              locale={locale}
+              selectedId={leavesOpen ? selectedLeafId : null}
+              onSelectLeaf={(id) => {
+                setSelectedLeafId(id)
+                setLeavesOpen(true)
+              }}
+            />
+          </div>
+
+          <StudioLeavesModal
+            ctx={ctx}
+            open={leavesOpen}
+            locale={locale}
+            initialSelectedId={selectedLeafId}
+            onClose={() => setLeavesOpen(false)}
+            initialSnapshots={leafSnapshots}
+            onSnapshotsChange={setLeafSnapshots}
+          />
         </div>
       )
     }
