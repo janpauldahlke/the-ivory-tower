@@ -69,6 +69,17 @@ import {
 
 const ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/
 
+function textToLiteralGalleyInlines(raw: string): GalleyInlineLike[] {
+  const lines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  const out: GalleyInlineLike[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) out.push({ t: 'newline' })
+    const line = lines[i]!
+    if (line.length > 0) out.push({ t: 'text', v: line })
+  }
+  return out
+}
+
 function nowIso(): string {
   return new Date().toISOString()
 }
@@ -2539,7 +2550,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const block: Record<string, unknown> & { type: 'source_text' } = {
       type: 'source_text',
       ...(sourceTitle ? { title: sourceTitle } : {}),
-      body: resolved.body,
+      body: textToLiteralGalleyInlines(resolved.body),
       provenance,
     }
     const explicitPacketId =

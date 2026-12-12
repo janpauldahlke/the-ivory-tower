@@ -1982,6 +1982,16 @@ function formatHealthSummary(stats) {
 var MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 var ATTACHMENT_HASH_ID_RE = /^(?:sha256:)?([0-9a-f]{64})$/i;
 var ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/;
+function textToLiteralGalleyInlines(raw) {
+  const lines = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) out.push({ t: "newline" });
+    const line = lines[i];
+    if (line.length > 0) out.push({ t: "text", v: line });
+  }
+  return out;
+}
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
@@ -3964,7 +3974,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const block = {
       type: "source_text",
       ...sourceTitle ? { title: sourceTitle } : {},
-      body: resolved.body,
+      body: textToLiteralGalleyInlines(resolved.body),
       provenance
     };
     const explicitPacketId = typeof args.packetId === "string" && args.packetId.trim() ? args.packetId.trim() : void 0;

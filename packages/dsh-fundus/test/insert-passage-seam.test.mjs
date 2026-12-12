@@ -132,13 +132,21 @@ describe('1-click Passage -> Galley insertion seam (Slice D.2)', () => {
         assert.equal(call.actor, 'human')
         assert.equal(call.block.type, 'source_text')
         assert.equal(call.block.title, 'Landmark Constitutional Ruling')
-        assert.match(call.block.body, /objective order of values/)
+        assert.ok(Array.isArray(call.block.body), 'source_text body must be literal Inline[]')
+        assert.ok(
+          call.block.body.every((n) => n.t === 'text' || n.t === 'newline'),
+          'verbatim source_text inlines must stay literal text/newline (no cloze/math misparse)',
+        )
+        const flatText = call.block.body
+          .map((n) => (n.t === 'newline' ? '\n' : n.v))
+          .join('')
+        assert.match(flatText, /objective order of values/)
         assert.equal(call.block.provenance.sourceId, pasId)
         assert.match(call.block.provenance.quoteSha256, /^[0-9a-f]{64}$/)
         assert.equal(call.block.provenance.citation, 'Constitutional Court, Vol. 7, p. 198')
         assert.ok(call.block.provenance.locator)
 
-        // Verify checkQuotes returns ZERO warnings for the inserted block
+        // Verify checkQuotes returns ZERO warnings for the inserted literal Inline[] block
         const checkVault = openFundusVault(resolveFundusConfig({ vaultDir }))
         try {
           const fakePacket = {
@@ -152,7 +160,7 @@ describe('1-click Passage -> Galley insertion seam (Slice D.2)', () => {
                   {
                     id: 'b7',
                     type: 'source_text',
-                    body: [{ t: 'text', v: call.block.body }],
+                    body: call.block.body,
                     provenance: call.block.provenance,
                   },
                 ],
@@ -163,6 +171,63 @@ describe('1-click Passage -> Galley insertion seam (Slice D.2)', () => {
           assert.deepEqual(warnings, [])
         } finally {
           checkVault.close()
+        }
+
+        // Regression: verbatim passage with literal `$10 ... $20`, `{{braces}}`, and newlines
+        // must stay literal text/newline nodes (never parsed as math/cloze) and pass checkQuotes.
+        const specialVault = openFundusVault(resolveFundusConfig({ vaultDir }))
+        let specialPasId
+        try {
+          specialVault.ingestText(
+            'Line one cites fees from $10 to $20 under {{clause_4}}.\nLine two keeps \\*literal\\* stars intact.',
+            { title: 'Tariff Schedule 1894', citation: 'Archive Box 12' },
+          )
+          const sh = specialVault.search({ query: 'Tariff Schedule 1894', kind: 'passage' })
+          specialPasId = sh.hits[0].id
+        } finally {
+          specialVault.close()
+        }
+        const spRes = await fetch(`http://127.0.0.1:${port}/api/fundus/ingest`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            op: 'insert_passage',
+            passageId: specialPasId,
+            cwd: tmp,
+            sessionId: 'sess-lib-1',
+          }),
+        })
+        assert.equal(spRes.status, 200)
+        const spCall = insertCalls[insertCalls.length - 1]
+        assert.ok(Array.isArray(spCall.block.body))
+        assert.ok(spCall.block.body.every((n) => n.t === 'text' || n.t === 'newline'))
+        assert.ok(spCall.block.body.some((n) => n.t === 'newline'))
+        const verifySpecial = openFundusVault(resolveFundusConfig({ vaultDir }))
+        try {
+          const w = verifySpecial.checkQuotes(
+            {
+              id: 'p-doc01',
+              sheetOrder: ['s1'],
+              sheets: {
+                s1: {
+                  id: 's1',
+                  title: 'Document',
+                  blocks: [
+                    {
+                      id: 'b8',
+                      type: 'source_text',
+                      body: spCall.block.body,
+                      provenance: spCall.block.provenance,
+                    },
+                  ],
+                },
+              },
+            },
+            tmp,
+          )
+          assert.deepEqual(w, [])
+        } finally {
+          verifySpecial.close()
         }
 
         // Verify NO_ACTIVE_PACKET propagates cleanly as HTTP 400
