@@ -926,8 +926,17 @@ function BlockEditor(props) {
   const supportsRichText = block.type === "heading" || block.type === "prose" || block.type === "source_text" || block.type === "task" || block.type === "callout" || block.type === "answer";
   const supportsSlot = block.type !== "header" && block.type !== "heading";
   const assetList = Object.values(assets);
+  const lastAssetRef = (0, import_react.useRef)(block.slot?.asset);
+  const lastAssetBlockIdRef = (0, import_react.useRef)(block.id);
+  if (lastAssetBlockIdRef.current !== block.id) {
+    lastAssetBlockIdRef.current = block.id;
+    lastAssetRef.current = block.slot?.asset;
+  } else if (draft.slot.asset) {
+    lastAssetRef.current = draft.slot.asset;
+  }
   const handleSlotModeChange = (nextMode) => {
     updateDraft((prev) => {
+      if (prev.slot.asset) lastAssetRef.current = prev.slot.asset;
       if (nextMode === "full" || nextMode === "two-column") {
         return { ...prev, slot: { mode: nextMode } };
       }
@@ -941,7 +950,9 @@ function BlockEditor(props) {
           }
         };
       }
-      const fallbackAsset = prev.slot.asset ? prev.slot.asset : assetList[0] ? { id: assetList[0].id, path: assetList[0].path, alt: assetList[0].id } : void 0;
+      const remembered = lastAssetRef.current;
+      const latestAsset = assetList[assetList.length - 1];
+      const fallbackAsset = prev.slot.asset ?? (remembered && (!Object.keys(assets).length || assets[remembered.id]) ? remembered : void 0) ?? (latestAsset ? { id: latestAsset.id, path: latestAsset.path, alt: latestAsset.id } : void 0);
       return {
         ...prev,
         slot: {
@@ -1404,6 +1415,25 @@ function BlockEditor(props) {
                     children: [
                       "\u{1F5BC} ",
                       isDe ? "Bild hochladen / ablegen" : "Upload / Drop Image"
+                    ]
+                  }
+                ),
+                draft.slot.mode !== "media-below" && draft.slot.mode !== "media-right" && draft.slot.mode !== "media-left" && lastAssetRef.current && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                  "button",
+                  {
+                    type: "button",
+                    "data-testid": "galley-restore-slot-asset",
+                    onClick: () => handleSlotModeChange("media-below"),
+                    style: {
+                      ...smallBtn,
+                      borderColor: "#3D6B4F",
+                      color: "#3D6B4F",
+                      fontWeight: 600
+                    },
+                    title: lastAssetRef.current.path,
+                    children: [
+                      "\u21A9 ",
+                      isDe ? `Bild wiederherstellen (${lastAssetRef.current.id})` : `Restore image (${lastAssetRef.current.id})`
                     ]
                   }
                 )
