@@ -700,7 +700,7 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ opacity: 0.78 }}>Slot:</span>
+            <span style={{ opacity: 0.78 }}>{isDe ? 'Layout:' : 'Layout:'}</span>
             <select
               aria-label={`Block ${block.id} Layout-Slot`}
               value={draft.slot.mode}
@@ -714,12 +714,34 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
                 padding: '2px 5px',
               }}
             >
-              <option value="full" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>full (100%)</option>
-              <option value="two-column" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>two-column (2 columns)</option>
-              <option value="card-grid" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>card-grid (cut-out cards)</option>
-              <option value="media-right" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-right (65/35 image right)</option>
-              <option value="media-left" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-left (35/65 image left)</option>
-              <option value="media-below" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>media-below (full-width figure below)</option>
+              <optgroup
+                label={isDe ? 'Nur Text (ohne Bild)' : 'Text only (no image)'}
+                style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}
+              >
+                <option value="full" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? 'Standard (nur Text)' : 'Standard (text only)'}
+                </option>
+                <option value="two-column" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? '2 Spalten (nur Text)' : '2 columns (text only)'}
+                </option>
+                <option value="card-grid" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? 'Ausschneidekarten (nur Text)' : 'Cut-out cards (text only)'}
+                </option>
+              </optgroup>
+              <optgroup
+                label={isDe ? 'Mit Bild' : 'With image'}
+                style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}
+              >
+                <option value="media-below" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? 'Bild unter Text' : 'Image below text'}
+                </option>
+                <option value="media-right" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? 'Bild rechts neben Text' : 'Image right of text'}
+                </option>
+                <option value="media-left" style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                  {isDe ? 'Bild links neben Text' : 'Image left of text'}
+                </option>
+              </optgroup>
             </select>
 
             {draft.slot.mode === 'card-grid' && (

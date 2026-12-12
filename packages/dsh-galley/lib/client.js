@@ -1318,7 +1318,7 @@ function BlockEditor(props) {
             },
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.78 }, children: "Slot:" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.78 }, children: isDe ? "Layout:" : "Layout:" }),
                 /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
                   "select",
                   {
@@ -1334,12 +1334,30 @@ function BlockEditor(props) {
                       padding: "2px 5px"
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "full (100%)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "two-column (2 columns)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "card-grid (cut-out cards)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-right (65/35 image right)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-left (35/65 image left)" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "media-below (full-width figure below)" })
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                        "optgroup",
+                        {
+                          label: isDe ? "Nur Text (ohne Bild)" : "Text only (no image)",
+                          style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" },
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "full", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Standard (nur Text)" : "Standard (text only)" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "two-column", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "2 Spalten (nur Text)" : "2 columns (text only)" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "card-grid", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Ausschneidekarten (nur Text)" : "Cut-out cards (text only)" })
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                        "optgroup",
+                        {
+                          label: isDe ? "Mit Bild" : "With image",
+                          style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" },
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-below", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild unter Text" : "Image below text" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-right", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild rechts neben Text" : "Image right of text" }),
+                            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "media-left", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDe ? "Bild links neben Text" : "Image left of text" })
+                          ]
+                        }
+                      )
                     ]
                   }
                 ),
