@@ -3,7 +3,9 @@
  * P1-2: `morgue_audit` is strictly read-only (`verify_chain` | `replay_packet`).
  * Certificate file export is human-triggered via `/api/morgue/certificate` only.
  */
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import {
   PLUGIN,
   type LedgerChainVerification,
@@ -42,6 +44,8 @@ export interface MorgueServiceDeps {
   readonly getGalley?: () => PeerGalleyView | undefined
   readonly noteObservedCwd?: (cwd: string) => void
   readonly onError?: (msg: string) => void
+  readonly initialEnabled?: boolean
+  readonly modeFilePath?: string | null
 }
 
 export const MORGUE_AUDIT_SCHEMA: StudioTailToolSchema = Object.freeze({
@@ -78,8 +82,52 @@ export const MORGUE_AUDIT_SCHEMA: StudioTailToolSchema = Object.freeze({
   }),
 })
 
+function readPersistedEnabled(filePath: string | null): boolean | null {
+  if (!filePath) return null
+  try {
+    if (!existsSync(filePath)) return null
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as { enabled?: unknown }
+    return typeof parsed?.enabled === 'boolean' ? parsed.enabled : null
+  } catch {
+    return null
+  }
+}
+
+function writePersistedEnabled(filePath: string | null, enabled: boolean): void {
+  if (!filePath) return
+  try {
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(
+      filePath,
+      `${JSON.stringify({ enabled, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+      'utf8',
+    )
+  } catch {
+    /* best-effort persistence */
+  }
+}
+
 export function createMorgueService(deps: MorgueServiceDeps = {}): MorgueServiceLike {
+  const modeFilePath =
+    deps.modeFilePath !== undefined
+      ? deps.modeFilePath
+      : join(process.env.IVORY_MORGUE_DIR?.trim() || join(homedir(), '.ivory-tower'), 'morgue-mode.json')
+
+  let enabled: boolean =
+    typeof deps.initialEnabled === 'boolean'
+      ? deps.initialEnabled
+      : (readPersistedEnabled(modeFilePath) ?? true)
+
+  const isEnabled = (): boolean => enabled
+
+  const setEnabled = (next: boolean): boolean => {
+    enabled = Boolean(next)
+    writePersistedEnabled(modeFilePath, enabled)
+    return enabled
+  }
+
   const record = (cwd: string, draft: MorgueActionDraft): MorgueEnvelope | null => {
+    if (!enabled) return null
     try {
       const resolved = resolve(cwd.trim())
       deps.noteObservedCwd?.(resolved)
@@ -219,6 +267,8 @@ export function createMorgueService(deps: MorgueServiceDeps = {}): MorgueService
   const descriptors = Object.freeze([auditDescriptor])
 
   return Object.freeze({
+    isEnabled,
+    setEnabled,
     record,
     verifyChain,
     replay,

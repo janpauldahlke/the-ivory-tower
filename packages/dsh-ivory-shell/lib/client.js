@@ -133,6 +133,9 @@ var EN_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Saved folder",
   reportIssueOpenGithub: "Open GitHub Issue",
   reportIssueSendEmail: "Send via Email",
+  reportIssueCopyText: "Copy report",
+  reportIssueCopied: "Copied \u2713",
+  reportIssueEmailHint: "Webmail? Copy and paste to {email}.",
   reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
@@ -160,8 +163,8 @@ var EN_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Healthy",
   leavesStatusDegraded: "Degraded",
   leavesStatusFault: "Fault",
-  leavesStatusPaused: "Paused",
-  leavesStatusSilent: "Silent",
+  leavesStatusPaused: "Off",
+  leavesStatusSilent: "Active (background)",
   leavesStatusChecking: "Checking\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Observer errors",
@@ -169,7 +172,7 @@ var EN_MESSAGES = Object.freeze({
   leavesControlLabel: "Runtime mode",
   leavesOpenTabAction: "Open",
   leavesSelectPrompt: "Select any node on the branch to inspect details.",
-  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leavesSummaryHealthy: "{healthy}/{total} active",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Galley",
@@ -178,11 +181,20 @@ var EN_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Paper workspace, course shelf, start desk, and local issue reporting.",
+  leafDescRegisseur: "Switches between Plan, Build, and Review while keeping your workspace tidy.",
+  leafDescGalley: "Live page editor that protects your edits and exports clean PDF and Word files.",
+  leafDescFundus: "Your local library of documents and images with word-for-word quote checking.",
+  leafDescPlates: "Creates clean, printable timelines, charts, diagrams, and exercises.",
+  leafDescMorgue: "Keeps a local change and source history to help you document human review and EU AI Act transparency. Turn off anytime for personal or creative projects.",
+  leafDescEcho: "Remembers your preferred course style and habits across sessions (optional).",
+  leafDescCachePilot: "Keeps long sessions responsive and cost-efficient in the background.",
   leafControlOff: "Off",
+  leafControlOn: "On",
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
-  leafControlHeadless: "Headless",
-  leafControlPill: "Pill",
+  leafControlHeadless: "Background",
+  leafControlPill: "Chat pill",
   leavesCheckUpdatesAction: "Check for updates",
   leavesUpdateChecking: "Checking\u2026",
   leavesUpdateUpToDate: "Up to date",
@@ -258,6 +270,9 @@ var DE_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Gespeicherter Ordner",
   reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
   reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueCopyText: "Bericht kopieren",
+  reportIssueCopied: "Kopiert \u2713",
+  reportIssueEmailHint: "Webmail? Kopieren und an {email} senden.",
   reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
@@ -285,8 +300,8 @@ var DE_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Gesund",
   leavesStatusDegraded: "Eingeschr\xE4nkt",
   leavesStatusFault: "Fehler",
-  leavesStatusPaused: "Pausiert",
-  leavesStatusSilent: "Leise",
+  leavesStatusPaused: "Aus",
+  leavesStatusSilent: "Aktiv (Hintergrund)",
   leavesStatusChecking: "Pr\xFCft\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Beobachterfehler",
@@ -294,7 +309,7 @@ var DE_MESSAGES = Object.freeze({
   leavesControlLabel: "Laufzeitmodus",
   leavesOpenTabAction: "\xD6ffnen",
   leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
-  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leavesSummaryHealthy: "{healthy}/{total} aktiv",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Setzerei",
@@ -303,11 +318,20 @@ var DE_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Papier-Arbeitsfl\xE4che, Kurs-Regal, Schreibtisch und lokale Fehlerberichte.",
+  leafDescRegisseur: "Wechselt zwischen Planen, Schreiben und Pr\xFCfen und sch\xFCtzt deinen Arbeitsbereich.",
+  leafDescGalley: "Live-Seitenbearbeitung mit \xC4nderungsschutz sowie PDF- und Word-Export.",
+  leafDescFundus: "Deine lokale Bibliothek f\xFCr Dokumente und Bilder mit wortgetreuer Zitatpr\xFCfung.",
+  leafDescPlates: "Erstellt druckfertige Zeitstrahlen, Diagramme, Schaubilder und Aufgaben.",
+  leafDescMorgue: "F\xFChrt lokal ein \xC4nderungs- und Quellenprotokoll, damit du menschliche Pr\xFCfung und EU-AI-Act-Transparenz nachvollziehbar belegen kannst. F\xFCr private oder kreative Projekte jederzeit abschaltbar.",
+  leafDescEcho: "Merkt sich auf Wunsch deinen Kursstil und deine Vorlieben \xFCber Sitzungen hinweg.",
+  leafDescCachePilot: "H\xE4lt lange Gespr\xE4che im Hintergrund fl\xFCssig und kostensparend.",
   leafControlOff: "Aus",
+  leafControlOn: "An",
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
-  leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt",
+  leafControlHeadless: "Im Hintergrund",
+  leafControlPill: "Chat-Anzeige",
   leavesCheckUpdatesAction: "Nach Updates suchen",
   leavesUpdateChecking: "Pr\xFCft\u2026",
   leavesUpdateUpToDate: "Aktuell",
@@ -364,7 +388,9 @@ var IVORY_PALETTE = Object.freeze({
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
   verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
   amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
-  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" }),
+  silent: Object.freeze({ light: "#3D6A73", dark: "#6FA9B5" }),
+  silentSoft: Object.freeze({ light: "#E6F0F2", dark: "#1D3035" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -413,7 +439,10 @@ function buildIvoryStylesheet() {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-silent: ${IVORY_PALETTE.silent.light};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.light};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.light};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
@@ -438,7 +467,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-silent: ${IVORY_PALETTE.silent.dark};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.dark};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.dark};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
@@ -1029,7 +1061,13 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.ivory-report-email-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
 }
 
 /* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
@@ -1425,6 +1463,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   margin-top: 2px;
 }
 
+.ivory-leaves-inspector-desc {
+  margin: -2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
+
 .ivory-leaves-inspector-summary {
   margin: -4px 0 0;
   font-size: 12px;
@@ -1464,8 +1509,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   color: var(--ivory-correction);
 }
 
-.ivory-leaf-badge[data-status="paused"],
 .ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-silent);
+  background: var(--ivory-silent-soft);
+  color: var(--ivory-silent);
+}
+
+.ivory-leaf-badge[data-status="paused"] {
   border-color: var(--ivory-line-strong);
   background: var(--ivory-desk);
   color: var(--ivory-ink-muted);
@@ -1618,51 +1668,51 @@ var import_react = require("react");
 // src/core/desk.ts
 var BUILTIN_STARTER_CARDS = Object.freeze([
   Object.freeze({
-    id: "worksheet-handout",
+    id: "draft-page",
     order: 10,
     title: Object.freeze({
-      en: "Structured Worksheet or Handout",
-      de: "Strukturiertes Arbeitsblatt oder Handout"
+      en: "Draft a page",
+      de: "Seite entwerfen"
     }),
     description: Object.freeze({
-      en: "Draft a print-ready handout with clear tasks, source excerpts, and a strict page budget.",
-      de: "Entwirf ein druckfertiges Arbeitsblatt mit klaren Aufgaben, Quellenausz\xFCgen und festem Seitenbudget."
+      en: "Co-author a structured document on live pages.",
+      de: "Ein strukturiertes Dokument live auf der Seite entwerfen."
     }),
     prompt: Object.freeze({
-      en: "Let us create a print-ready worksheet or handout in Galley. Ask me briefly for the topic, audience, and target page count, then open a structured packet.",
-      de: "Lass uns ein druckfertiges Arbeitsblatt oder Handout in Galley erstellen. Frage mich kurz nach Thema, Lerngruppe und Zielseitenzahl und \xF6ffne dann ein strukturiertes Dokument."
+      en: "Let us draft a structured document in Galley. Ask me briefly for the topic, audience, and target page count, then open a clean packet.",
+      de: "Lass uns ein strukturiertes Dokument in der Setzerei entwerfen. Frage mich kurz nach Thema, Zielgruppe und Zielseitenzahl und \xF6ffne dann ein sauberes Dokument."
     })
   }),
   Object.freeze({
-    id: "unit-sequence",
+    id: "research-verify",
     order: 20,
     title: Object.freeze({
-      en: "Curriculum Sequence & Rubric",
-      de: "Unterrichtsreihe & Erwartungshorizont"
+      en: "Research & verify",
+      de: "Recherchieren & pr\xFCfen"
     }),
     description: Object.freeze({
-      en: "Outline a coherent multi-session sequence with learning goals, progression, and assessment criteria.",
-      de: "Plane eine stimmige Sequenz mit Lernzielen, Progression und transparenten Bewertungskriterien."
+      en: "Gather web sources into your library and quote verbatim.",
+      de: "Quellen in den Fundus holen und wortgetreu belegen."
     }),
     prompt: Object.freeze({
-      en: "Help me plan a coherent curriculum sequence and rubric. Ask me about the subject, timeframe, and core competencies we want to build.",
-      de: "Hilf mir, eine stimmige Unterrichtsreihe samt Erwartungshorizont zu planen. Frage mich nach Thema, Zeitrahmen und den zentralen Kompetenzen."
+      en: "Help me research a topic with verified sources. Ask me for the research question, run a focused web mission, and save the key passages into Fundus.",
+      de: "Hilf mir bei einer gepr\xFCften Recherche. Frage mich nach der Leitfrage, starte eine gezielte Web-Mission und sichere die wichtigsten Passagen im Fundus."
     })
   }),
   Object.freeze({
-    id: "source-dossier",
+    id: "organize-dossier",
     order: 30,
     title: Object.freeze({
-      en: "Source Dossier & Brief",
-      de: "Quellendossier & Analysebrief"
+      en: "Notes & figures",
+      de: "Notizen & Grafiken"
     }),
     description: Object.freeze({
-      en: "Synthesize primary passages, verify citations, and assemble an annotated briefing packet.",
-      de: "f\xFChre Prim\xE4rquellen zusammen, pr\xFCfe Belege und erstelle ein kommentiertes Dossier.".replace(/^f/, "F")
+      en: "Turn documents or data into briefs, timelines, and charts.",
+      de: "Unterlagen oder Daten in Dossiers, Zeitstrahlen und Diagramme \xFCberf\xFChren."
     }),
     prompt: Object.freeze({
-      en: "Let us assemble a verified source dossier. Ask me which primary sources or research question we are investigating, then structure the dossier in Galley.",
-      de: "Lass uns ein gepr\xFCftes Quellendossier zusammenstellen. Frage mich nach den Prim\xE4rquellen oder der Leitfrage und strukturiere anschlie\xDFend das Dossier in Galley."
+      en: "Let us turn existing notes, sources, or data into a clear dossier with crisp vector figures. Ask me what material we are starting from.",
+      de: "Lass uns vorhandene Notizen, Quellen oder Daten in ein klares Dossier mit pr\xE4zisen Vektorgrafiken \xFCberf\xFChren. Frage mich, womit wir starten."
     })
   })
 ]);
@@ -2709,6 +2759,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-ivory-shell",
     group: "spine",
     labelKey: "leafIvoryShell",
+    descriptionKey: "leafDescIvoryShell",
     healthEndpoint: "/api/ivory-shell/status",
     tabKind: null,
     control: null
@@ -2717,6 +2768,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-regisseur",
     group: "spine",
     labelKey: "leafRegisseur",
+    descriptionKey: "leafDescRegisseur",
     healthEndpoint: "/api/regisseur/health",
     tabKind: null,
     control: null
@@ -2725,6 +2777,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-galley",
     group: "spine",
     labelKey: "leafGalley",
+    descriptionKey: "leafDescGalley",
     healthEndpoint: "/api/galley/health",
     tabKind: "galley",
     control: null
@@ -2734,6 +2787,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-fundus",
     group: "leaf",
     labelKey: "leafFundus",
+    descriptionKey: "leafDescFundus",
     healthEndpoint: "/api/fundus/health",
     tabKind: "fundus",
     control: null
@@ -2742,6 +2796,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-plates",
     group: "leaf",
     labelKey: "leafPlates",
+    descriptionKey: "leafDescPlates",
     healthEndpoint: "/api/plates/health",
     tabKind: "plates",
     control: null
@@ -2750,16 +2805,29 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-morgue",
     group: "leaf",
     labelKey: "leafMorgue",
+    descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
-    control: null
+    backgroundOnly: true,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/morgue/mode",
+      field: "enabled",
+      valueKey: "enabled",
+      options: Object.freeze([
+        Object.freeze({ value: false, labelKey: "leafControlOff" }),
+        Object.freeze({ value: true, labelKey: "leafControlOn" })
+      ])
+    })
   }),
   Object.freeze({
     id: "dsh-echo",
     group: "leaf",
     labelKey: "leafEcho",
+    descriptionKey: "leafDescEcho",
     healthEndpoint: "/api/echo/health",
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: "select",
       endpoint: "/api/echo/mode",
@@ -2776,6 +2844,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-cache-pilot",
     group: "leaf",
     labelKey: "leafCachePilot",
+    descriptionKey: "leafDescCachePilot",
     healthEndpoint: "/api/cache-pilot/health",
     tabKind: null,
     control: Object.freeze({
@@ -2784,6 +2853,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
       field: "uiMode",
       valueKey: "uiMode",
       options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
         Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
         Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
         Object.freeze({ value: "full", labelKey: "leafControlFull" })
@@ -2844,7 +2914,7 @@ function deriveLeafStatus(payload, descriptor) {
   if (controlVal === "off" || controlVal === false || payload.mode === "off" || payload.enabled === false) {
     return "paused";
   }
-  if (controlVal === "headless" || payload.uiMode === "headless") {
+  if (controlVal === "headless" || payload.uiMode === "headless" || descriptor?.backgroundOnly === true) {
     return "silent";
   }
   return "healthy";
@@ -2931,6 +3001,14 @@ function getLeafWashStyle(status) {
       fillOpacity: 0.3,
       stroke: "var(--ivory-leaf-healthy)",
       veinStroke: "var(--ivory-leaf-healthy)"
+    };
+  }
+  if (status === "silent") {
+    return {
+      fill: "var(--ivory-leaf-silent)",
+      fillOpacity: 0.26,
+      stroke: "var(--ivory-leaf-silent)",
+      veinStroke: "var(--ivory-leaf-silent)"
     };
   }
   if (status === "degraded") {
@@ -3146,6 +3224,14 @@ function StudioLeavesModal({
   const summary = orderedSnapshots.length > 0 ? summarizeLeaves(orderedSnapshots) : null;
   const activeDescriptor = descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null;
   const activeSnapshot = activeDescriptor ? snapshotsById[activeDescriptor.id] ?? null : null;
+  const activeDescription = activeDescriptor ? resolveDescriptorLabel(
+    locale,
+    {
+      label: activeDescriptor.description,
+      labelKey: activeDescriptor.descriptionKey
+    },
+    ""
+  ) : "";
   const applyControlValue = async (descriptor, control, nextValue) => {
     if (typeof globalThis.fetch !== "function" || controlBusyId) return;
     setControlBusyId(descriptor.id);
@@ -3353,7 +3439,7 @@ function StudioLeavesModal({
                     "data-testid": "ivory-leaves-summary-badge",
                     "data-status": summary.overall,
                     children: translate(locale, "leavesSummaryHealthy", {
-                      healthy: summary.healthy,
+                      healthy: summary.healthy + summary.silent,
                       total: summary.total
                     })
                   }
@@ -3388,6 +3474,14 @@ function StudioLeavesModal({
                           }
                         )
                       ] }),
+                      activeDescription ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "p",
+                        {
+                          className: "ivory-leaves-inspector-desc",
+                          "data-testid": "ivory-leaves-inspector-desc",
+                          children: activeDescription
+                        }
+                      ) : null,
                       activeSnapshot?.summary ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
                         "p",
                         {
@@ -4139,6 +4233,14 @@ function buildGithubIssueUrl(input) {
     MAX_REPORT_LINK_CHARS
   );
 }
+function buildPlainReportText(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const body = buildReportBody(input);
+  return `To: ${SUPPORT_EMAIL}
+Subject: [Ivory Tower] ${title}
+
+${body}`;
+}
 function buildSupportMailtoUrl(input) {
   const title = sanitizeLine(input.title) || "Issue report";
   const subject = `[Ivory Tower] ${title}`;
@@ -4268,6 +4370,7 @@ function createStatusBar(ctx, deskStore) {
     const [attachScreenshot, setAttachScreenshot] = (0, import_react7.useState)(true);
     const [reportBusy, setReportBusy] = (0, import_react7.useState)(false);
     const [reportDone, setReportDone] = (0, import_react7.useState)(false);
+    const [reportCopied, setReportCopied] = (0, import_react7.useState)(false);
     const [reportError, setReportError] = (0, import_react7.useState)(null);
     const [submittedReport, setSubmittedReport] = (0, import_react7.useState)(null);
     const prevOrganRef = (0, import_react7.useRef)(null);
@@ -4384,6 +4487,7 @@ function createStatusBar(ctx, deskStore) {
     const openReportModal = () => {
       setReportOpen(true);
       setReportDone(false);
+      setReportCopied(false);
       setReportError(null);
       setSubmittedReport(null);
       setReportTitle("");
@@ -4519,6 +4623,23 @@ function createStatusBar(ctx, deskStore) {
       if (typeof window !== "undefined" && window.location) {
         window.location.href = url;
       }
+    };
+    const handleCopyReportText = () => {
+      if (!submittedReport) return;
+      const text = buildPlainReportText({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || void 0,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName
+      });
+      void globalThis.navigator?.clipboard?.writeText?.(text).then(() => {
+        setReportCopied(true);
+        setTimeout(() => setReportCopied(false), 2e3);
+      }).catch(() => {
+      });
     };
     const handleRevealReportFolder = () => {
       if (typeof globalThis.fetch !== "function") return;
@@ -4794,12 +4915,23 @@ function createStatusBar(ctx, deskStore) {
                   {
                     type: "button",
                     className: "ivory-btn",
+                    "data-testid": "ivory-report-copy-btn",
+                    onClick: handleCopyReportText,
+                    children: reportCopied ? translate(locale, "reportIssueCopied") : translate(locale, "reportIssueCopyText")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
                     "data-testid": "ivory-report-reveal-btn",
                     onClick: handleRevealReportFolder,
                     children: translate(locale, "reportIssueOpenFolder")
                   }
                 )
-              ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "ivory-report-email-hint", "data-testid": "ivory-report-email-hint", children: translate(locale, "reportIssueEmailHint", { email: SUPPORT_EMAIL }) })
             ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueTitleField"),

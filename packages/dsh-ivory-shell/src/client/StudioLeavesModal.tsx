@@ -62,6 +62,14 @@ export function getLeafWashStyle(status: StudioLeafHealthStatus | null): LeafWas
       veinStroke: 'var(--ivory-leaf-healthy)',
     }
   }
+  if (status === 'silent') {
+    return {
+      fill: 'var(--ivory-leaf-silent)',
+      fillOpacity: 0.26,
+      stroke: 'var(--ivory-leaf-silent)',
+      veinStroke: 'var(--ivory-leaf-silent)',
+    }
+  }
   if (status === 'degraded') {
     return {
       fill: 'var(--ivory-leaf-degraded)',
@@ -325,6 +333,16 @@ export function StudioLeavesModal({
   const activeDescriptor =
     descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null
   const activeSnapshot = activeDescriptor ? snapshotsById[activeDescriptor.id] ?? null : null
+  const activeDescription = activeDescriptor
+    ? resolveDescriptorLabel(
+        locale,
+        {
+          label: activeDescriptor.description,
+          labelKey: activeDescriptor.descriptionKey,
+        },
+        '',
+      )
+    : ''
 
   const applyControlValue = async (
     descriptor: StudioLeafDescriptor,
@@ -543,7 +561,7 @@ export function StudioLeavesModal({
                 data-status={summary.overall}
               >
                 {translate(locale, 'leavesSummaryHealthy', {
-                  healthy: summary.healthy,
+                  healthy: summary.healthy + summary.silent,
                   total: summary.total,
                 })}
               </span>
@@ -589,6 +607,15 @@ export function StudioLeavesModal({
                       : translate(locale, 'leavesStatusChecking')}
                   </span>
                 </div>
+
+                {activeDescription ? (
+                  <p
+                    className="ivory-leaves-inspector-desc"
+                    data-testid="ivory-leaves-inspector-desc"
+                  >
+                    {activeDescription}
+                  </p>
+                ) : null}
 
                 {activeSnapshot?.summary ? (
                   <p

@@ -54,8 +54,12 @@ interface WorkspaceRegistryPeerLike {
   list?(): ReadonlyArray<{ readonly path?: string; readonly cwd?: string }>
 }
 
-export function apply(ctx: Context): void {
+export function apply(
+  ctx: Context,
+  rawConfig?: { readonly enabled?: boolean; readonly modeFilePath?: string | null },
+): void {
   try {
+    const effectiveConfig = rawConfig ?? safeGet<{ readonly enabled?: boolean; readonly modeFilePath?: string | null }>(ctx, 'config')
     let galleyRef: ObserverGalleyPeer | undefined
     let fundusRef: ObserverFundusPeer | undefined
     let ivoryShellRef: IvoryShellPeerLike | undefined
@@ -80,6 +84,14 @@ export function apply(ctx: Context): void {
     const service = createMorgueService({
       getGalley,
       noteObservedCwd,
+      ...(typeof effectiveConfig?.enabled === 'boolean'
+        ? { initialEnabled: effectiveConfig.enabled }
+        : {}),
+      ...(effectiveConfig?.modeFilePath !== undefined
+        ? { modeFilePath: effectiveConfig.modeFilePath }
+        : typeof effectiveConfig?.enabled === 'boolean'
+          ? { modeFilePath: null }
+          : {}),
       onError: (msg) => {
         ctx.logger?.(PLUGIN)?.warn?.('morgue ledger warning: %s', msg)
       },
@@ -197,6 +209,13 @@ export function apply(ctx: Context): void {
         handler: http.handleCertificate,
       })
       innerCtx.effect(() => uCert, 'morgue: route /api/morgue/certificate')
+
+      const uMode = webServer.register({
+        kind: 'exact',
+        path: API_ROUTES.MODE,
+        handler: http.handleMode,
+      })
+      innerCtx.effect(() => uMode, 'morgue: route /api/morgue/mode')
     })
 
     ctx.logger?.(PLUGIN)?.debug?.('%s@%s mounted', PLUGIN, VERSION)

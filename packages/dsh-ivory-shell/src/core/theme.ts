@@ -19,6 +19,8 @@ export const IVORY_PALETTE = Object.freeze({
   verifiedSoft: Object.freeze<ThemeTokenPair>({ light: '#E8F0EB', dark: '#1F3327' }),
   amber: Object.freeze<ThemeTokenPair>({ light: '#945800', dark: '#E5A446' }),
   amberSoft: Object.freeze<ThemeTokenPair>({ light: '#F7EFE0', dark: '#382B18' }),
+  silent: Object.freeze<ThemeTokenPair>({ light: '#3D6A73', dark: '#6FA9B5' }),
+  silentSoft: Object.freeze<ThemeTokenPair>({ light: '#E6F0F2', dark: '#1D3035' }),
 } as const)
 
 export const IVORY_THEME_TOKENS: Readonly<Record<string, ThemeTokenPair>> = Object.freeze({
@@ -69,7 +71,10 @@ export function buildIvoryStylesheet(): string {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-silent: ${IVORY_PALETTE.silent.light};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.light};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.light};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
@@ -94,7 +99,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-silent: ${IVORY_PALETTE.silent.dark};
+  --ivory-silent-soft: ${IVORY_PALETTE.silentSoft.dark};
   --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-silent: ${IVORY_PALETTE.silent.dark};
   --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
   --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
   --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
@@ -685,7 +693,13 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.ivory-report-email-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
 }
 
 /* ── 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) — Zero-Fork CSS Grid Swap ── */
@@ -1081,6 +1095,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   margin-top: 2px;
 }
 
+.ivory-leaves-inspector-desc {
+  margin: -2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
+
 .ivory-leaves-inspector-summary {
   margin: -4px 0 0;
   font-size: 12px;
@@ -1120,8 +1141,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   color: var(--ivory-correction);
 }
 
-.ivory-leaf-badge[data-status="paused"],
 .ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-silent);
+  background: var(--ivory-silent-soft);
+  color: var(--ivory-silent);
+}
+
+.ivory-leaf-badge[data-status="paused"] {
   border-color: var(--ivory-line-strong);
   background: var(--ivory-desk);
   color: var(--ivory-ink-muted);

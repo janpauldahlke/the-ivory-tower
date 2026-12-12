@@ -99,6 +99,7 @@ export {
   scrubReportText,
   buildGithubIssueUrl,
   buildSupportMailtoUrl,
+  buildPlainReportText,
   type ReportLinkInput,
 } from './reportLinks.ts'
 

@@ -6,7 +6,12 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { URL } from 'node:url'
-import { sendJson, type ObserverErrorSnapshot } from 'the-ivory-tower/host-kit'
+import {
+  JsonBodyError,
+  readJsonBody,
+  sendJson,
+  type ObserverErrorSnapshot,
+} from 'the-ivory-tower/host-kit'
 import {
   API_ROUTES,
   type MorgueServiceLike,
@@ -68,7 +73,36 @@ export function createMorgueHttpHandlers(deps: MorgueHttpDeps) {
       return
     }
     const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null }
-    sendJson(res, 200, { ...probeHealth(), ...obs })
+    const enabled = deps.service.isEnabled?.() ?? true
+    sendJson(res, 200, { ...probeHealth(), enabled, ...obs })
+  }
+
+  async function handleMode(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { ok: false, code: 'MORGUE_METHOD_NOT_ALLOWED', message: 'POST required' })
+      return
+    }
+    let body: Record<string, unknown>
+    try {
+      body = await readJsonBody(req, { maxBytes: 16 * 1024 })
+    } catch (err) {
+      if (err instanceof JsonBodyError) {
+        sendJson(res, err.statusCode, { ok: false, code: err.code, message: err.message })
+        return
+      }
+      sendJson(res, 400, { ok: false, code: 'MORGUE_INVALID_JSON', message: 'Invalid JSON body' })
+      return
+    }
+    if (typeof body.enabled !== 'boolean') {
+      sendJson(res, 400, {
+        ok: false,
+        code: 'MORGUE_INVALID_MODE',
+        message: 'Field "enabled" (boolean) is required',
+      })
+      return
+    }
+    const enabled = deps.service.setEnabled ? deps.service.setEnabled(body.enabled) : body.enabled
+    sendJson(res, 200, { ok: true, enabled })
   }
 
   function handleReplay(req: IncomingMessage, res: ServerResponse): void {
@@ -177,6 +211,7 @@ export function createMorgueHttpHandlers(deps: MorgueHttpDeps) {
   return Object.freeze({
     routes: API_ROUTES,
     handleHealth,
+    handleMode,
     handleReplay,
     handleCertificate,
   })

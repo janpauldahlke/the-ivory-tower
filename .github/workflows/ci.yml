@@ -44,7 +44,7 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run umbrella tests, workspace build, conformance gate & all 10 package suites
+      - name: Run umbrella tests, desktop unit tests, workspace build, conformance gate & all 11 package suites
         run: pnpm run ci
 
       - name: Verify zero uncommitted bundle drift in packages/*/lib

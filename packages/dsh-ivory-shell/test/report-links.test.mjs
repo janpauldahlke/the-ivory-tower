@@ -9,6 +9,7 @@ import {
   MAX_REPORT_LINK_CHARS,
   scrubReportText,
   buildGithubIssueUrl,
+  buildPlainReportText,
   buildSupportMailtoUrl,
 } from '../lib/core.mjs'
 
@@ -99,6 +100,16 @@ describe('Track C Tier 1 — Pure browser-safe report link helpers', () => {
     assert.doesNotMatch(body, /xyz987654/)
     assert.match(body, /Platform: linux \(x64\)/)
     assert.match(body, /_diagnostics\/issue-2026-12-12-crash/)
+
+    const plain = buildPlainReportText({
+      title: 'Crash on start',
+      summary: 'Token Bearer topsecret987654321 leaked',
+      platform: 'linux',
+      arch: 'x64',
+      bundleName: 'issue-2026-12-12-crash',
+    })
+    assert.match(plain, /^To: support@the-ivory-tower\.app\nSubject: \[Ivory Tower\] Crash on start/)
+    assert.doesNotMatch(plain, /topsecret987654321/)
   })
 
   it('strictly enforces <= 1800 char cap even on huge ASCII and multi-byte Unicode inputs', () => {

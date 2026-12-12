@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="https://the-ivory-tower.app"><strong>Website &amp; Video Demos</strong></a> ·
-  <a href="#download-desktop-app-v029"><strong>Download (macOS · Linux · Windows)</strong></a> ·
+  <a href="#download-desktop-app-v030"><strong>Download (macOS · Linux · Windows)</strong></a> ·
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#architecture-overview">Architecture</a> ·
   <a href="#the-monorepo-packages">Packages</a> ·
@@ -59,7 +59,7 @@ Standard AI chat interfaces treat serious writing, teaching, and research like d
 ```mermaid
 flowchart TB
     subgraph Shell["Shell & Desktop Layer (Zero Upstream Fork)"]
-        DESK["apps/ivory-desktop (Electron 44)<br/>+ dsh-ivory-shell (Paper Theme · Course Shelf · Start Desk)"]
+        DESK["apps/ivory-desktop (Electron 44 · Update Notifier · EN/DE i18n)<br/>+ dsh-ivory-shell (Paper Theme · Course Shelf · Plane 3 Tower · Tier-1 Reporting)"]
     end
 
     subgraph Control["Control & Context Pipeline (91%+ KV-Cache Hit)"]
@@ -127,17 +127,17 @@ All `11` runtime Studio modules and `1` shared build-tooling package live togeth
 
 ## Quickstart
 
-### Download Desktop App (`v0.2.9`)
+### Download Desktop App (`v0.3.0`)
 
 Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/latest) — no Node.js, Python, or CLI required:
 
 | Platform | Installer | Direct Download |
 |---|---|---|
-| **macOS** (Apple Silicon M1–M4) | `.dmg` | [IvoryTower-0.2.9-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-mac-arm64.dmg) |
-| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.2.9-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-x86_64.AppImage) · [IvoryTower-0.2.9-linux-amd64.deb](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-amd64.deb) |
-| **Windows** (Windows 10 & 11, x64) | `.exe` | [IvoryTower-0.2.9-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-win-x64.exe) |
+| **macOS** (Apple Silicon M1–M4) | `.dmg` | [IvoryTower-0.3.0-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-mac-arm64.dmg) |
+| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.3.0-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-linux-x86_64.AppImage) · [IvoryTower-0.3.0-linux-amd64.deb](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-linux-amd64.deb) |
+| **Windows** (Windows 10 & 11, x64) | `.exe` | [IvoryTower-0.3.0-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-win-x64.exe) |
 
-Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
+Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
 
 ### Run the Full Studio From This Monorepo
 
@@ -151,13 +151,14 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.9`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.3.0`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules (plus headless MIT `dsh-cache-pilot@0.1.1`) into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 11 Studio module tarballs
 pnpm run desktop:dev           # launch standalone Electron window directly (~2s)
-pnpm run desktop:smoke         # headless 6-module live boot & HTTP verification
+pnpm run desktop:smoke         # headless 8-module live boot & HTTP verification
 pnpm run desktop:e2e           # 5-gate Playwright Electron E2E smoke (<20s; mandatory pre-release gate)
+pnpm run desktop:e2e:extended  # 4-journey Sprint 3 & Track C Playwright UI suite (pre-release)
 pnpm run desktop:package:linux # build static-FUSE3 IvoryTower-*.AppImage & .deb
 ```
 
@@ -192,7 +193,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.9`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.3.0`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.echo`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `11`-module Studio manifest:
 

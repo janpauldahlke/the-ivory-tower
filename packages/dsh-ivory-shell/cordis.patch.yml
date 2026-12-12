@@ -92,6 +92,12 @@
 - id: ui-workflow-run
   disabled: true
 
+# Keep standalone MIT dsh-cache-pilot headless by default (Desk Protection Law:
+# zero telemetry pill under the Paper composer; inspect/toggle via Plane 3 Tower Drawer).
+- id: dsh-cache-pilot
+  config:
+    uiMode: headless
+
 # Enable lazy in-memory SQLite FTS session search on first query.
 - id: session-query-sqlite
   config:

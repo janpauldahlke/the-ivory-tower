@@ -1,0 +1,3 @@
+# Hide esbuild-compiled dual-face plugin artifacts from GitHub PR diffs & language stats
+# (still committed for zero-build git/tarball parity).
+packages/*/lib/** linguist-generated=true

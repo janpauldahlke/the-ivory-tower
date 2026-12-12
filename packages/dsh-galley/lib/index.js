@@ -6304,6 +6304,15 @@ function normalizeSlotInput(rawSlot) {
   }
   return rawSlot;
 }
+function isRawAbsoluteAssetPath(rawPath) {
+  if (typeof rawPath !== "string") return false;
+  const p = rawPath.trim();
+  if (!p) return false;
+  return p.startsWith("/") || p.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(p) || /^\$(?:DSH_HOME|HOME)\b/.test(p) || /^~[\\/]/.test(p);
+}
+function rawAbsoluteAssetPathHint(rawPath) {
+  return `Raw host path "${rawPath}" cannot be referenced directly in slot.asset; stage the image first via studio_call_tool(name="fundus_stage_media", args={ sourceId: "src-...", insertBlock: true }) so Galley copies it into packet assets.`;
+}
 function validateSlot(slot) {
   if (!slot || typeof slot !== "object") return "invalid_slot";
   if (slot.mode === "full" && slot.asset) return "invalid_slot";
@@ -6738,6 +6747,13 @@ function buildBlock(packet, raw, origin, opts) {
   }
   if (slot.asset) {
     if (!(packet.assets && slot.asset.id in packet.assets)) {
+      if (isRawAbsoluteAssetPath(slot.asset.path)) {
+        return {
+          block: null,
+          error: "asset_not_found",
+          message: rawAbsoluteAssetPathHint(slot.asset.path)
+        };
+      }
       return {
         block: null,
         error: "asset_not_found",
@@ -7018,6 +7034,11 @@ function resolveOpenAssetPayload(deps, a) {
       }
     };
   }
+  if (isRawAbsoluteAssetPath(rawInputPath)) {
+    return {
+      error: rawAbsoluteAssetPathHint(rawInputPath)
+    };
+  }
   const fallbackBytes = Buffer.alloc(Math.max(0, a.size ?? 0));
   return {
     bytes: fallbackBytes,
@@ -7126,6 +7147,9 @@ async function galleyOpen(deps, args) {
     const preparedAssets = [];
     for (const a of args.assets ?? []) {
       const prepared = resolveOpenAssetPayload(deps, a);
+      if (prepared.error) {
+        return fail(Err.INVALID_PARAMS, prepared.error);
+      }
       preparedAssets.push(prepared);
       if (Object.keys(packet.assets).length < 20 || a.id in packet.assets) {
         packet.assets[a.id] = prepared.meta;
@@ -7569,6 +7593,15 @@ function planAndSimulateBlockOp(working, sub, ctx) {
         } else {
           const sErr = validateSlot(proposedPatch.slot);
           if (sErr) return { kind: "fail", failure: fail(toStoreCode(sErr), "invalid slot") };
+          const pSlot = proposedPatch.slot;
+          if (pSlot.asset && !(working.assets && pSlot.asset.id in working.assets)) {
+            if (isRawAbsoluteAssetPath(pSlot.asset.path)) {
+              return {
+                kind: "fail",
+                failure: fail(Err.ASSET_NOT_FOUND, rawAbsoluteAssetPathHint(pSlot.asset.path))
+              };
+            }
+          }
         }
       }
       if ("pageBreakBefore" in proposedPatch) {
@@ -7746,6 +7779,9 @@ function planAndSimulateBlockOp(working, sub, ctx) {
             }
             if (slotVal.asset) {
               if (!(p.assets && slotVal.asset.id in p.assets)) {
+                if (isRawAbsoluteAssetPath(slotVal.asset.path)) {
+                  throw new StoreError("asset_not_found", rawAbsoluteAssetPathHint(slotVal.asset.path));
+                }
                 throw new StoreError(
                   "asset_not_found",
                   `Asset "${slotVal.asset.id}" is not staged in packet ${p.id}; stage media first via fundus_stage_media or plates_render.`

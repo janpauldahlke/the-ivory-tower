@@ -85,6 +85,9 @@ var EN_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Saved folder",
   reportIssueOpenGithub: "Open GitHub Issue",
   reportIssueSendEmail: "Send via Email",
+  reportIssueCopyText: "Copy report",
+  reportIssueCopied: "Copied \u2713",
+  reportIssueEmailHint: "Webmail? Copy and paste to {email}.",
   reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
@@ -112,8 +115,8 @@ var EN_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Healthy",
   leavesStatusDegraded: "Degraded",
   leavesStatusFault: "Fault",
-  leavesStatusPaused: "Paused",
-  leavesStatusSilent: "Silent",
+  leavesStatusPaused: "Off",
+  leavesStatusSilent: "Active (background)",
   leavesStatusChecking: "Checking\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Observer errors",
@@ -121,7 +124,7 @@ var EN_MESSAGES = Object.freeze({
   leavesControlLabel: "Runtime mode",
   leavesOpenTabAction: "Open",
   leavesSelectPrompt: "Select any node on the branch to inspect details.",
-  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leavesSummaryHealthy: "{healthy}/{total} active",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Galley",
@@ -130,11 +133,20 @@ var EN_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Paper workspace, course shelf, start desk, and local issue reporting.",
+  leafDescRegisseur: "Switches between Plan, Build, and Review while keeping your workspace tidy.",
+  leafDescGalley: "Live page editor that protects your edits and exports clean PDF and Word files.",
+  leafDescFundus: "Your local library of documents and images with word-for-word quote checking.",
+  leafDescPlates: "Creates clean, printable timelines, charts, diagrams, and exercises.",
+  leafDescMorgue: "Keeps a local change and source history to help you document human review and EU AI Act transparency. Turn off anytime for personal or creative projects.",
+  leafDescEcho: "Remembers your preferred course style and habits across sessions (optional).",
+  leafDescCachePilot: "Keeps long sessions responsive and cost-efficient in the background.",
   leafControlOff: "Off",
+  leafControlOn: "On",
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
-  leafControlHeadless: "Headless",
-  leafControlPill: "Pill",
+  leafControlHeadless: "Background",
+  leafControlPill: "Chat pill",
   leavesCheckUpdatesAction: "Check for updates",
   leavesUpdateChecking: "Checking\u2026",
   leavesUpdateUpToDate: "Up to date",
@@ -210,6 +222,9 @@ var DE_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Gespeicherter Ordner",
   reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
   reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueCopyText: "Bericht kopieren",
+  reportIssueCopied: "Kopiert \u2713",
+  reportIssueEmailHint: "Webmail? Kopieren und an {email} senden.",
   reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
@@ -237,8 +252,8 @@ var DE_MESSAGES = Object.freeze({
   leavesStatusHealthy: "Gesund",
   leavesStatusDegraded: "Eingeschr\xE4nkt",
   leavesStatusFault: "Fehler",
-  leavesStatusPaused: "Pausiert",
-  leavesStatusSilent: "Leise",
+  leavesStatusPaused: "Aus",
+  leavesStatusSilent: "Aktiv (Hintergrund)",
   leavesStatusChecking: "Pr\xFCft\u2026",
   leavesVersionLabel: "Version",
   leavesObserverErrorsLabel: "Beobachterfehler",
@@ -246,7 +261,7 @@ var DE_MESSAGES = Object.freeze({
   leavesControlLabel: "Laufzeitmodus",
   leavesOpenTabAction: "\xD6ffnen",
   leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
-  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leavesSummaryHealthy: "{healthy}/{total} aktiv",
   leafIvoryShell: "Ivory Shell",
   leafRegisseur: "Regisseur",
   leafGalley: "Setzerei",
@@ -255,11 +270,20 @@ var DE_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Papier-Arbeitsfl\xE4che, Kurs-Regal, Schreibtisch und lokale Fehlerberichte.",
+  leafDescRegisseur: "Wechselt zwischen Planen, Schreiben und Pr\xFCfen und sch\xFCtzt deinen Arbeitsbereich.",
+  leafDescGalley: "Live-Seitenbearbeitung mit \xC4nderungsschutz sowie PDF- und Word-Export.",
+  leafDescFundus: "Deine lokale Bibliothek f\xFCr Dokumente und Bilder mit wortgetreuer Zitatpr\xFCfung.",
+  leafDescPlates: "Erstellt druckfertige Zeitstrahlen, Diagramme, Schaubilder und Aufgaben.",
+  leafDescMorgue: "F\xFChrt lokal ein \xC4nderungs- und Quellenprotokoll, damit du menschliche Pr\xFCfung und EU-AI-Act-Transparenz nachvollziehbar belegen kannst. F\xFCr private oder kreative Projekte jederzeit abschaltbar.",
+  leafDescEcho: "Merkt sich auf Wunsch deinen Kursstil und deine Vorlieben \xFCber Sitzungen hinweg.",
+  leafDescCachePilot: "H\xE4lt lange Gespr\xE4che im Hintergrund fl\xFCssig und kostensparend.",
   leafControlOff: "Aus",
+  leafControlOn: "An",
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
-  leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt",
+  leafControlHeadless: "Im Hintergrund",
+  leafControlPill: "Chat-Anzeige",
   leavesCheckUpdatesAction: "Nach Updates suchen",
   leavesUpdateChecking: "Pr\xFCft\u2026",
   leavesUpdateUpToDate: "Aktuell",
@@ -630,51 +654,51 @@ var CourseStore = class {
 // src/core/desk.ts
 var BUILTIN_STARTER_CARDS = Object.freeze([
   Object.freeze({
-    id: "worksheet-handout",
+    id: "draft-page",
     order: 10,
     title: Object.freeze({
-      en: "Structured Worksheet or Handout",
-      de: "Strukturiertes Arbeitsblatt oder Handout"
+      en: "Draft a page",
+      de: "Seite entwerfen"
     }),
     description: Object.freeze({
-      en: "Draft a print-ready handout with clear tasks, source excerpts, and a strict page budget.",
-      de: "Entwirf ein druckfertiges Arbeitsblatt mit klaren Aufgaben, Quellenausz\xFCgen und festem Seitenbudget."
+      en: "Co-author a structured document on live pages.",
+      de: "Ein strukturiertes Dokument live auf der Seite entwerfen."
     }),
     prompt: Object.freeze({
-      en: "Let us create a print-ready worksheet or handout in Galley. Ask me briefly for the topic, audience, and target page count, then open a structured packet.",
-      de: "Lass uns ein druckfertiges Arbeitsblatt oder Handout in Galley erstellen. Frage mich kurz nach Thema, Lerngruppe und Zielseitenzahl und \xF6ffne dann ein strukturiertes Dokument."
+      en: "Let us draft a structured document in Galley. Ask me briefly for the topic, audience, and target page count, then open a clean packet.",
+      de: "Lass uns ein strukturiertes Dokument in der Setzerei entwerfen. Frage mich kurz nach Thema, Zielgruppe und Zielseitenzahl und \xF6ffne dann ein sauberes Dokument."
     })
   }),
   Object.freeze({
-    id: "unit-sequence",
+    id: "research-verify",
     order: 20,
     title: Object.freeze({
-      en: "Curriculum Sequence & Rubric",
-      de: "Unterrichtsreihe & Erwartungshorizont"
+      en: "Research & verify",
+      de: "Recherchieren & pr\xFCfen"
     }),
     description: Object.freeze({
-      en: "Outline a coherent multi-session sequence with learning goals, progression, and assessment criteria.",
-      de: "Plane eine stimmige Sequenz mit Lernzielen, Progression und transparenten Bewertungskriterien."
+      en: "Gather web sources into your library and quote verbatim.",
+      de: "Quellen in den Fundus holen und wortgetreu belegen."
     }),
     prompt: Object.freeze({
-      en: "Help me plan a coherent curriculum sequence and rubric. Ask me about the subject, timeframe, and core competencies we want to build.",
-      de: "Hilf mir, eine stimmige Unterrichtsreihe samt Erwartungshorizont zu planen. Frage mich nach Thema, Zeitrahmen und den zentralen Kompetenzen."
+      en: "Help me research a topic with verified sources. Ask me for the research question, run a focused web mission, and save the key passages into Fundus.",
+      de: "Hilf mir bei einer gepr\xFCften Recherche. Frage mich nach der Leitfrage, starte eine gezielte Web-Mission und sichere die wichtigsten Passagen im Fundus."
     })
   }),
   Object.freeze({
-    id: "source-dossier",
+    id: "organize-dossier",
     order: 30,
     title: Object.freeze({
-      en: "Source Dossier & Brief",
-      de: "Quellendossier & Analysebrief"
+      en: "Notes & figures",
+      de: "Notizen & Grafiken"
     }),
     description: Object.freeze({
-      en: "Synthesize primary passages, verify citations, and assemble an annotated briefing packet.",
-      de: "f\xFChre Prim\xE4rquellen zusammen, pr\xFCfe Belege und erstelle ein kommentiertes Dossier.".replace(/^f/, "F")
+      en: "Turn documents or data into briefs, timelines, and charts.",
+      de: "Unterlagen oder Daten in Dossiers, Zeitstrahlen und Diagramme \xFCberf\xFChren."
     }),
     prompt: Object.freeze({
-      en: "Let us assemble a verified source dossier. Ask me which primary sources or research question we are investigating, then structure the dossier in Galley.",
-      de: "Lass uns ein gepr\xFCftes Quellendossier zusammenstellen. Frage mich nach den Prim\xE4rquellen oder der Leitfrage und strukturiere anschlie\xDFend das Dossier in Galley."
+      en: "Let us turn existing notes, sources, or data into a clear dossier with crisp vector figures. Ask me what material we are starting from.",
+      de: "Lass uns vorhandene Notizen, Quellen oder Daten in ein klares Dossier mit pr\xE4zisen Vektorgrafiken \xFCberf\xFChren. Frage mich, womit wir starten."
     })
   })
 ]);
@@ -764,11 +788,11 @@ function resolveStarterCards(params) {
   if (galley && typeof galley.listTemplates === "function") {
     try {
       const templates = galley.listTemplates(cwd ?? void 0) ?? [];
-      const customTemplates = templates.filter(
-        (tpl) => tpl && (tpl.source === "plugin" || tpl.source === "workspace")
+      const workspaceTemplates = templates.filter(
+        (tpl) => tpl && tpl.source === "workspace"
       );
-      if (customTemplates.length > 0) {
-        return customTemplates.slice(0, 3).map(
+      if (workspaceTemplates.length > 0) {
+        return workspaceTemplates.slice(0, 3).map(
           (tpl, index) => Object.freeze({
             id: `template-${tpl.id}`,
             templateId: tpl.id,
@@ -778,8 +802,8 @@ function resolveStarterCards(params) {
               de: tpl.title
             }),
             description: Object.freeze({
-              en: tpl.description ?? "Structured Galley template ready for co-authoring.",
-              de: tpl.description ?? "Strukturierte Galley-Vorlage zum gemeinsamen Entwerfen."
+              en: tpl.description ?? "Saved workspace template.",
+              de: tpl.description ?? "Gespeicherte Vorlage dieses Bereichs."
             }),
             prompt: Object.freeze({
               en: `Open a new Galley document using the "${tpl.title}" (${tpl.id}) template and help me draft it.`,
@@ -858,7 +882,9 @@ var IVORY_PALETTE = Object.freeze({
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
   verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
   amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
-  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" }),
+  silent: Object.freeze({ light: "#3D6A73", dark: "#6FA9B5" }),
+  silentSoft: Object.freeze({ light: "#E6F0F2", dark: "#1D3035" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -1389,6 +1415,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-ivory-shell",
     group: "spine",
     labelKey: "leafIvoryShell",
+    descriptionKey: "leafDescIvoryShell",
     healthEndpoint: "/api/ivory-shell/status",
     tabKind: null,
     control: null
@@ -1397,6 +1424,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-regisseur",
     group: "spine",
     labelKey: "leafRegisseur",
+    descriptionKey: "leafDescRegisseur",
     healthEndpoint: "/api/regisseur/health",
     tabKind: null,
     control: null
@@ -1405,6 +1433,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-galley",
     group: "spine",
     labelKey: "leafGalley",
+    descriptionKey: "leafDescGalley",
     healthEndpoint: "/api/galley/health",
     tabKind: "galley",
     control: null
@@ -1414,6 +1443,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-fundus",
     group: "leaf",
     labelKey: "leafFundus",
+    descriptionKey: "leafDescFundus",
     healthEndpoint: "/api/fundus/health",
     tabKind: "fundus",
     control: null
@@ -1422,6 +1452,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-plates",
     group: "leaf",
     labelKey: "leafPlates",
+    descriptionKey: "leafDescPlates",
     healthEndpoint: "/api/plates/health",
     tabKind: "plates",
     control: null
@@ -1430,16 +1461,29 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-morgue",
     group: "leaf",
     labelKey: "leafMorgue",
+    descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
-    control: null
+    backgroundOnly: true,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/morgue/mode",
+      field: "enabled",
+      valueKey: "enabled",
+      options: Object.freeze([
+        Object.freeze({ value: false, labelKey: "leafControlOff" }),
+        Object.freeze({ value: true, labelKey: "leafControlOn" })
+      ])
+    })
   }),
   Object.freeze({
     id: "dsh-echo",
     group: "leaf",
     labelKey: "leafEcho",
+    descriptionKey: "leafDescEcho",
     healthEndpoint: "/api/echo/health",
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: "select",
       endpoint: "/api/echo/mode",
@@ -1456,6 +1500,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-cache-pilot",
     group: "leaf",
     labelKey: "leafCachePilot",
+    descriptionKey: "leafDescCachePilot",
     healthEndpoint: "/api/cache-pilot/health",
     tabKind: null,
     control: Object.freeze({
@@ -1464,6 +1509,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
       field: "uiMode",
       valueKey: "uiMode",
       options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
         Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
         Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
         Object.freeze({ value: "full", labelKey: "leafControlFull" })

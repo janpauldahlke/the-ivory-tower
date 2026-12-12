@@ -24,9 +24,13 @@ export interface StudioLeafDescriptor {
   readonly group: 'spine' | 'leaf'
   readonly label?: { readonly en: string; readonly de?: string }
   readonly labelKey?: string
+  readonly description?: { readonly en: string; readonly de?: string }
+  readonly descriptionKey?: string
   readonly healthEndpoint: string
   /** Optional rightbar tab opened by "Open" action (e.g. 'galley', 'fundus', 'plates'). */
   readonly tabKind?: string | null
+  /** True when the leaf runs strictly in the background with no dedicated UI pane yet (renders Mist-Teal 'silent' when active). */
+  readonly backgroundOnly?: boolean
   readonly control?: StudioLeafControl | null
   /** Optional dotted JSON paths on /health fallback when `payload.summary` is absent. */
   readonly summaryFields?: readonly string[]
@@ -164,6 +168,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-ivory-shell',
     group: 'spine',
     labelKey: 'leafIvoryShell',
+    descriptionKey: 'leafDescIvoryShell',
     healthEndpoint: '/api/ivory-shell/status',
     tabKind: null,
     control: null,
@@ -172,6 +177,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-regisseur',
     group: 'spine',
     labelKey: 'leafRegisseur',
+    descriptionKey: 'leafDescRegisseur',
     healthEndpoint: '/api/regisseur/health',
     tabKind: null,
     control: null,
@@ -180,6 +186,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-galley',
     group: 'spine',
     labelKey: 'leafGalley',
+    descriptionKey: 'leafDescGalley',
     healthEndpoint: '/api/galley/health',
     tabKind: 'galley',
     control: null,
@@ -190,6 +197,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-fundus',
     group: 'leaf',
     labelKey: 'leafFundus',
+    descriptionKey: 'leafDescFundus',
     healthEndpoint: '/api/fundus/health',
     tabKind: 'fundus',
     control: null,
@@ -198,6 +206,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-plates',
     group: 'leaf',
     labelKey: 'leafPlates',
+    descriptionKey: 'leafDescPlates',
     healthEndpoint: '/api/plates/health',
     tabKind: 'plates',
     control: null,
@@ -206,16 +215,29 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-morgue',
     group: 'leaf',
     labelKey: 'leafMorgue',
+    descriptionKey: 'leafDescMorgue',
     healthEndpoint: '/api/morgue/health',
     tabKind: null,
-    control: null,
+    backgroundOnly: true,
+    control: Object.freeze({
+      kind: 'select',
+      endpoint: '/api/morgue/mode',
+      field: 'enabled',
+      valueKey: 'enabled',
+      options: Object.freeze([
+        Object.freeze({ value: false, labelKey: 'leafControlOff' }),
+        Object.freeze({ value: true, labelKey: 'leafControlOn' }),
+      ]),
+    }),
   }),
   Object.freeze({
     id: 'dsh-echo',
     group: 'leaf',
     labelKey: 'leafEcho',
+    descriptionKey: 'leafDescEcho',
     healthEndpoint: '/api/echo/health',
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: 'select',
       endpoint: '/api/echo/mode',
@@ -232,6 +254,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-cache-pilot',
     group: 'leaf',
     labelKey: 'leafCachePilot',
+    descriptionKey: 'leafDescCachePilot',
     healthEndpoint: '/api/cache-pilot/health',
     tabKind: null,
     control: Object.freeze({
@@ -240,6 +263,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
       field: 'uiMode',
       valueKey: 'uiMode',
       options: Object.freeze([
+        Object.freeze({ value: 'off', labelKey: 'leafControlOff' }),
         Object.freeze({ value: 'headless', labelKey: 'leafControlHeadless' }),
         Object.freeze({ value: 'pill', labelKey: 'leafControlPill' }),
         Object.freeze({ value: 'full', labelKey: 'leafControlFull' }),
@@ -371,7 +395,11 @@ export function deriveLeafStatus(
     return 'paused'
   }
 
-  if (controlVal === 'headless' || payload.uiMode === 'headless') {
+  if (
+    controlVal === 'headless' ||
+    payload.uiMode === 'headless' ||
+    descriptor?.backgroundOnly === true
+  ) {
     return 'silent'
   }
 

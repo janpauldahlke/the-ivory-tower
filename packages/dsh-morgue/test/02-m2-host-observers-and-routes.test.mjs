@@ -498,6 +498,25 @@ describe('dsh-morgue M2 — Cordis host observers, morgue_audit tail tool & /api
       const chainAfter = provided.morgue.verifyChain(courseDir)
       assert.equal(chainAfter.ok, true)
       assert.equal(chainAfter.entryCount, 1, 'duplicate BLOCK_COMMITTED from tools/result must be deduped')
+
+      // Opt-out toggle: setEnabled(false) pauses recording cleanly without corrupting existing ledger
+      assert.equal(provided.morgue.isEnabled(), true)
+      assert.equal(provided.morgue.setEnabled(false), false)
+      fakeCtx.emit('ivory:galley-action', {
+        cwd: courseDir,
+        sessionId: 's-media',
+        actor: 'human',
+        kind: 'block-committed',
+        packetId: 'p-media01',
+        rev: 2,
+        sheetId: 's1',
+        blockId: 'b2',
+        op: 'insert',
+      })
+      const chainWhileOff = provided.morgue.verifyChain(courseDir)
+      assert.equal(chainWhileOff.ok, true)
+      assert.equal(chainWhileOff.entryCount, 1, 'disabled Morgue must not append new ledger rows')
+      assert.equal(provided.morgue.setEnabled(true), true)
     } finally {
       for (const d of disposers.reverse()) d()
       rmSync(root, { recursive: true, force: true })
