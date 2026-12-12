@@ -69,6 +69,8 @@ var STRINGS = {
     importedMissionCount: "Imported {sources} source(s) from web mission(s)",
     insertIntoDoc: "+ Insert",
     insertedNotice: "Inserted into document ({assetId})",
+    insertedQuoteNotice: "Inserted quote into document",
+    noActiveDocNotice: "Open a document first to insert quotes or media.",
     citeInChat: "Cite",
     citeInChatTitle: "Cite in chat",
     copyQuote: "Copy",
@@ -122,6 +124,8 @@ var STRINGS = {
     importedMissionCount: "{sources} Quelle(n) aus Web-Mission(en) \xFCbernommen",
     insertIntoDoc: "+ Einf\xFCgen",
     insertedNotice: "In Dokument eingef\xFCgt ({assetId})",
+    insertedQuoteNotice: "Zitat ins Dokument eingef\xFCgt",
+    noActiveDocNotice: "\xD6ffne zuerst ein Dokument, um Zitate oder Medien einzuf\xFCgen.",
     citeInChat: "Zitieren",
     citeInChatTitle: "Im Chat zitieren",
     copyQuote: "Kopieren",
@@ -643,8 +647,11 @@ function SourceCard({
   isSearch,
   expanded,
   selectedTags,
+  canInsert = false,
+  busy = false,
   onToggleExpand,
-  onToggleTag
+  onToggleTag,
+  onInsertPassage
 }) {
   const [passages, setPassages] = (0, import_react3.useState)(null);
   const [loading, setLoading] = (0, import_react3.useState)(false);
@@ -764,6 +771,17 @@ function SourceCard({
                 /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dsh-fundus-passage-head", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsh-fundus-passage-loc", title: mp.id, children: mp.sectionHeading || mp.locator || "\u2014" }),
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "dsh-fundus-actions", children: [
+                    canInsert && onInsertPassage ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "dsh-fundus-btn",
+                        "data-testid": `fundus-insert-passage-${mp.id}`,
+                        disabled: busy,
+                        onClick: () => onInsertPassage(mp.id),
+                        children: t(locale, "insertIntoDoc")
+                      }
+                    ) : null,
                     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
                       "button",
                       {
@@ -813,6 +831,17 @@ function SourceCard({
                 /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dsh-fundus-passage-head", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsh-fundus-passage-loc", title: p.id, children: p.sectionHeading || `#${p.ordinal + 1}` }),
                   /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "dsh-fundus-actions", children: [
+                    canInsert && onInsertPassage ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "dsh-fundus-btn",
+                        "data-testid": `fundus-insert-passage-${p.id}`,
+                        disabled: busy,
+                        onClick: () => onInsertPassage(p.id),
+                        children: t(locale, "insertIntoDoc")
+                      }
+                    ) : null,
                     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
                       "button",
                       {
@@ -1215,12 +1244,42 @@ function FundusPane(props = {}) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json.ok === false) {
-        setNotice(json.message ?? `HTTP ${res.status}`);
+        setNotice(
+          json.code === "NO_ACTIVE_PACKET" ? t(locale, "noActiveDocNotice") : json.message ?? `HTTP ${res.status}`
+        );
       } else {
         setNotice(t(locale, "insertedNotice").replace("{assetId}", String(json.assetId ?? "a1")));
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Stage failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleInsertPassageIntoGalley = async (passageId) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/fundus/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          op: "insert_passage",
+          passageId,
+          ...resolvedCwd ? { cwd: resolvedCwd } : {},
+          ...cleanSessionId ? { sessionId: cleanSessionId } : {}
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        setNotice(
+          json.code === "NO_ACTIVE_PACKET" ? t(locale, "noActiveDocNotice") : json.message ?? `HTTP ${res.status}`
+        );
+      } else {
+        setNotice(t(locale, "insertedQuoteNotice"));
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Insert failed");
     } finally {
       setBusy(false);
     }
@@ -1494,8 +1553,11 @@ function FundusPane(props = {}) {
             isSearch,
             expanded: expandedId === item.sourceId,
             selectedTags,
+            canInsert: canInsertMedia,
+            busy,
             onToggleExpand: (sid) => setExpandedId((cur) => cur === sid ? null : sid),
-            onToggleTag: toggleTag
+            onToggleTag: toggleTag,
+            onInsertPassage: (pasId) => void handleInsertPassageIntoGalley(pasId)
           },
           item.sourceId
         )

@@ -28,8 +28,11 @@ export interface SourceCardProps {
   isSearch: boolean
   expanded: boolean
   selectedTags: readonly string[]
+  canInsert?: boolean
+  busy?: boolean
   onToggleExpand: (sourceId: string) => void
   onToggleTag: (tag: string) => void
+  onInsertPassage?: (passageId: string) => void
 }
 
 function formatShortDate(iso: string): string {
@@ -43,8 +46,11 @@ export function SourceCard({
   isSearch,
   expanded,
   selectedTags,
+  canInsert = false,
+  busy = false,
   onToggleExpand,
   onToggleTag,
+  onInsertPassage,
 }: SourceCardProps) {
   const [passages, setPassages] = useState<ExpandedPassage[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -185,6 +191,17 @@ export function SourceCard({
                         {mp.sectionHeading || mp.locator || '—'}
                       </span>
                       <span className="dsh-fundus-actions">
+                        {canInsert && onInsertPassage ? (
+                          <button
+                            type="button"
+                            className="dsh-fundus-btn"
+                            data-testid={`fundus-insert-passage-${mp.id}`}
+                            disabled={busy}
+                            onClick={() => onInsertPassage(mp.id)}
+                          >
+                            {t(locale, 'insertIntoDoc')}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="dsh-fundus-btn"
@@ -235,6 +252,17 @@ export function SourceCard({
                         {p.sectionHeading || `#${p.ordinal + 1}`}
                       </span>
                       <span className="dsh-fundus-actions">
+                        {canInsert && onInsertPassage ? (
+                          <button
+                            type="button"
+                            className="dsh-fundus-btn"
+                            data-testid={`fundus-insert-passage-${p.id}`}
+                            disabled={busy}
+                            onClick={() => onInsertPassage(p.id)}
+                          >
+                            {t(locale, 'insertIntoDoc')}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="dsh-fundus-btn"

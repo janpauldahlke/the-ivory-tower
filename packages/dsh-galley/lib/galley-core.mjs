@@ -3980,8 +3980,8 @@ var GalleyServiceRegistry = class {
     }
     return warnings;
   }
-  stageMedia(input) {
-    const { store, root } = getStoreForCwd(input.cwd);
+  stageMedia(input, onGalleyAction) {
+    const { store, root, cwd: resolvedCwd } = getStoreForCwd(input.cwd);
     const explicitPid = input.packetId?.trim() || null;
     const sid = input.sessionId?.trim() || null;
     const targetPacketId = explicitPid ?? (sid ? getSessionActivePacket(root, sid) : store.getActivePacket());
@@ -4051,7 +4051,8 @@ var GalleyServiceRegistry = class {
     const effectiveActor = input.actor === "human" ? "human" : "agent";
     let insertedBlockId = null;
     if (input.insertBlock === true) {
-      store.commit(
+      let committedSheetId = "";
+      const committed = store.commit(
         targetPacketId,
         null,
         (p) => {
@@ -4079,6 +4080,7 @@ var GalleyServiceRegistry = class {
           sh.blocks.push(block);
           p.nextBlockSeq += 1;
           insertedBlockId = id;
+          committedSheetId = targetSheetId;
           return id;
         },
         {
@@ -4086,6 +4088,20 @@ var GalleyServiceRegistry = class {
           note: () => `stageMedia insert ${insertedBlockId ?? "?"} (${assetId}) (${effectiveActor})`
         }
       );
+      try {
+        onGalleyAction?.({
+          cwd: resolvedCwd,
+          ...sid ? { sessionId: sid } : {},
+          actor: effectiveActor,
+          kind: "block-committed",
+          packetId: targetPacketId,
+          rev: committed.rev,
+          sheetId: committedSheetId,
+          blockId: insertedBlockId,
+          op: "insert"
+        });
+      } catch {
+      }
     }
     return {
       ok: true,
@@ -4098,6 +4114,171 @@ var GalleyServiceRegistry = class {
       insertedBlockId,
       recommendedSlot,
       recommendedBlock
+    };
+  }
+  insertBlock(input, onGalleyAction) {
+    const raw = input?.block;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, code: "INVALID_BLOCK", message: "insertBlock requires a block object" };
+    }
+    const validTypes = [
+      "header",
+      "heading",
+      "prose",
+      "source_text",
+      "task",
+      "table",
+      "callout",
+      "answer"
+    ];
+    const type = String(raw.type ?? "");
+    if (!validTypes.includes(type)) {
+      return {
+        ok: false,
+        code: "INVALID_BLOCK",
+        message: `Unknown block.type "${String(raw.type ?? "")}"`
+      };
+    }
+    const { store, root, cwd: resolvedCwd } = getStoreForCwd(input.cwd);
+    const explicitPid = input.packetId?.trim() || null;
+    const sid = input.sessionId?.trim() || null;
+    let targetPacketId = explicitPid;
+    if (!targetPacketId && sid) {
+      const sessionPid = getSessionActivePacket(root, sid);
+      if (sessionPid && store.load(sessionPid)) {
+        targetPacketId = sessionPid;
+      }
+    }
+    if (!targetPacketId) {
+      const activePid = store.getActivePacket();
+      if (activePid && store.load(activePid)) {
+        targetPacketId = activePid;
+      }
+    }
+    if (!targetPacketId) {
+      return {
+        ok: false,
+        code: "NO_ACTIVE_PACKET",
+        message: "no active Galley packet for this session (call galley_open first)"
+      };
+    }
+    if (!store.load(targetPacketId)) {
+      return {
+        ok: false,
+        code: "PACKET_NOT_FOUND",
+        message: `packet ${targetPacketId} not found`
+      };
+    }
+    let prov;
+    if (raw.provenance !== void 0 && raw.provenance !== null) {
+      const provRes = validateProvenance(raw.provenance);
+      if (provRes.error || !provRes.provenance) {
+        return {
+          ok: false,
+          code: "INVALID_BLOCK",
+          message: "invalid block provenance (sourceId required)"
+        };
+      }
+      prov = provRes.provenance;
+    }
+    const bodyInlines = typeof raw.body === "string" ? parseInlines(raw.body) : Array.isArray(raw.body) ? raw.body : [];
+    const slot = raw.slot && typeof raw.slot === "object" && !Array.isArray(raw.slot) && "mode" in raw.slot ? raw.slot : { mode: "full" };
+    const effectiveActor = input.actor === "human" ? "human" : "agent";
+    let insertedBlockId = "";
+    let committedSheetId = "";
+    const committed = store.commit(
+      targetPacketId,
+      null,
+      (p) => {
+        const targetSheetId = input.sheetId && p.sheets[input.sheetId] ? input.sheetId : p.sheetOrder[0];
+        const sh = p.sheets[targetSheetId];
+        if (!sh) throw new StoreError("invalid_op", `sheet ${targetSheetId} not found`);
+        const id = allocateBlockId(p);
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const base = {
+          id,
+          type,
+          hash: "",
+          dependsOn: [],
+          slot,
+          ...raw.pageBreakBefore === true ? { pageBreakBefore: true } : {},
+          ...prov ? { provenance: prov } : {},
+          origin: effectiveActor,
+          updatedAt: now,
+          stale: null
+        };
+        switch (type) {
+          case "source_text": {
+            if (typeof raw.title === "string" && raw.title.trim()) base.title = raw.title.trim();
+            base.body = bodyInlines;
+            if (raw.lineNumbers && typeof raw.lineNumbers === "object") {
+              base.lineNumbers = raw.lineNumbers;
+            }
+            break;
+          }
+          case "heading": {
+            base.level = raw.level === 2 || raw.level === 3 ? raw.level : 1;
+            base.numbered = Boolean(raw.numbered);
+            base.body = bodyInlines;
+            break;
+          }
+          case "callout": {
+            base.tone = raw.tone === "hint" || raw.tone === "warning" ? raw.tone : "info";
+            if (typeof raw.title === "string" && raw.title.trim()) base.title = raw.title.trim();
+            base.body = bodyInlines;
+            break;
+          }
+          case "header": {
+            const f = raw.fields && typeof raw.fields === "object" ? raw.fields : {};
+            base.fields = { ...f, titel: String(f.titel ?? f.title ?? "").trim() };
+            break;
+          }
+          case "table": {
+            base.headers = Array.isArray(raw.headers) ? raw.headers.map((h) => typeof h === "string" ? parseInlines(h) : h) : [];
+            base.rows = Array.isArray(raw.rows) ? raw.rows.map(
+              (r) => Array.isArray(r) ? r.map((c) => typeof c === "string" ? parseInlines(c) : c) : []
+            ) : [];
+            if (Array.isArray(raw.colWidths)) base.colWidths = raw.colWidths;
+            break;
+          }
+          default: {
+            base.body = bodyInlines;
+            break;
+          }
+        }
+        const block = base;
+        block.hash = hashBlock(block);
+        sh.blocks.push(block);
+        p.nextBlockSeq += 1;
+        insertedBlockId = id;
+        committedSheetId = targetSheetId;
+        return id;
+      },
+      {
+        actor: effectiveActor,
+        note: () => `insertBlock ${insertedBlockId || "?"} (${type}) (${effectiveActor})`
+      }
+    );
+    try {
+      onGalleyAction?.({
+        cwd: resolvedCwd,
+        ...sid ? { sessionId: sid } : {},
+        actor: effectiveActor,
+        kind: "block-committed",
+        packetId: targetPacketId,
+        rev: committed.rev,
+        sheetId: committedSheetId,
+        blockId: insertedBlockId,
+        op: "insert"
+      });
+    } catch {
+    }
+    return {
+      ok: true,
+      packetId: targetPacketId,
+      sheetId: committedSheetId,
+      blockId: insertedBlockId,
+      rev: committed.rev
     };
   }
   runHousekeeping(cwd, opts) {
@@ -4127,7 +4308,8 @@ var GalleyServiceRegistry = class {
     }
     return { removedPackets, count: removedPackets.length, dryRun };
   }
-  toCordisService() {
+  toCordisService(opts) {
+    const onGalleyAction = opts?.onGalleyAction;
     return {
       registerTemplate: (bp) => this.registerTemplate(bp),
       listTemplates: (cwd) => {
@@ -4139,10 +4321,11 @@ var GalleyServiceRegistry = class {
         const resolvedCwd = cwd ?? getStoreForCwd(void 0).cwd;
         return this.runPreflight(packet, proofs, resolvedCwd);
       },
-      stageMedia: (input) => this.stageMedia(input),
+      stageMedia: (input) => this.stageMedia(input, onGalleyAction),
+      insertBlock: (input) => this.insertBlock(input, onGalleyAction),
       registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
       registerPassageResolver: (prefix, fn) => this.registerPassageResolver(prefix, fn),
-      runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),
+      runHousekeeping: (cwd, opts2) => this.runHousekeeping(cwd, opts2),
       getStore: (cwd) => getStoreForCwd(cwd).store,
       getSessionPacketId: (cwd, sessionId) => {
         const { root } = getStoreForCwd(cwd);
