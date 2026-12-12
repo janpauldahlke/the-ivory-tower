@@ -33,6 +33,7 @@ declare module '@deepseek-ai/cordis' {
 
   export interface ClientSlotsServiceLike {
     register(options: ClientSlotOptions, component: (props: any) => any): () => void
+    inject?(slotName: string, fn: () => () => void): () => void
   }
 
   export interface ClientThemeServiceLike {
@@ -227,4 +228,9 @@ declare module 'react/jsx-runtime' {
   export const Fragment: unknown
   export function jsx(type: any, props: Record<string, any>, key?: string | number): ReactElement
   export function jsxs(type: any, props: Record<string, any>, key?: string | number): ReactElement
+}
+
+declare module 'react-dom' {
+  import type { ReactElement, ReactNode } from 'react'
+  export function createPortal(children: ReactNode, container: Element | DocumentFragment, key?: string | null): ReactElement
 }

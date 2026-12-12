@@ -108,6 +108,36 @@ export {
 
 export { COURSE_SELECT_REFRESH_THROTTLE_MS, createThrottledFn } from './reactivity.ts'
 
+export {
+  DEFAULT_STUDIO_LEAVES,
+  BOTANICAL_LEAF_PATH,
+  BOTANICAL_VEIN_PATH,
+  MINI_SPRIG_LEAF_PATH,
+  MINI_SPRIG_VEIN_PATH,
+  parseObserverError,
+  deriveLeafStatus,
+  buildLeafSnapshot,
+  summarizeLeaves,
+  computeLeafBranchLayout,
+  buildBotanicalTreeLayout,
+  buildMiniSprigLayout,
+  type StudioLeafControl,
+  type StudioLeafDescriptor,
+  type StudioLeafHealthStatus,
+  type StudioLeafObserverError,
+  type LeafProbeResult,
+  type StudioLeafSnapshot,
+  type StudioLeavesSummary,
+  type LeafNodeLayout,
+  type LeafBranchLayout,
+  type BotanicalLeaflet,
+  type BotanicalSpineNodeLayout,
+  type BotanicalLeafNodeLayout,
+  type BotanicalTreeLayout,
+  type MiniSprigLeafLayout,
+  type MiniSprigLayout,
+} from './leaves.ts'
+
 export function probeHealth(): HealthProbe {
   return { ok: true, plugin: PLUGIN, version: VERSION }
 }

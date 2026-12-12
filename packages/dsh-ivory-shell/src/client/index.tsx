@@ -30,6 +30,7 @@ import {
 } from './deskClient.ts'
 import { IvoryBrandMark, IvoryHeroBrandMark, createIvoryBrandName } from './Brand.tsx'
 import { createStudioShelf } from './StudioShelf.tsx'
+import { createStudioLeavesFooter } from './IvoryTowerSvg.tsx'
 import { createStartDeskFrame } from './StartDesk.tsx'
 import { createStagedBanner } from './StagedBanner.tsx'
 import {
@@ -41,12 +42,14 @@ import {
   shouldTriggerAutoFollow,
   writeAutoFollowPref,
 } from './StatusBar.tsx'
+import { StudioLeavesModal } from './StudioLeavesModal.tsx'
 
 export const name = PLUGIN
 export const inject = ['slots', 'theme', 'locale']
 export {
   AUTO_FOLLOW_STORAGE_KEY,
   COURSE_SELECT_REFRESH_THROTTLE_MS,
+  StudioLeavesModal,
   UI_ZOOM_FACTORS,
   UI_ZOOM_STORAGE_KEY,
   applyUiZoomFactor,
@@ -159,6 +162,7 @@ export function apply(ctx: Context): void {
 
   const BrandName = createIvoryBrandName(deskStore)
   const StudioShelf = createStudioShelf(ctx, deskStore)
+  const StudioLeavesFooter = createStudioLeavesFooter(ctx)
   const StartDeskFrame = createStartDeskFrame(ctx, deskStore)
   const StagedBanner = createStagedBanner(ctx, deskStore)
   const StatusBar = createStatusBar(ctx, deskStore)
@@ -180,6 +184,17 @@ export function apply(ctx: Context): void {
     StudioShelf,
   )
   ctx.effect(() => disposeWorkspaces, 'ivory-shell: slot sidebar.workspaces')
+
+  const registerFooterAction = () =>
+    slots.register(
+      { name: 'sidebar.footer.action', id: 'ivory-studio-leaves', order: -10 },
+      StudioLeavesFooter,
+    )
+  const disposeFooterAction =
+    typeof slots.inject === 'function'
+      ? slots.inject('sidebar.footer.action', registerFooterAction)
+      : registerFooterAction()
+  ctx.effect(() => disposeFooterAction, 'ivory-shell: slot sidebar.footer.action')
 
   const disposeHeroMark = slots.register(
     { name: 'conversation.hero.brand.mark', priority: -10 },

@@ -86,7 +86,45 @@ var EN_MESSAGES = Object.freeze({
   organGalleyLabel: "Galley",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Plates",
-  organChangedTooltip: "Updated by assistant \u2014 click to view"
+  organChangedTooltip: "Updated by assistant \u2014 click to view",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Leaves",
+  leavesButtonTooltip: "Studio module health & runtime focus controls",
+  leavesDrawerTitle: "Studio Leaves",
+  leavesDrawerSubtitle: "Live module health and soft runtime controls",
+  leavesRefreshAction: "Refresh",
+  leavesRefreshingLabel: "Checking\u2026",
+  leavesCloseAction: "Close",
+  leavesGroupSpine: "Core Spine",
+  leavesGroupSpineLocked: "Core Spine \xB7 Locked ON",
+  leavesGroupLeaf: "Optional Leaves",
+  leavesGroupLeafSingle: "Optional Leaf",
+  leavesStatusHealthy: "Healthy",
+  leavesStatusDegraded: "Degraded",
+  leavesStatusFault: "Fault",
+  leavesStatusPaused: "Paused",
+  leavesStatusSilent: "Silent",
+  leavesStatusChecking: "Checking\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Observer errors",
+  leavesLastErrorLabel: "Last observer error",
+  leavesControlLabel: "Runtime mode",
+  leavesOpenTabAction: "Open",
+  leavesSelectPrompt: "Select any node on the branch to inspect details.",
+  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Galley",
+  leafFundus: "Fundus",
+  leafPlates: "Plates",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Off",
+  leafControlCourseOnly: "Course only",
+  leafControlFull: "Full",
+  leafControlHeadless: "Headless",
+  leafControlPill: "Pill"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -163,7 +201,45 @@ var DE_MESSAGES = Object.freeze({
   organGalleyLabel: "Setzerei",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Bildtafeln",
-  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Module",
+  leavesButtonTooltip: "Studio-Modulstatus & Laufzeit-Fokus",
+  leavesDrawerTitle: "Studio-Module",
+  leavesDrawerSubtitle: "Live-Modulstatus und sanfte Laufzeit-Steuerung",
+  leavesRefreshAction: "Aktualisieren",
+  leavesRefreshingLabel: "Pr\xFCft\u2026",
+  leavesCloseAction: "Schlie\xDFen",
+  leavesGroupSpine: "Kern-R\xFCckgrat",
+  leavesGroupSpineLocked: "Kern-R\xFCckgrat \xB7 Fest aktiv",
+  leavesGroupLeaf: "Optionale Module",
+  leavesGroupLeafSingle: "Optionales Modul",
+  leavesStatusHealthy: "Gesund",
+  leavesStatusDegraded: "Eingeschr\xE4nkt",
+  leavesStatusFault: "Fehler",
+  leavesStatusPaused: "Pausiert",
+  leavesStatusSilent: "Leise",
+  leavesStatusChecking: "Pr\xFCft\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Beobachterfehler",
+  leavesLastErrorLabel: "Letzter Beobachterfehler",
+  leavesControlLabel: "Laufzeitmodus",
+  leavesOpenTabAction: "\xD6ffnen",
+  leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
+  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Setzerei",
+  leafFundus: "Fundus",
+  leafPlates: "Bildtafeln",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Aus",
+  leafControlCourseOnly: "Nur Kurs",
+  leafControlFull: "Voll",
+  leafControlHeadless: "Kopflos",
+  leafControlPill: "Kompakt"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -779,7 +855,9 @@ var IVORY_PALETTE = Object.freeze({
   correction: Object.freeze({ light: "#B3402A", dark: "#E06C54" }),
   correctionSoft: Object.freeze({ light: "#F7EAE6", dark: "#3A231E" }),
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
-  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" })
+  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
+  amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -826,6 +904,12 @@ function buildIvoryStylesheet() {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.light};
   --ivory-verified: ${IVORY_PALETTE.verified.light};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
+  --ivory-amber: ${IVORY_PALETTE.amber.light};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -845,6 +929,12 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-correction-soft: ${IVORY_PALETTE.correctionSoft.dark};
   --ivory-verified: ${IVORY_PALETTE.verified.dark};
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
+  --ivory-amber: ${IVORY_PALETTE.amber.dark};
+  --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -867,8 +957,12 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
 .ivory-shelf {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-height: 100cqh;
+  box-sizing: border-box;
   gap: 12px;
-  padding: 10px 10px 14px;
+  padding: 10px 10px 8px;
   font-family: var(--ivory-font-sans);
   color: var(--ivory-ink);
   font-size: 13px;
@@ -878,7 +972,11 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 0;
+  flex: 1 1 auto;
+  min-height: 100%;
+  min-height: 100cqh;
+  box-sizing: border-box;
+  padding: 8px 0 6px;
 }
 
 .ivory-shelf-top-row {
@@ -1520,6 +1618,421 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   background: var(--ivory-verified);
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
+
+/* \u2500\u2500 Studio Leaves Left-Sidebar Tower Plaque & Right Inspector Drawer (Track B.5) \u2500\u2500 */
+/* Calm Paper-First composer: hush coder benchmark & KV-cache telemetry pills (tok/s, Cache-Treffer) */
+[data-composer-stat="activity"],
+[data-composer-stat="usage"] {
+  display: none !important;
+}
+
+.ivory-leaves-tower-plaque {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 6px 8px 4px 10px;
+  border: none;
+  border-radius: var(--ivory-radius);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  box-sizing: border-box;
+  transition: background-color 120ms ease;
+}
+
+.ivory-leaves-tower-plaque:hover {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-leaves-tower-plaque-collapsed {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 40px;
+  padding: 6px 2px 4px;
+}
+
+.ivory-leaves-tower-svg {
+  display: block;
+  width: 36px;
+  height: 86px;
+  image-rendering: pixelated;
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-tower-caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-tower-plaque:hover .ivory-leaves-tower-caption {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line);
+}
+
+.ivory-leaves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-desk);
+  padding: 8px;
+}
+
+.ivory-leaves-list-heading {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+  padding: 4px 6px 2px;
+}
+
+.ivory-leaves-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: calc(var(--ivory-radius) - 2px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ivory-leaves-list-item:hover {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-leaves-list-item[data-selected="true"] {
+  background: var(--ivory-paper);
+  border-color: var(--ivory-line-strong);
+  font-weight: 600;
+}
+
+.ivory-leaves-list-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ivory-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ivory-leaves-backdrop {
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.ivory-leaves-drawer {
+  width: min(740px, calc(100vw - 24px));
+  height: 100%;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  border-left: 1px solid var(--ivory-line-strong);
+  box-shadow: -12px 0 36px rgba(28, 25, 23, 0.16);
+  font-family: var(--ivory-font-sans);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ivory-leaves-grid {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .ivory-leaves-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ivory-leaves-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-title {
+  margin: 0;
+  font-family: var(--ivory-font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+  line-height: 1.25;
+}
+
+.ivory-leaves-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ivory-leaves-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-svg-card {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-desk);
+  padding: 10px 8px 8px;
+}
+
+.ivory-leaves-svg {
+  display: block;
+  width: 130px;
+  max-width: 100%;
+  max-height: 410px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.ivory-leaf-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.ivory-leaf-node:hover .ivory-leaf-blade,
+.ivory-leaf-node:focus-visible .ivory-leaf-blade {
+  stroke: var(--ivory-ink);
+  stroke-width: 1.6;
+}
+
+.ivory-leaf-node:focus-visible .ivory-spine-ring {
+  stroke: var(--ivory-ink);
+  stroke-width: 2;
+}
+
+.ivory-leaves-inspector {
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-paper);
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ivory-leaves-inspector-name {
+  font-family: var(--ivory-font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ivory-ink);
+}
+
+.ivory-leaves-inspector-group {
+  font-size: 11px;
+  color: var(--ivory-ink-muted);
+  margin-top: 2px;
+}
+
+.ivory-leaves-inspector-summary {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+  white-space: nowrap;
+}
+
+.ivory-leaf-badge[data-status="healthy"] {
+  border-color: var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+}
+
+.ivory-leaf-badge[data-status="degraded"] {
+  border-color: var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+}
+
+.ivory-leaf-badge[data-status="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaf-badge[data-status="paused"],
+.ivory-leaf-badge[data-status="silent"] {
+  border-color: var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ivory-leaves-meta-cell {
+  padding: 7px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+}
+
+.ivory-leaves-meta-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-meta-value {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ivory-ink);
+  word-break: break-word;
+}
+
+.ivory-leaves-error-box {
+  padding: 8px 10px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-amber);
+  background: var(--ivory-amber-soft);
+  color: var(--ivory-amber);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ivory-leaves-error-box[data-severity="fault"] {
+  border-color: var(--ivory-correction);
+  background: var(--ivory-correction-soft);
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ivory-leaves-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ivory-leaves-seg-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line-strong);
+  background: var(--ivory-desk);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-seg-btn:hover:not(:disabled) {
+  background: var(--ivory-surface-hover);
+}
+
+.ivory-leaves-seg-btn[data-active="true"] {
+  background: var(--ivory-ink);
+  color: var(--ivory-paper);
+  border-color: var(--ivory-ink);
+}
+
+.ivory-leaves-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ivory-leaves-inspector-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 `.trim();
 }
 
@@ -2027,12 +2540,473 @@ function createThrottledFn(fn, throttleMs = COURSE_SELECT_REFRESH_THROTTLE_MS) {
   };
 }
 
+// src/core/leaves.ts
+var DEFAULT_STUDIO_LEAVES = Object.freeze([
+  // Core Spine (locked ON)
+  Object.freeze({
+    id: "dsh-ivory-shell",
+    group: "spine",
+    labelKey: "leafIvoryShell",
+    healthEndpoint: "/api/ivory-shell/status",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-regisseur",
+    group: "spine",
+    labelKey: "leafRegisseur",
+    healthEndpoint: "/api/regisseur/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-galley",
+    group: "spine",
+    labelKey: "leafGalley",
+    healthEndpoint: "/api/galley/health",
+    tabKind: "galley",
+    control: null
+  }),
+  // Optional Leaves
+  Object.freeze({
+    id: "dsh-fundus",
+    group: "leaf",
+    labelKey: "leafFundus",
+    healthEndpoint: "/api/fundus/health",
+    tabKind: "fundus",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-plates",
+    group: "leaf",
+    labelKey: "leafPlates",
+    healthEndpoint: "/api/plates/health",
+    tabKind: "plates",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-morgue",
+    group: "leaf",
+    labelKey: "leafMorgue",
+    healthEndpoint: "/api/morgue/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-echo",
+    group: "leaf",
+    labelKey: "leafEcho",
+    healthEndpoint: "/api/echo/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/echo/mode",
+      field: "mode",
+      valueKey: "mode",
+      options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
+        Object.freeze({ value: "course-only", labelKey: "leafControlCourseOnly" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  }),
+  Object.freeze({
+    id: "dsh-cache-pilot",
+    group: "leaf",
+    labelKey: "leafCachePilot",
+    healthEndpoint: "/api/cache-pilot/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/cache-pilot/settings",
+      field: "uiMode",
+      valueKey: "uiMode",
+      options: Object.freeze([
+        Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
+        Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  })
+]);
+function isPlainRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function readControlValue(payload, descriptor) {
+  const key = descriptor?.control?.valueKey;
+  if (key && key in payload) {
+    const raw = payload[key];
+    if (typeof raw === "string" || typeof raw === "boolean") return raw;
+  }
+  return null;
+}
+function parseObserverError(raw) {
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    return { site: "", message: raw.trim() };
+  }
+  if (!isPlainRecord(raw)) return null;
+  const site = typeof raw.site === "string" ? raw.site.trim() : "";
+  const message = typeof raw.message === "string" ? raw.message.trim() : "";
+  const at = typeof raw.at === "string" && raw.at.trim().length > 0 ? raw.at.trim() : void 0;
+  if (!site && !message) return null;
+  return at ? { site, message, at } : { site, message };
+}
+function deriveLeafStatus(payload, descriptor) {
+  if (!isPlainRecord(payload) || payload.ok !== true) {
+    return "fault";
+  }
+  const observerErrors = typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  if (observerErrors > 0) {
+    return "degraded";
+  }
+  const controlVal = readControlValue(payload, descriptor);
+  if (controlVal === "off" || controlVal === false || payload.mode === "off" || payload.enabled === false) {
+    return "paused";
+  }
+  if (controlVal === "headless" || payload.uiMode === "headless") {
+    return "silent";
+  }
+  return "healthy";
+}
+function readDottedScalar(obj, path4) {
+  let cur = obj;
+  for (const part of path4.split(".")) {
+    if (!isPlainRecord(cur) || !(part in cur)) return null;
+    cur = cur[part];
+  }
+  return typeof cur === "string" || typeof cur === "number" || typeof cur === "boolean" ? cur : null;
+}
+function extractLeafSummary(payload, descriptor) {
+  if (typeof payload.summary === "string" && payload.summary.trim().length > 0) {
+    return payload.summary.trim();
+  }
+  const fields = descriptor?.summaryFields;
+  if (!fields || fields.length === 0) return null;
+  const parts = [];
+  for (const field of fields) {
+    const val = readDottedScalar(payload, field);
+    if (val === null) continue;
+    const label = field.split(".").pop() || field;
+    parts.push(`${label}: ${String(val)}`);
+  }
+  return parts.length > 0 ? parts.join(" \xB7 ") : null;
+}
+function buildLeafSnapshot(descriptor, probe) {
+  const payload = isPlainRecord(probe.payload) ? probe.payload : null;
+  const payloadOk = Boolean(probe.ok && payload && payload.ok === true);
+  const status = payloadOk ? deriveLeafStatus(payload, descriptor) : "fault";
+  const version = payload && typeof payload.version === "string" && payload.version.trim().length > 0 ? payload.version.trim() : null;
+  const summary = payload ? extractLeafSummary(payload, descriptor) : null;
+  const observerErrors = payload && typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
+  const lastObserverError = payload ? parseObserverError(payload.lastObserverError) : null;
+  const controlValue = payload ? readControlValue(payload, descriptor) : null;
+  const errorMessage = !payloadOk ? probe.errorMessage || (payload && typeof payload.message === "string" && payload.message.trim().length > 0 ? payload.message.trim() : typeof probe.httpStatus === "number" ? `HTTP ${probe.httpStatus}` : "Unreachable") : null;
+  return {
+    descriptor,
+    status,
+    ok: payloadOk,
+    version,
+    summary,
+    observerErrors,
+    lastObserverError,
+    controlValue,
+    httpStatus: typeof probe.httpStatus === "number" ? probe.httpStatus : null,
+    errorMessage
+  };
+}
+function summarizeLeaves(snapshots) {
+  let healthy = 0;
+  let degraded = 0;
+  let fault = 0;
+  let paused = 0;
+  let silent = 0;
+  for (const snap of snapshots) {
+    if (snap.status === "healthy") healthy += 1;
+    else if (snap.status === "degraded") degraded += 1;
+    else if (snap.status === "fault") fault += 1;
+    else if (snap.status === "paused") paused += 1;
+    else if (snap.status === "silent") silent += 1;
+  }
+  const overall = fault > 0 ? "fault" : degraded > 0 ? "degraded" : healthy > 0 ? "healthy" : paused > 0 ? "paused" : "silent";
+  return {
+    total: snapshots.length,
+    healthy,
+    degraded,
+    fault,
+    paused,
+    silent,
+    overall
+  };
+}
+function computeLeafBranchLayout(descriptors) {
+  const spineItems = descriptors.filter((d) => d.group === "spine");
+  const leafItems = descriptors.filter((d) => d.group !== "spine");
+  const width = 480;
+  const nodeWidth = 176;
+  const nodeHeight = 32;
+  const spineX = 32;
+  const leafX = 272;
+  const spineGap = 54;
+  const leafGap = 44;
+  const topPad = 34;
+  const bottomPad = 24;
+  const spineSpan = spineItems.length > 0 ? (spineItems.length - 1) * spineGap + nodeHeight : 0;
+  const leafSpan = leafItems.length > 0 ? (leafItems.length - 1) * leafGap + nodeHeight : 0;
+  const contentHeight = Math.max(spineSpan, leafSpan, nodeHeight);
+  const height = topPad + contentHeight + bottomPad;
+  const spineOffsetY = topPad + Math.max(0, Math.round((contentHeight - spineSpan) / 2));
+  const leafOffsetY = topPad + Math.max(0, Math.round((contentHeight - leafSpan) / 2));
+  const spineNodes = spineItems.map((descriptor, idx) => ({
+    descriptor,
+    x: spineX,
+    y: spineOffsetY + idx * spineGap,
+    width: nodeWidth,
+    height: nodeHeight,
+    connectorPath: null
+  }));
+  const branchAnchorX = spineX + nodeWidth;
+  const branchAnchorY = spineNodes.length > 0 ? Math.round(
+    (spineNodes[0].y + spineNodes[spineNodes.length - 1].y + nodeHeight) / 2
+  ) : Math.round(height / 2);
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const y = leafOffsetY + idx * leafGap;
+    const targetY = y + Math.round(nodeHeight / 2);
+    const c1x = branchAnchorX + 30;
+    const c2x = leafX - 30;
+    return {
+      descriptor,
+      x: leafX,
+      y,
+      width: nodeWidth,
+      height: nodeHeight,
+      connectorPath: `M ${branchAnchorX} ${branchAnchorY} C ${c1x} ${branchAnchorY}, ${c2x} ${targetY}, ${leafX} ${targetY}`
+    };
+  });
+  const spineLineX = spineX + 16;
+  const spineLineY1 = spineNodes.length > 0 ? spineNodes[0].y + Math.round(nodeHeight / 2) : topPad;
+  const spineLineY2 = spineNodes.length > 0 ? spineNodes[spineNodes.length - 1].y + Math.round(nodeHeight / 2) : topPad;
+  return {
+    width,
+    height,
+    spineLineX,
+    spineLineY1,
+    spineLineY2,
+    spineNodes,
+    leafNodes
+  };
+}
+var BOTANICAL_LEAF_PATH = "M 0 0 C 4.2 -4.8, 11.5 -4.8, 16.5 0 C 11.5 4.8, 4.2 4.8, 0 0 Z";
+var BOTANICAL_VEIN_PATH = "M 1.8 0 L 13.8 0";
+var MINI_SPRIG_LEAF_PATH = "M 0 0 C 3 -3.4, 7.5 -3.4, 11 0 C 7.5 3.4, 3 3.4, 0 0 Z";
+var MINI_SPRIG_VEIN_PATH = "M 1.5 0 L 9 0";
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+function evalCubic1D(p0, p1, p2, p3, t) {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+}
+function evalQuad1D(p0, p1, p2, t) {
+  const mt = 1 - t;
+  return mt * mt * p0 + 2 * mt * t * p1 + t * t * p2;
+}
+function buildBotanicalTreeLayout(descriptors) {
+  const spineItems = descriptors.filter((d) => d.group === "spine");
+  const leafItems = descriptors.filter((d) => d.group !== "spine");
+  const width = 130;
+  const extraLeaves = Math.max(0, leafItems.length - 6);
+  const height = 390 + extraLeaves * 24;
+  const towerCenterX = 65;
+  const towerBaseY = height - 30;
+  const yBottom = towerBaseY;
+  const yTop = 26;
+  const span = yBottom - yTop;
+  const yMid = round1(yBottom - span * 0.48);
+  const p0 = { x: 58, y: yBottom };
+  const p1 = { x: 48, y: round1(yBottom - span * 0.16) };
+  const p2 = { x: 82, y: round1(yBottom - span * 0.32) };
+  const p3 = { x: 60, y: yMid };
+  const q1 = { x: 48, y: round1(yMid - span * 0.18) };
+  const q2 = { x: 78, y: round1(yTop + span * 0.18) };
+  const q3 = { x: 65, y: yTop };
+  const rootTrunkPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const upperTrunkPath = `M ${p3.x} ${p3.y} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const trunkPath = `${rootTrunkPath} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const rootPaths = Object.freeze([
+    `M 56 ${yBottom} Q 45 ${yBottom + 6} 34 ${yBottom + 10}`,
+    `M 74 ${yBottom} Q 85 ${yBottom + 6} 96 ${yBottom + 10}`
+  ]);
+  const sampleVine = (u) => {
+    const clamped = Math.max(0, Math.min(1, u));
+    if (clamped <= 0.48) {
+      const t2 = clamped / 0.48;
+      return {
+        x: round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t2)),
+        y: round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t2))
+      };
+    }
+    const t = (clamped - 0.48) / 0.52;
+    return {
+      x: round1(evalCubic1D(p3.x, q1.x, q2.x, q3.x, t)),
+      y: round1(evalCubic1D(p3.y, q1.y, q2.y, q3.y, t))
+    };
+  };
+  const spineNodes = spineItems.map((descriptor, idx) => {
+    const frac = spineItems.length === 1 ? 0.5 : idx / (spineItems.length - 1);
+    const cy = round1(yBottom - 20 - frac * 212);
+    const isRight = idx % 2 === 0;
+    const towerHalfW = round1(11 - frac * 3);
+    const cx = round1(towerCenterX + (isRight ? towerHalfW : -towerHalfW));
+    const tickEndX = isRight ? round1(cx + 8) : round1(cx - 8);
+    const labelX = isRight ? round1(cx + 11) : round1(cx - 11);
+    return {
+      descriptor,
+      cx,
+      cy,
+      ringRadius: 3.1,
+      tickPath: `M ${round1(cx + (isRight ? 3.1 : -3.1))} ${cy} L ${tickEndX} ${cy}`,
+      labelX,
+      labelY: round1(cy + 3),
+      labelAnchor: isRight ? "start" : "end"
+    };
+  });
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const frac = leafItems.length === 1 ? 0.5 : idx / (leafItems.length - 1);
+    const u = 0.22 + frac * 0.68;
+    const origin = sampleVine(u);
+    const side = idx % 2 === 0 ? "left" : "right";
+    const dir = side === "left" ? -1 : 1;
+    const envelope = Math.sin((0.2 + frac * 0.7) * Math.PI);
+    const reach = round1(22 + envelope * 18);
+    const lift = round1(18 + frac * 16);
+    const cx = round1(Math.max(20, Math.min(width - 20, origin.x + dir * reach)));
+    const cy = round1(Math.max(30, origin.y - lift));
+    const ctrlX = round1(origin.x + dir * (reach * 0.48));
+    const ctrlY = round1(origin.y - lift * 0.24);
+    const twigPath = `M ${origin.x} ${origin.y} Q ${ctrlX} ${ctrlY} ${cx} ${cy}`;
+    const midX = round1(evalQuad1D(origin.x, ctrlX, cx, 0.54));
+    const midY = round1(evalQuad1D(origin.y, ctrlY, cy, 0.54));
+    const budX = round1(Math.max(16, Math.min(width - 16, midX + dir * 10)));
+    const budY = round1(Math.max(20, midY - 12));
+    const subTwig1 = `M ${midX} ${midY} Q ${round1(midX + dir * 4)} ${round1(midY - 5)} ${budX} ${budY}`;
+    const baseTilt = 32 + Math.round(frac * 10);
+    const angleDeg = side === "right" ? -baseTilt : -(180 - baseTilt);
+    const leaflets = Object.freeze([
+      Object.freeze({
+        cx,
+        cy,
+        angleDeg,
+        scale: 0.84,
+        opacityMul: 1,
+        leafPath: BOTANICAL_LEAF_PATH,
+        veinPath: BOTANICAL_VEIN_PATH
+      }),
+      Object.freeze({
+        cx: budX,
+        cy: budY,
+        angleDeg: side === "right" ? -58 : -122,
+        scale: 0.62,
+        opacityMul: 0.82,
+        leafPath: BOTANICAL_LEAF_PATH,
+        veinPath: BOTANICAL_VEIN_PATH
+      })
+    ]);
+    const rawLabelX = side === "left" ? round1(cx - 2) : round1(cx + 2);
+    const labelX = Math.max(4, Math.min(width - 4, rawLabelX));
+    const labelY = round1(cy + 13);
+    return {
+      descriptor,
+      side,
+      originX: origin.x,
+      originY: origin.y,
+      cx,
+      cy,
+      angleDeg,
+      twigPath,
+      subTwigPaths: Object.freeze([subTwig1]),
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH,
+      leaflets,
+      labelX,
+      labelY,
+      labelAnchor: side === "left" ? "end" : "start"
+    };
+  });
+  const crownPt = sampleVine(0.98);
+  const ambientLeaves = Object.freeze([
+    Object.freeze({
+      cx: crownPt.x,
+      cy: crownPt.y,
+      angleDeg: -82,
+      scale: 0.56,
+      opacityMul: 0.85,
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH
+    }),
+    Object.freeze({
+      cx: round1(crownPt.x + 4),
+      cy: round1(crownPt.y + 8),
+      angleDeg: -36,
+      scale: 0.46,
+      opacityMul: 0.72,
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH
+    })
+  ]);
+  return {
+    width,
+    height,
+    towerCenterX,
+    towerBaseY,
+    trunkPath,
+    rootTrunkPath,
+    upperTrunkPath,
+    rootPaths,
+    ambientLeaves,
+    spineNodes,
+    leafNodes
+  };
+}
+function buildMiniSprigLayout(descriptors) {
+  const width = 120;
+  const height = 26;
+  const p0 = { x: 6, y: 15 };
+  const p1 = { x: 36, y: 11 };
+  const p2 = { x: 78, y: 17 };
+  const p3 = { x: 112, y: 11 };
+  const stemPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const count = descriptors.length;
+  const leaves = descriptors.map((descriptor, idx) => {
+    const t = count <= 1 ? 0.5 : 0.1 + idx / (count - 1) * 0.8;
+    const cx = round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t));
+    const cy = round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t));
+    const above = idx % 2 === 0;
+    const angleDeg = above ? -42 : 36;
+    return {
+      descriptor,
+      cx,
+      cy,
+      angleDeg,
+      leafPath: MINI_SPRIG_LEAF_PATH,
+      veinPath: MINI_SPRIG_VEIN_PATH
+    };
+  });
+  return {
+    width,
+    height,
+    stemPath,
+    leaves
+  };
+}
+
 // src/core/index.ts
 function probeHealth() {
   return { ok: true, plugin: PLUGIN, version: VERSION };
 }
 export {
   API_ROUTES,
+  BOTANICAL_LEAF_PATH,
+  BOTANICAL_VEIN_PATH,
   BUILTIN_STARTER_CARDS,
   COURSE_METADATA_FILENAME,
   COURSE_SELECT_REFRESH_THROTTLE_MS,
@@ -2041,6 +3015,7 @@ export {
   CourseStore,
   CourseStoreError,
   DEFAULT_BRAND_TITLE,
+  DEFAULT_STUDIO_LEAVES,
   DE_MESSAGES,
   DIAGNOSTICS_DIRNAME,
   DiagnosticError,
@@ -2051,6 +3026,8 @@ export {
   MAX_COURSE_SLUG_LENGTH,
   MAX_PNG_BYTES,
   MAX_TRAJECTORY_EVENTS,
+  MINI_SPRIG_LEAF_PATH,
+  MINI_SPRIG_VEIN_PATH,
   NEXT_STEP_DE,
   NEXT_STEP_EN,
   PLUGIN,
@@ -2059,14 +3036,20 @@ export {
   REPORT_ISSUE_SEARCH_TERMS,
   STATUS_DOT_GLYPHS,
   VERSION,
+  buildBotanicalTreeLayout,
   buildDeskSnapshot,
   buildIvoryStylesheet,
+  buildLeafSnapshot,
+  buildMiniSprigLayout,
   collectTrajectoryTail,
+  computeLeafBranchLayout,
   createIvoryTailToolProvider,
   createThrottledFn,
+  deriveLeafStatus,
   formatMessage,
   isValidPngBase64,
   normalizeLocale,
+  parseObserverError,
   pickLocalized,
   probeHealth,
   redactSecrets,
@@ -2075,6 +3058,7 @@ export {
   sanitizeTrajectoryTail,
   slugifyCourseTitle,
   summarizeGalleyPacket,
+  summarizeLeaves,
   translate,
   validateCourseSlug,
   writeIssueReport

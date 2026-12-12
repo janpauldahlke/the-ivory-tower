@@ -280,17 +280,18 @@ describe('M3 — Client bundle integrity, 7 UI slots, Turn-Busy Lock & Composer 
     assert.equal(chatSettings.transcriptView, 'compact')
     assert.equal(chatSettings.performanceUsage, 'compact')
 
-    // 5. All 7 slots registered at priority/order -10
+    // 5. All 8 slots registered at priority/order -10
     const expectedSlots = [
       ['sidebar.brand.mark', 'priority', -10],
       ['sidebar.brand.name', 'priority', -10],
       ['sidebar.workspaces', 'priority', -10],
+      ['sidebar.footer.action', 'order', -10],
       ['conversation.hero.brand.mark', 'priority', -10],
       ['conversation.hero.frame', 'order', -10],
       ['conversation.input.dock', 'order', -10],
       ['shell.bottom', 'priority', -10],
     ]
-    assert.equal(registeredSlots.size, 7)
+    assert.equal(registeredSlots.size, 8)
     for (const [slotName, rankKey, expectedVal] of expectedSlots) {
       const entry = registeredSlots.get(slotName)
       assert.ok(entry, `Missing slot registration: ${slotName}`)

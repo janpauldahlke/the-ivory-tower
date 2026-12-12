@@ -90,7 +90,45 @@ var EN_MESSAGES = Object.freeze({
   organGalleyLabel: "Galley",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Plates",
-  organChangedTooltip: "Updated by assistant \u2014 click to view"
+  organChangedTooltip: "Updated by assistant \u2014 click to view",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Leaves",
+  leavesButtonTooltip: "Studio module health & runtime focus controls",
+  leavesDrawerTitle: "Studio Leaves",
+  leavesDrawerSubtitle: "Live module health and soft runtime controls",
+  leavesRefreshAction: "Refresh",
+  leavesRefreshingLabel: "Checking\u2026",
+  leavesCloseAction: "Close",
+  leavesGroupSpine: "Core Spine",
+  leavesGroupSpineLocked: "Core Spine \xB7 Locked ON",
+  leavesGroupLeaf: "Optional Leaves",
+  leavesGroupLeafSingle: "Optional Leaf",
+  leavesStatusHealthy: "Healthy",
+  leavesStatusDegraded: "Degraded",
+  leavesStatusFault: "Fault",
+  leavesStatusPaused: "Paused",
+  leavesStatusSilent: "Silent",
+  leavesStatusChecking: "Checking\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Observer errors",
+  leavesLastErrorLabel: "Last observer error",
+  leavesControlLabel: "Runtime mode",
+  leavesOpenTabAction: "Open",
+  leavesSelectPrompt: "Select any node on the branch to inspect details.",
+  leavesSummaryHealthy: "{healthy}/{total} healthy",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Galley",
+  leafFundus: "Fundus",
+  leafPlates: "Plates",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Off",
+  leafControlCourseOnly: "Course only",
+  leafControlFull: "Full",
+  leafControlHeadless: "Headless",
+  leafControlPill: "Pill"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -167,7 +205,45 @@ var DE_MESSAGES = Object.freeze({
   organGalleyLabel: "Setzerei",
   organFundusLabel: "Fundus",
   organPlatesLabel: "Bildtafeln",
-  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen"
+  organChangedTooltip: "\xC4nderungen vorhanden \u2014 klicken zum Anzeigen",
+  // Studio Leaves health branch drawer
+  leavesButtonLabel: "Module",
+  leavesButtonTooltip: "Studio-Modulstatus & Laufzeit-Fokus",
+  leavesDrawerTitle: "Studio-Module",
+  leavesDrawerSubtitle: "Live-Modulstatus und sanfte Laufzeit-Steuerung",
+  leavesRefreshAction: "Aktualisieren",
+  leavesRefreshingLabel: "Pr\xFCft\u2026",
+  leavesCloseAction: "Schlie\xDFen",
+  leavesGroupSpine: "Kern-R\xFCckgrat",
+  leavesGroupSpineLocked: "Kern-R\xFCckgrat \xB7 Fest aktiv",
+  leavesGroupLeaf: "Optionale Module",
+  leavesGroupLeafSingle: "Optionales Modul",
+  leavesStatusHealthy: "Gesund",
+  leavesStatusDegraded: "Eingeschr\xE4nkt",
+  leavesStatusFault: "Fehler",
+  leavesStatusPaused: "Pausiert",
+  leavesStatusSilent: "Leise",
+  leavesStatusChecking: "Pr\xFCft\u2026",
+  leavesVersionLabel: "Version",
+  leavesObserverErrorsLabel: "Beobachterfehler",
+  leavesLastErrorLabel: "Letzter Beobachterfehler",
+  leavesControlLabel: "Laufzeitmodus",
+  leavesOpenTabAction: "\xD6ffnen",
+  leavesSelectPrompt: "W\xE4hle einen Knoten im Zweig, um Details anzuzeigen.",
+  leavesSummaryHealthy: "{healthy}/{total} gesund",
+  leafIvoryShell: "Ivory Shell",
+  leafRegisseur: "Regisseur",
+  leafGalley: "Setzerei",
+  leafFundus: "Fundus",
+  leafPlates: "Bildtafeln",
+  leafMorgue: "Morgue",
+  leafEcho: "Echo",
+  leafCachePilot: "Cache Pilot",
+  leafControlOff: "Aus",
+  leafControlCourseOnly: "Nur Kurs",
+  leafControlFull: "Voll",
+  leafControlHeadless: "Kopflos",
+  leafControlPill: "Kompakt"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -759,7 +835,9 @@ var IVORY_PALETTE = Object.freeze({
   correction: Object.freeze({ light: "#B3402A", dark: "#E06C54" }),
   correctionSoft: Object.freeze({ light: "#F7EAE6", dark: "#3A231E" }),
   verified: Object.freeze({ light: "#3D6B4F", dark: "#68A37E" }),
-  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" })
+  verifiedSoft: Object.freeze({ light: "#E8F0EB", dark: "#1F3327" }),
+  amber: Object.freeze({ light: "#945800", dark: "#E5A446" }),
+  amberSoft: Object.freeze({ light: "#F7EFE0", dark: "#382B18" })
 });
 var IVORY_THEME_TOKENS = Object.freeze({
   "--dsw-alias-bg-base": IVORY_PALETTE.desk,
@@ -1282,6 +1360,96 @@ function createIvoryTailToolProvider(deps) {
     }
   };
 }
+
+// src/core/leaves.ts
+var DEFAULT_STUDIO_LEAVES = Object.freeze([
+  // Core Spine (locked ON)
+  Object.freeze({
+    id: "dsh-ivory-shell",
+    group: "spine",
+    labelKey: "leafIvoryShell",
+    healthEndpoint: "/api/ivory-shell/status",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-regisseur",
+    group: "spine",
+    labelKey: "leafRegisseur",
+    healthEndpoint: "/api/regisseur/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-galley",
+    group: "spine",
+    labelKey: "leafGalley",
+    healthEndpoint: "/api/galley/health",
+    tabKind: "galley",
+    control: null
+  }),
+  // Optional Leaves
+  Object.freeze({
+    id: "dsh-fundus",
+    group: "leaf",
+    labelKey: "leafFundus",
+    healthEndpoint: "/api/fundus/health",
+    tabKind: "fundus",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-plates",
+    group: "leaf",
+    labelKey: "leafPlates",
+    healthEndpoint: "/api/plates/health",
+    tabKind: "plates",
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-morgue",
+    group: "leaf",
+    labelKey: "leafMorgue",
+    healthEndpoint: "/api/morgue/health",
+    tabKind: null,
+    control: null
+  }),
+  Object.freeze({
+    id: "dsh-echo",
+    group: "leaf",
+    labelKey: "leafEcho",
+    healthEndpoint: "/api/echo/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/echo/mode",
+      field: "mode",
+      valueKey: "mode",
+      options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
+        Object.freeze({ value: "course-only", labelKey: "leafControlCourseOnly" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  }),
+  Object.freeze({
+    id: "dsh-cache-pilot",
+    group: "leaf",
+    labelKey: "leafCachePilot",
+    healthEndpoint: "/api/cache-pilot/health",
+    tabKind: null,
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/cache-pilot/settings",
+      field: "uiMode",
+      valueKey: "uiMode",
+      options: Object.freeze([
+        Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
+        Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
+        Object.freeze({ value: "full", labelKey: "leafControlFull" })
+      ])
+    })
+  })
+]);
 
 // src/core/index.ts
 function probeHealth() {

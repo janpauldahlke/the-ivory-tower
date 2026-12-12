@@ -310,6 +310,18 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       setAttachScreenshot(true)
     }
 
+    // Allow the Studio Leaves drawer header to trigger the calm diagnostics modal
+    useEffect(() => {
+      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+        return undefined
+      }
+      const onOpenReport = () => openReportModal()
+      window.addEventListener('ivory:open-report-issue', onOpenReport)
+      return () => {
+        window.removeEventListener('ivory:open-report-issue', onOpenReport)
+      }
+    }, [])
+
     const submitReport = async (): Promise<void> => {
       if (reportBusy || typeof globalThis.fetch !== 'function') return
       const title = reportTitle.trim()
@@ -564,16 +576,6 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
               onClick={cycleZoom}
             >
               {translate(locale, 'uiScaleLabel')} {formatZoomPercent(zoomFactor)}
-            </button>
-
-            <button
-              type="button"
-              className="ivory-status-pill"
-              data-testid="ivory-report-issue-btn"
-              title={translate(locale, 'reportIssueTooltip')}
-              onClick={openReportModal}
-            >
-              {translate(locale, 'reportIssueLabel')}
             </button>
 
             <button
