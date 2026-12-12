@@ -69,6 +69,10 @@ export function buildIvoryStylesheet(): string {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -90,6 +94,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -766,7 +774,46 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 
-/* ── Studio Leaves Health Branch Drawer (Track B.5) ── */
+/* ── Studio Leaves Herbarium Drawer & Sidebar Sprig Plaque (Track B.5) ── */
+.ivory-leaves-footer-plaque {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: auto;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11.5px;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-footer-plaque:hover {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-leaves-sprig-svg {
+  display: block;
+  width: 120px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ivory-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .ivory-leaves-backdrop {
   inset: 0;
   z-index: 9999;
@@ -777,7 +824,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-drawer {
-  width: min(528px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 24px));
   height: 100%;
   max-height: 100vh;
   display: flex;
@@ -789,6 +836,19 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   font-family: var(--ivory-font-sans);
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.ivory-leaves-grid {
+  display: grid;
+  grid-template-columns: minmax(248px, 268px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 580px) {
+  .ivory-leaves-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ivory-leaves-header {
@@ -859,7 +919,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   outline: none;
 }
 
-.ivory-leaf-node:focus-visible rect {
+.ivory-leaf-node:hover .ivory-leaf-blade,
+.ivory-leaf-node:focus-visible .ivory-leaf-blade {
+  stroke: var(--ivory-ink);
+  stroke-width: 1.6;
+}
+
+.ivory-leaf-node:focus-visible .ivory-spine-ring {
   stroke: var(--ivory-ink);
   stroke-width: 2;
 }

@@ -11,6 +11,16 @@ import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
 import { STATUS_DOT_GLYPHS, pickLocalized, translate } from '../shared/i18n.ts'
 import type { CompanionShelfItem, DeskDocumentSummary } from '../shared/types.ts'
 import {
+  DEFAULT_STUDIO_LEAVES,
+  buildMiniSprigLayout,
+  type StudioLeafSnapshot,
+} from '../core/leaves.ts'
+import {
+  StudioLeavesModal,
+  getLeafWashStyle,
+  probeAllStudioLeaves,
+} from './StudioLeavesModal.tsx'
+import {
   type IvoryDeskStore,
   openCourseConversation,
   openRightTabSafe,
@@ -62,6 +72,35 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     const [newCourseTitle, setNewCourseTitle] = useState('')
     const [submittingCourse, setSubmittingCourse] = useState(false)
     const [conversationsOpen, setConversationsOpen] = useState(true)
+    const [leavesOpen, setLeavesOpen] = useState(false)
+    const [leafSnapshots, setLeafSnapshots] = useState<
+      Readonly<Record<string, StudioLeafSnapshot>>
+    >({})
+
+    // Single-shot mount probe for the miniature sidebar sprig (zero setInterval polling)
+    useEffect(() => {
+      if (typeof globalThis.fetch !== 'function') return undefined
+      let cancelled = false
+      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
+        if (!cancelled) setLeafSnapshots(next)
+      })
+      return () => {
+        cancelled = true
+      }
+    }, [])
+
+    const miniSprig = useMemo(() => buildMiniSprigLayout(DEFAULT_STUDIO_LEAVES), [])
+    const activeLeavesCount = useMemo(() => {
+      let count = 0
+      for (const desc of DEFAULT_STUDIO_LEAVES) {
+        const snap = leafSnapshots[desc.id]
+        if (snap && (snap.status === 'healthy' || snap.status === 'degraded')) {
+          count += 1
+        }
+      }
+      return count
+    }, [leafSnapshots])
+    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0
 
     const { onCourseSelectEngage } = useDeskReactivity(
       deskStore,
@@ -515,6 +554,71 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
             )
           ) : null}
         </div>
+        {/* Calm Herbarium Sprig Footer Plaque (right above ··· Mehr) */}
+        <button
+          type="button"
+          className="ivory-leaves-footer-plaque"
+          data-testid="ivory-leaves-btn"
+          title={translate(locale, 'leavesButtonTooltip')}
+          aria-label={translate(locale, 'leavesDrawerTitle')}
+          onClick={() => setLeavesOpen(true)}
+        >
+          <svg
+            className="ivory-leaves-sprig-svg"
+            data-testid="ivory-leaves-mini-sprig"
+            viewBox={`0 0 ${miniSprig.width} ${miniSprig.height}`}
+            aria-hidden="true"
+          >
+            <path
+              d={miniSprig.stemPath}
+              fill="none"
+              stroke="var(--ivory-ink-muted)"
+              strokeWidth="1.15"
+              strokeLinecap="round"
+            />
+            {miniSprig.leaves.map((leaf) => {
+              const snap = leafSnapshots[leaf.descriptor.id] ?? null
+              const wash = getLeafWashStyle(snap?.status ?? null)
+              return (
+                <g
+                  key={leaf.descriptor.id}
+                  transform={`translate(${leaf.cx}, ${leaf.cy}) rotate(${leaf.angleDeg})`}
+                  data-leaf-status={snap?.status ?? 'checking'}
+                >
+                  <path
+                    d={leaf.leafPath}
+                    fill={wash.fill}
+                    fillOpacity={wash.fillOpacity}
+                    stroke={wash.stroke}
+                    strokeWidth="0.95"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={leaf.veinPath}
+                    fill="none"
+                    stroke={wash.veinStroke}
+                    strokeWidth="0.55"
+                    strokeOpacity="0.65"
+                  />
+                </g>
+              )
+            })}
+          </svg>
+          <span className="ivory-leaves-footer-count" data-testid="ivory-leaves-footer-count">
+            {hasLeafSnapshots
+              ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}`
+              : `–/${DEFAULT_STUDIO_LEAVES.length}`}
+          </span>
+        </button>
+
+        <StudioLeavesModal
+          ctx={ctx}
+          open={leavesOpen}
+          locale={locale}
+          onClose={() => setLeavesOpen(false)}
+          initialSnapshots={leafSnapshots}
+          onSnapshotsChange={setLeafSnapshots}
+        />
       </div>
     )
   }

@@ -392,6 +392,10 @@ function buildIvoryStylesheet() {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -413,6 +417,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -1089,7 +1097,46 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 
-/* \u2500\u2500 Studio Leaves Health Branch Drawer (Track B.5) \u2500\u2500 */
+/* \u2500\u2500 Studio Leaves Herbarium Drawer & Sidebar Sprig Plaque (Track B.5) \u2500\u2500 */
+.ivory-leaves-footer-plaque {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: auto;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11.5px;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-footer-plaque:hover {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-leaves-sprig-svg {
+  display: block;
+  width: 120px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ivory-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .ivory-leaves-backdrop {
   inset: 0;
   z-index: 9999;
@@ -1100,7 +1147,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-drawer {
-  width: min(528px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 24px));
   height: 100%;
   max-height: 100vh;
   display: flex;
@@ -1112,6 +1159,19 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   font-family: var(--ivory-font-sans);
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.ivory-leaves-grid {
+  display: grid;
+  grid-template-columns: minmax(248px, 268px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 580px) {
+  .ivory-leaves-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ivory-leaves-header {
@@ -1182,7 +1242,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   outline: none;
 }
 
-.ivory-leaf-node:focus-visible rect {
+.ivory-leaf-node:hover .ivory-leaf-blade,
+.ivory-leaf-node:focus-visible .ivory-leaf-blade {
+  stroke: var(--ivory-ink);
+  stroke-width: 1.6;
+}
+
+.ivory-leaf-node:focus-visible .ivory-spine-ring {
   stroke: var(--ivory-ink);
   stroke-width: 2;
 }
@@ -2001,675 +2067,7 @@ function createIvoryBrandName(deskStore) {
 }
 
 // src/client/StudioShelf.tsx
-var import_react2 = require("react");
-var import_jsx_runtime2 = require("react/jsx-runtime");
-function formatDocRightMeta(doc, locale) {
-  if (doc.statusDot === "stale") {
-    return translate(locale, "statusStale");
-  }
-  if (doc.stagedCount > 0) {
-    return String(doc.stagedCount);
-  }
-  if (doc.statusDot === "clean" && doc.targetPages !== null) {
-    return translate(locale, "statusPages", { pages: doc.targetPages });
-  }
-  return null;
-}
-function createStudioShelf(ctx, deskStore) {
-  return function IvoryStudioShelf(props) {
-    const locale = useIvoryLocale(ctx);
-    const runtime = useResolvedSlotRuntimeState(props);
-    const storeSnap = useIvoryStoreSnapshot(deskStore);
-    const desk = useDeskSnapshot(
-      deskStore,
-      runtime.activeCwd,
-      runtime.activeSessionId,
-      runtime.isTurnBusy
-    );
-    const [creatingCourse, setCreatingCourse] = (0, import_react2.useState)(false);
-    const [newCourseTitle, setNewCourseTitle] = (0, import_react2.useState)("");
-    const [submittingCourse, setSubmittingCourse] = (0, import_react2.useState)(false);
-    const [conversationsOpen, setConversationsOpen] = (0, import_react2.useState)(true);
-    const { onCourseSelectEngage } = useDeskReactivity(
-      deskStore,
-      runtime.activeCwd,
-      runtime.activeSessionId,
-      runtime.anySessionBusy,
-      runtime.isTurnBusy
-    );
-    (0, import_react2.useEffect)(() => {
-      if (runtime.anySessionBusy && creatingCourse) {
-        setCreatingCourse(false);
-      }
-    }, [runtime.anySessionBusy, creatingCourse]);
-    const activeCourseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
-    (0, import_react2.useEffect)(() => {
-      syncCourseTitleToDesktop(activeCourseTitle);
-    }, [activeCourseTitle]);
-    const courseOptions = (0, import_react2.useMemo)(() => {
-      const options = storeSnap.courses.map((c) => ({
-        key: c.path,
-        label: c.slug === "general" && c.title === "General" ? translate(locale, "generalCourseTitle") : c.title,
-        path: c.path,
-        workspaceId: c.workspaceId
-      }));
-      if (runtime.activeCwd) {
-        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
-        const alreadyListed = options.some(
-          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
-        );
-        if (!alreadyListed) {
-          const fallbackTitle = desk.course?.title ?? runtime.activeWorkspace?.title ?? (normActive.split(/[\\/]/).pop() || normActive);
-          options.unshift({
-            key: runtime.activeCwd,
-            label: `${fallbackTitle} (${translate(locale, "externalWorkspaceBadge")})`,
-            path: runtime.activeCwd,
-            workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
-            isExternal: true
-          });
-        }
-      }
-      return options;
-    }, [storeSnap.courses, runtime.activeCwd, runtime.activeWorkspace, desk.course, locale]);
-    const selectedCourseKey = (0, import_react2.useMemo)(() => {
-      if (runtime.activeCwd) {
-        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
-        const match = courseOptions.find(
-          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
-        );
-        if (match) return match.key;
-      }
-      return courseOptions[0]?.key ?? "";
-    }, [courseOptions, runtime.activeCwd]);
-    const courseConversations = (0, import_react2.useMemo)(() => {
-      const archived = new Set(runtime.workspaces.archivedSessionIds ?? []);
-      const wsSessionIds = runtime.activeWorkspace ? new Set(runtime.activeWorkspace.sessionIds) : null;
-      const normCwd = runtime.activeCwd ? runtime.activeCwd.replace(/[\\/]+$/, "") : null;
-      const list = runtime.sessions.ids.map((id) => runtime.sessions.byId[id]).filter((s) => {
-        if (!s || archived.has(s.id)) return false;
-        if (s.blank && s.id !== runtime.activeSessionId) return false;
-        if (wsSessionIds && wsSessionIds.has(s.id)) return true;
-        if (normCwd && s.cwd) {
-          const sc = s.cwd.replace(/[\\/]+$/, "");
-          return sc === normCwd || sc.startsWith(`${normCwd}/`);
-        }
-        return false;
-      });
-      list.sort((a, b) => b.updatedAt - a.updatedAt);
-      return list;
-    }, [
-      runtime.workspaces.archivedSessionIds,
-      runtime.activeWorkspace,
-      runtime.activeCwd,
-      runtime.sessions,
-      runtime.activeSessionId
-    ]);
-    const groupedShelfItems = (0, import_react2.useMemo)(() => {
-      const sources = [];
-      const unitPlan = [];
-      const custom = [];
-      for (const item of desk.shelfItems) {
-        if (item.section === "sources") sources.push(item);
-        else if (item.section === "unit-plan") unitPlan.push(item);
-        else custom.push(item);
-      }
-      return { sources, unitPlan, custom };
-    }, [desk.shelfItems]);
-    if (props.wide === false) {
-      return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-collapsed", "data-testid": "ivory-shelf-collapsed", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-        "button",
-        {
-          type: "button",
-          className: "ivory-btn",
-          title: translate(locale, "expandShelfLabel"),
-          onClick: () => props.expandSidebar?.(),
-          children: "\u2261"
-        }
-      ) });
-    }
-    const handleCourseSelectChange = (nextValue) => {
-      if (nextValue === "__new__") {
-        if (runtime.anySessionBusy) return;
-        setCreatingCourse(true);
-        return;
-      }
-      const chosen = courseOptions.find((opt) => opt.key === nextValue);
-      if (!chosen) return;
-      void switchActiveCourseWorkspace(ctx, {
-        workspaceId: chosen.workspaceId,
-        path: chosen.path,
-        title: chosen.label
-      });
-    };
-    const handleCreateCourseSubmit = async () => {
-      if (runtime.anySessionBusy || submittingCourse) return;
-      const trimmed = newCourseTitle.trim();
-      if (!trimmed) return;
-      setSubmittingCourse(true);
-      try {
-        const created = await deskStore.createCourse(trimmed);
-        if (created && created.ok) {
-          setNewCourseTitle("");
-          setCreatingCourse(false);
-          await switchActiveCourseWorkspace(ctx, {
-            workspaceId: created.workspaceId,
-            path: created.course.path,
-            title: created.course.title
-          });
-        }
-      } finally {
-        setSubmittingCourse(false);
-      }
-    };
-    const handleNewSession = () => {
-      if (runtime.anySessionBusy || !runtime.activeCwd) return;
-      void startNewCourseSession(ctx, {
-        workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
-        path: runtime.activeCwd,
-        title: desk.course?.title ?? runtime.activeWorkspace?.title
-      });
-    };
-    const handleSelectDocument = (packetId, boundSessionId) => {
-      restoreMainConversationPanel(ctx);
-      const targetSessionId = boundSessionId || runtime.activeSessionId;
-      if (boundSessionId && boundSessionId !== runtime.activeSessionId) {
-        void openCourseConversation(ctx, boundSessionId);
-      }
-      if (!runtime.isTurnBusy && runtime.activeCwd) {
-        void deskStore.selectPacket({
-          cwd: runtime.activeCwd,
-          sessionId: targetSessionId,
-          packetId
-        });
-      }
-      openRightTabSafe(ctx, "galley");
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        try {
-          window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
-        } catch {
-        }
-      }
-    };
-    const handleCompanionClick = (item) => {
-      restoreMainConversationPanel(ctx);
-      if (item.rightTabKind) {
-        openRightTabSafe(ctx, item.rightTabKind);
-      }
-      if (item.starterPrompt && !runtime.anySessionBusy && runtime.activeCwd && runtime.activeSession?.blank) {
-        void startNewCourseSession(ctx, {
-          workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
-          path: runtime.activeCwd,
-          prompt: item.starterPrompt
-        });
-      }
-    };
-    const handleRevealFolder = () => {
-      if (!runtime.activeCwd) return;
-      void deskStore.revealOnDisk({
-        cwd: runtime.activeCwd,
-        ...runtime.activeSessionId ? { sessionId: runtime.activeSessionId } : {},
-        ...runtime.activeSession?.title ? { sessionTitle: runtime.activeSession.title } : {}
-      });
-    };
-    const renderCompanionSection = (headingKey, items) => {
-      if (items.length === 0) return null;
-      return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, headingKey) }) }),
-        items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-          "button",
-          {
-            type: "button",
-            className: "ivory-shelf-item",
-            "data-testid": `ivory-companion-${item.id}`,
-            onClick: () => handleCompanionClick(item),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: pickLocalized(item.label, locale) }),
-              item.badge !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-meta-badge", children: String(item.badge) }) : null
-            ]
-          },
-          item.id
-        ))
-      ] });
-    };
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-      "div",
-      {
-        className: "ivory-shelf",
-        "data-testid": "ivory-studio-shelf",
-        "data-turn-busy": runtime.isTurnBusy ? "true" : "false",
-        "data-any-busy": runtime.anySessionBusy ? "true" : "false",
-        children: [
-          runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "button",
-            {
-              type: "button",
-              className: "ivory-busy-pill ivory-busy-pill-action",
-              "data-testid": "ivory-turn-busy-pill",
-              title: translate(locale, "turnBusyTooltip"),
-              onClick: () => {
-                const targetId = runtime.busySessionIds[0];
-                if (targetId) void openCourseConversation(ctx, targetId);
-              },
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "\u25D0" }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "turnBusyBackgroundPill") })
-              ]
-            }
-          ) : runtime.isTurnBusy ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-            "div",
-            {
-              className: "ivory-busy-pill",
-              "data-testid": "ivory-turn-busy-pill",
-              title: translate(locale, "turnBusyTooltip"),
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: "\u25D0" }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "turnBusyPill") })
-              ]
-            }
-          ) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-shelf-top-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-              "select",
-              {
-                className: "ivory-course-select",
-                "aria-label": translate(locale, "coursesLabel"),
-                value: creatingCourse ? "__new__" : selectedCourseKey,
-                onMouseDown: () => onCourseSelectEngage(),
-                onFocus: () => onCourseSelectEngage(),
-                onChange: (e) => handleCourseSelectChange(String(e?.target?.value ?? "")),
-                children: [
-                  courseOptions.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: opt.key, children: opt.label }, opt.key)),
-                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "__new__", disabled: runtime.anySessionBusy, children: translate(locale, "newCourseButton") })
-                ]
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-btn",
-                "data-testid": "ivory-new-session-btn",
-                disabled: runtime.anySessionBusy || !runtime.activeCwd,
-                onClick: handleNewSession,
-                children: translate(locale, "newSessionButton")
-              }
-            )
-          ] }),
-          creatingCourse ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-new-course-form", "data-testid": "ivory-new-course-form", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "input",
-              {
-                type: "text",
-                className: "ivory-input",
-                placeholder: translate(locale, "newCoursePlaceholder"),
-                value: newCourseTitle,
-                disabled: runtime.isTurnBusy || submittingCourse,
-                onChange: (e) => setNewCourseTitle(String(e?.target?.value ?? "")),
-                onKeyDown: (e) => {
-                  if (e?.key === "Enter") {
-                    e.preventDefault?.();
-                    void handleCreateCourseSubmit();
-                  } else if (e?.key === "Escape") {
-                    setCreatingCourse(false);
-                    setNewCourseTitle("");
-                  }
-                }
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-shelf-top-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "ivory-btn ivory-btn-primary",
-                  disabled: runtime.isTurnBusy || submittingCourse || newCourseTitle.trim().length === 0,
-                  onClick: () => {
-                    void handleCreateCourseSubmit();
-                  },
-                  children: translate(locale, "createCourseAction")
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "ivory-btn",
-                  disabled: submittingCourse,
-                  onClick: () => {
-                    setCreatingCourse(false);
-                    setNewCourseTitle("");
-                  },
-                  children: translate(locale, "cancelAction")
-                }
-              )
-            ] })
-          ] }) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-documents-section", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section-header", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "documentsHeading") }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { className: "ivory-section-header-actions", children: [
-                desk.documents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: desk.documents.length }) : null,
-                runtime.activeCwd ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                  "button",
-                  {
-                    type: "button",
-                    className: "ivory-icon-btn",
-                    "data-testid": "ivory-reveal-folder-btn",
-                    title: translate(locale, "openFolderTooltip"),
-                    onClick: handleRevealFolder,
-                    children: "\u{1F4C2}"
-                  }
-                ) : null
-              ] })
-            ] }),
-            desk.documents.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noDocumentsYet") }) : desk.documents.map((doc) => {
-              const rightMeta = formatDocRightMeta(doc, locale);
-              return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  className: "ivory-shelf-item",
-                  "data-testid": `ivory-doc-${doc.id}`,
-                  "data-active": doc.id === desk.activePacketId ? "true" : "false",
-                  onClick: () => handleSelectDocument(doc.id, doc.sessionId),
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
-                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: doc.title }),
-                    rightMeta ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-meta-badge", children: rightMeta }) : null
-                  ]
-                },
-                doc.id
-              );
-            })
-          ] }),
-          renderCompanionSection("sourcesHeading", groupedShelfItems.sources),
-          renderCompanionSection("unitPlanHeading", groupedShelfItems.unitPlan),
-          renderCompanionSection("companionHeading", groupedShelfItems.custom),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-conversations-section", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-section-toggle",
-                onClick: () => setConversationsOpen((prev) => !prev),
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { children: [
-                    conversationsOpen ? "\u25BE " : "\u25B8 ",
-                    translate(locale, "conversationsHeading")
-                  ] }),
-                  courseConversations.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: courseConversations.length }) : null
-                ]
-              }
-            ),
-            conversationsOpen ? courseConversations.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noConversationsYet") }) : courseConversations.map((sess) => {
-              const isSessRunning = runtime.busySessionIds.includes(sess.id);
-              return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  className: "ivory-shelf-item",
-                  "data-testid": `ivory-conv-${sess.id}`,
-                  "data-active": sess.id === runtime.activeSessionId ? "true" : "false",
-                  onClick: () => {
-                    void openCourseConversation(ctx, sess.id);
-                  },
-                  children: [
-                    isSessRunning ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                      "span",
-                      {
-                        className: "ivory-dot",
-                        "data-status": "staged",
-                        "data-testid": `ivory-conv-running-${sess.id}`,
-                        children: "\u25D0"
-                      }
-                    ) : null,
-                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ivory-shelf-item-label", children: sess.title?.trim() || translate(locale, "untitledConversation") })
-                  ]
-                },
-                sess.id
-              );
-            }) : null
-          ] })
-        ]
-      }
-    );
-  };
-}
-
-// src/client/StartDesk.tsx
 var import_react3 = require("react");
-var import_jsx_runtime3 = require("react/jsx-runtime");
-function StartDeskSurface(props) {
-  const { ctx, deskStore, slotProps } = props;
-  const locale = useIvoryLocale(ctx);
-  const runtime = useResolvedSlotRuntimeState(slotProps);
-  const desk = useDeskSnapshot(
-    deskStore,
-    runtime.activeCwd,
-    runtime.activeSessionId,
-    runtime.isTurnBusy
-  );
-  const [filterQuery, setFilterQuery] = (0, import_react3.useState)("");
-  useDeskReactivity(
-    deskStore,
-    runtime.activeCwd,
-    runtime.activeSessionId,
-    runtime.anySessionBusy,
-    runtime.isTurnBusy
-  );
-  const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
-  (0, import_react3.useEffect)(() => {
-    syncCourseTitleToDesktop(courseTitle);
-  }, [courseTitle]);
-  const normalizedFilter = filterQuery.trim().toLowerCase();
-  const filteredCards = (0, import_react3.useMemo)(() => {
-    if (!normalizedFilter) return desk.starterCards;
-    return desk.starterCards.filter((card) => {
-      const title = pickLocalized(card.title, locale).toLowerCase();
-      const desc = pickLocalized(card.description, locale).toLowerCase();
-      return title.includes(normalizedFilter) || desc.includes(normalizedFilter);
-    });
-  }, [desk.starterCards, locale, normalizedFilter]);
-  const filteredDocs = (0, import_react3.useMemo)(() => {
-    const base = desk.documents.slice(0, 5);
-    if (!normalizedFilter) return base;
-    return desk.documents.filter((doc) => doc.title.toLowerCase().includes(normalizedFilter)).slice(0, 5);
-  }, [desk.documents, normalizedFilter]);
-  const handleCardClick = (card) => {
-    if (runtime.anySessionBusy || !runtime.activeCwd) return;
-    const prompt = pickLocalized(card.prompt, locale);
-    void startNewCourseSession(ctx, {
-      workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
-      path: runtime.activeCwd,
-      title: courseTitle,
-      prompt
-    });
-  };
-  const handleContinueDoc = (packetId, boundSessionId) => {
-    if (runtime.isTurnBusy || !runtime.activeCwd) return;
-    const targetSessionId = boundSessionId && runtime.sessions.byId[boundSessionId] ? boundSessionId : boundSessionId || runtime.activeSessionId;
-    if (boundSessionId) {
-      void openCourseConversation(ctx, boundSessionId);
-    }
-    void deskStore.selectPacket({
-      cwd: runtime.activeCwd,
-      sessionId: targetSessionId,
-      packetId
-    });
-    openRightTabSafe(ctx, "galley");
-  };
-  const showFilter = desk.starterCards.length + desk.documents.length >= 4 || filterQuery.length > 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("section", { className: "ivory-start-desk-shell", "data-testid": "ivory-start-desk", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-start-desk-card", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-start-desk-eyebrow", children: [
-        translate(locale, "startDeskEyebrow"),
-        " \xB7 ",
-        courseTitle
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { className: "ivory-start-desk-title", children: translate(locale, "startDeskHeading") }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "ivory-start-desk-sub", children: translate(locale, "startDeskSubheading", { course: courseTitle }) })
-    ] }),
-    showFilter ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
-      "input",
-      {
-        type: "search",
-        className: "ivory-input",
-        placeholder: translate(locale, "filterPlaceholder"),
-        value: filterQuery,
-        onChange: (e) => setFilterQuery(String(e?.target?.value ?? ""))
-      }
-    ) : null,
-    filteredCards.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-starter-grid", "data-testid": "ivory-starter-grid", children: filteredCards.map((card) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-      "button",
-      {
-        type: "button",
-        className: "ivory-starter-card",
-        "data-testid": `ivory-starter-${card.id}`,
-        disabled: runtime.anySessionBusy || !runtime.activeCwd,
-        onClick: () => handleCardClick(card),
-        children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-starter-card-title", children: pickLocalized(card.title, locale) }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-starter-card-desc", children: pickLocalized(card.description, locale) })
-        ]
-      },
-      card.id
-    )) }) : null,
-    filteredDocs.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-continue-section", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, "continueHeading") }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-continue-list", children: filteredDocs.map((doc) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
-        "button",
-        {
-          type: "button",
-          className: "ivory-continue-chip",
-          disabled: runtime.isTurnBusy,
-          onClick: () => handleContinueDoc(doc.id, doc.sessionId),
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: doc.title })
-          ]
-        },
-        doc.id
-      )) })
-    ] }) : null,
-    filteredCards.length === 0 && filteredDocs.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noMatchingItems") }) : null
-  ] }) });
-}
-function createStartDeskFrame(ctx, deskStore) {
-  return function IvoryStartDeskFrame(props) {
-    const isHero = Boolean(props.hero);
-    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-hero-wrapper", "data-ivory-hero": isHero ? "true" : "false", children: [
-      isHero ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(StartDeskSurface, { ctx, deskStore, slotProps: props }) : null,
-      props.children
-    ] });
-  };
-}
-
-// src/client/StagedBanner.tsx
-var import_react4 = require("react");
-var import_jsx_runtime4 = require("react/jsx-runtime");
-function createStagedBanner(ctx, deskStore) {
-  return function IvoryStagedBanner(props) {
-    const locale = useIvoryLocale(ctx);
-    const runtime = useResolvedSlotRuntimeState(props);
-    const desk = useDeskSnapshot(
-      deskStore,
-      runtime.activeCwd,
-      runtime.activeSessionId,
-      runtime.isTurnBusy
-    );
-    const lockRef = (0, import_react4.useRef)(null);
-    (0, import_react4.useEffect)(() => {
-      if (!runtime.otherSessionBusy || typeof document === "undefined") {
-        return void 0;
-      }
-      const el = lockRef.current;
-      let container = el?.parentElement ?? null;
-      for (let i = 0; i < 4 && container; i++) {
-        if (container.querySelector('textarea, [contenteditable="true"]')) {
-          break;
-        }
-        container = container.parentElement;
-      }
-      if (!container) return void 0;
-      const blockEvent = (ev) => {
-        const target = ev.target;
-        if (el && target && el.contains(target)) {
-          return;
-        }
-        if (target && (target.tagName === "TEXTAREA" || target.getAttribute?.("contenteditable") === "true" || target.closest?.('textarea, [contenteditable="true"]'))) {
-          ev.preventDefault();
-          ev.stopPropagation();
-        }
-      };
-      container.addEventListener("keydown", blockEvent, true);
-      container.addEventListener("beforeinput", blockEvent, true);
-      container.addEventListener("paste", blockEvent, true);
-      return () => {
-        container?.removeEventListener("keydown", blockEvent, true);
-        container?.removeEventListener("beforeinput", blockEvent, true);
-        container?.removeEventListener("paste", blockEvent, true);
-      };
-    }, [runtime.otherSessionBusy]);
-    const activeDoc = desk.activePacketId ? desk.documents.find((doc) => doc.id === desk.activePacketId) : void 0;
-    const hasStaged = Boolean(activeDoc && activeDoc.stagedCount > 0);
-    if (!runtime.otherSessionBusy && !hasStaged) {
-      return null;
-    }
-    const bannerCopy = activeDoc && activeDoc.stagedCount === 1 ? translate(locale, "stagedBannerSingle") : translate(locale, "stagedBannerPlural", { count: activeDoc?.stagedCount ?? 0 });
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-      runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-        "div",
-        {
-          ref: lockRef,
-          className: "ivory-readonly-banner",
-          "data-ivory-readonly-lock": "true",
-          "data-testid": "ivory-readonly-banner",
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: translate(locale, "readOnlyWhileBusyBanner") })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-btn",
-                "data-testid": "ivory-jump-active-btn",
-                onClick: () => {
-                  const targetId = runtime.busySessionIds[0];
-                  if (targetId) void openCourseConversation(ctx, targetId);
-                },
-                children: translate(locale, "jumpToActiveAction")
-              }
-            )
-          ]
-        }
-      ) : null,
-      hasStaged ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner", "data-testid": "ivory-staged-banner", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-staged-banner-text", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: bannerCopy })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "ivory-btn ivory-btn-primary",
-            onClick: () => openRightTabSafe(ctx, "galley"),
-            children: translate(locale, "reviewAction")
-          }
-        )
-      ] }) : null
-    ] });
-  };
-}
-
-// src/client/StatusBar.tsx
-var import_react6 = require("react");
-
-// src/client/StudioLeavesModal.tsx
-var import_react5 = require("react");
-var import_react_dom = require("react-dom");
 
 // src/core/leaves.ts
 var DEFAULT_STUDIO_LEAVES = Object.freeze([
@@ -2844,66 +2242,187 @@ function summarizeLeaves(snapshots) {
     overall
   };
 }
-function computeLeafBranchLayout(descriptors) {
+var BOTANICAL_LEAF_PATH = "M 0 0 C 5 -6, 13 -6, 19 0 C 13 6, 5 6, 0 0 Z";
+var BOTANICAL_VEIN_PATH = "M 2 0 L 16 0";
+var MINI_SPRIG_LEAF_PATH = "M 0 0 C 3 -3.4, 7.5 -3.4, 11 0 C 7.5 3.4, 3 3.4, 0 0 Z";
+var MINI_SPRIG_VEIN_PATH = "M 1.5 0 L 9 0";
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+function evalCubic1D(p0, p1, p2, p3, t) {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+}
+function buildBotanicalTreeLayout(descriptors) {
   const spineItems = descriptors.filter((d) => d.group === "spine");
   const leafItems = descriptors.filter((d) => d.group !== "spine");
-  const width = 480;
-  const nodeWidth = 176;
-  const nodeHeight = 32;
-  const spineX = 32;
-  const leafX = 272;
-  const spineGap = 54;
-  const leafGap = 44;
-  const topPad = 34;
-  const bottomPad = 24;
-  const spineSpan = spineItems.length > 0 ? (spineItems.length - 1) * spineGap + nodeHeight : 0;
-  const leafSpan = leafItems.length > 0 ? (leafItems.length - 1) * leafGap + nodeHeight : 0;
-  const contentHeight = Math.max(spineSpan, leafSpan, nodeHeight);
-  const height = topPad + contentHeight + bottomPad;
-  const spineOffsetY = topPad + Math.max(0, Math.round((contentHeight - spineSpan) / 2));
-  const leafOffsetY = topPad + Math.max(0, Math.round((contentHeight - leafSpan) / 2));
-  const spineNodes = spineItems.map((descriptor, idx) => ({
-    descriptor,
-    x: spineX,
-    y: spineOffsetY + idx * spineGap,
-    width: nodeWidth,
-    height: nodeHeight,
-    connectorPath: null
-  }));
-  const branchAnchorX = spineX + nodeWidth;
-  const branchAnchorY = spineNodes.length > 0 ? Math.round(
-    (spineNodes[0].y + spineNodes[spineNodes.length - 1].y + nodeHeight) / 2
-  ) : Math.round(height / 2);
-  const leafNodes = leafItems.map((descriptor, idx) => {
-    const y = leafOffsetY + idx * leafGap;
-    const targetY = y + Math.round(nodeHeight / 2);
-    const c1x = branchAnchorX + 30;
-    const c2x = leafX - 30;
+  const width = 260;
+  const extraLeaves = Math.max(0, leafItems.length - 6);
+  const height = 256 + extraLeaves * 18;
+  const yBottom = height - 24;
+  const yTop = 28;
+  const span = yBottom - yTop;
+  const yMid = round1(yBottom - span * 0.46);
+  const p0 = { x: 130, y: yBottom };
+  const p1 = { x: 126, y: round1(yBottom - span * 0.16) };
+  const p2 = { x: 136, y: round1(yBottom - span * 0.32) };
+  const p3 = { x: 129, y: yMid };
+  const q1 = { x: 123, y: round1(yMid - span * 0.18) };
+  const q2 = { x: 135, y: round1(yTop + span * 0.16) };
+  const q3 = { x: 130, y: yTop };
+  const rootTrunkPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const upperTrunkPath = `M ${p3.x} ${p3.y} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const trunkPath = `${rootTrunkPath} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const rootPaths = Object.freeze([
+    `M 130 ${yBottom} C 122 ${yBottom + 4}, 113 ${yBottom + 6}, 103 ${yBottom + 7}`,
+    `M 130 ${yBottom} C 138 ${yBottom + 4}, 147 ${yBottom + 6}, 158 ${yBottom + 7}`,
+    `M 129 ${yBottom + 1} C 126 ${yBottom + 5}, 123 ${yBottom + 8}, 119 ${yBottom + 10}`
+  ]);
+  const sampleTrunk = (u) => {
+    const clamped = Math.max(0, Math.min(1, u));
+    if (clamped <= 0.46) {
+      const t2 = clamped / 0.46;
+      return {
+        x: round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t2)),
+        y: round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t2))
+      };
+    }
+    const t = (clamped - 0.46) / 0.54;
+    return {
+      x: round1(evalCubic1D(p3.x, q1.x, q2.x, q3.x, t)),
+      y: round1(evalCubic1D(p3.y, q1.y, q2.y, q3.y, t))
+    };
+  };
+  const spineNodes = spineItems.map((descriptor, idx) => {
+    const u = spineItems.length === 1 ? 0.24 : 0.1 + idx / (spineItems.length - 1) * 0.31;
+    const pt = sampleTrunk(u);
+    const isRight = idx % 2 === 0;
+    const tickEndX = isRight ? round1(pt.x + 15) : round1(pt.x - 15);
+    const labelX = isRight ? round1(pt.x + 19) : round1(pt.x - 19);
     return {
       descriptor,
-      x: leafX,
-      y,
-      width: nodeWidth,
-      height: nodeHeight,
-      connectorPath: `M ${branchAnchorX} ${branchAnchorY} C ${c1x} ${branchAnchorY}, ${c2x} ${targetY}, ${leafX} ${targetY}`
+      cx: pt.x,
+      cy: pt.y,
+      ringRadius: 4.5,
+      tickPath: `M ${round1(pt.x + (isRight ? 4.5 : -4.5))} ${pt.y} L ${tickEndX} ${pt.y}`,
+      labelX,
+      labelY: round1(pt.y + 3.5),
+      labelAnchor: isRight ? "start" : "end"
     };
   });
-  const spineLineX = spineX + 16;
-  const spineLineY1 = spineNodes.length > 0 ? spineNodes[0].y + Math.round(nodeHeight / 2) : topPad;
-  const spineLineY2 = spineNodes.length > 0 ? spineNodes[spineNodes.length - 1].y + Math.round(nodeHeight / 2) : topPad;
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const frac = leafItems.length === 1 ? 0.5 : idx / (leafItems.length - 1);
+    const u = 0.45 + frac * 0.47;
+    const origin = sampleTrunk(u);
+    const side = idx % 2 === 0 ? "left" : "right";
+    const dir = side === "left" ? -1 : 1;
+    const reach = round1(36 - Math.abs(frac - 0.38) * 14);
+    const lift = round1(11 + frac * 4);
+    const cx = round1(origin.x + dir * reach);
+    const cy = round1(origin.y - lift);
+    const ctrlX = round1(origin.x + dir * (reach * 0.52));
+    const ctrlY = round1(origin.y - lift * 0.18);
+    const twigPath = `M ${origin.x} ${origin.y} Q ${ctrlX} ${ctrlY} ${cx} ${cy}`;
+    const baseTilt = 24 + Math.round(frac * 10);
+    const angleDeg = side === "right" ? -baseTilt : -(180 - baseTilt);
+    const rawLabelX = side === "left" ? round1(cx - 21) : round1(cx + 21);
+    const labelX = Math.max(6, Math.min(width - 6, rawLabelX));
+    const labelY = round1(cy - 3);
+    return {
+      descriptor,
+      side,
+      originX: origin.x,
+      originY: origin.y,
+      cx,
+      cy,
+      angleDeg,
+      twigPath,
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH,
+      labelX,
+      labelY,
+      labelAnchor: side === "left" ? "end" : "start"
+    };
+  });
   return {
     width,
     height,
-    spineLineX,
-    spineLineY1,
-    spineLineY2,
+    trunkPath,
+    rootTrunkPath,
+    upperTrunkPath,
+    rootPaths,
     spineNodes,
     leafNodes
   };
 }
+function buildMiniSprigLayout(descriptors) {
+  const width = 120;
+  const height = 26;
+  const p0 = { x: 6, y: 15 };
+  const p1 = { x: 36, y: 11 };
+  const p2 = { x: 78, y: 17 };
+  const p3 = { x: 112, y: 11 };
+  const stemPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const count = descriptors.length;
+  const leaves = descriptors.map((descriptor, idx) => {
+    const t = count <= 1 ? 0.5 : 0.1 + idx / (count - 1) * 0.8;
+    const cx = round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t));
+    const cy = round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t));
+    const above = idx % 2 === 0;
+    const angleDeg = above ? -42 : 36;
+    return {
+      descriptor,
+      cx,
+      cy,
+      angleDeg,
+      leafPath: MINI_SPRIG_LEAF_PATH,
+      veinPath: MINI_SPRIG_VEIN_PATH
+    };
+  });
+  return {
+    width,
+    height,
+    stemPath,
+    leaves
+  };
+}
 
 // src/client/StudioLeavesModal.tsx
-var import_jsx_runtime5 = require("react/jsx-runtime");
+var import_react2 = require("react");
+var import_react_dom = require("react-dom");
+var import_jsx_runtime2 = require("react/jsx-runtime");
+function getLeafWashStyle(status) {
+  if (status === "healthy") {
+    return {
+      fill: "var(--ivory-leaf-healthy)",
+      fillOpacity: 0.3,
+      stroke: "var(--ivory-leaf-healthy)",
+      veinStroke: "var(--ivory-leaf-healthy)"
+    };
+  }
+  if (status === "degraded") {
+    return {
+      fill: "var(--ivory-leaf-degraded)",
+      fillOpacity: 0.36,
+      stroke: "var(--ivory-leaf-degraded)",
+      veinStroke: "var(--ivory-leaf-degraded)"
+    };
+  }
+  if (status === "fault") {
+    return {
+      fill: "var(--ivory-leaf-fault)",
+      fillOpacity: 0.38,
+      stroke: "var(--ivory-leaf-fault)",
+      veinStroke: "var(--ivory-leaf-fault)"
+    };
+  }
+  return {
+    fill: "var(--ivory-leaf-dormant)",
+    fillOpacity: 0.08,
+    stroke: "var(--ivory-leaf-dormant)",
+    veinStroke: "var(--ivory-leaf-dormant)"
+  };
+}
 function resolveLabel(locale, key) {
   if (Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)) {
     return translate(locale, key);
@@ -2923,34 +2442,6 @@ function statusLabelKey(status) {
     case "silent":
       return "leavesStatusSilent";
   }
-}
-function statusSvgColors(status) {
-  if (status === "healthy") {
-    return {
-      accent: "var(--ivory-verified)",
-      fill: "var(--ivory-verified-soft)",
-      text: "var(--ivory-ink)"
-    };
-  }
-  if (status === "degraded") {
-    return {
-      accent: "var(--ivory-amber)",
-      fill: "var(--ivory-amber-soft)",
-      text: "var(--ivory-ink)"
-    };
-  }
-  if (status === "fault") {
-    return {
-      accent: "var(--ivory-correction)",
-      fill: "var(--ivory-correction-soft)",
-      text: "var(--ivory-ink)"
-    };
-  }
-  return {
-    accent: "var(--ivory-ink-muted)",
-    fill: "var(--ivory-paper)",
-    text: "var(--ivory-ink-muted)"
-  };
 }
 async function probeLeafEndpoint(descriptor, fetchImpl) {
   try {
@@ -2978,55 +2469,72 @@ async function probeLeafEndpoint(descriptor, fetchImpl) {
     });
   }
 }
+async function probeAllStudioLeaves(descriptors, fetchImpl) {
+  const f = fetchImpl ?? (typeof globalThis.fetch === "function" ? globalThis.fetch : void 0);
+  if (!f) return {};
+  const results = await Promise.allSettled(
+    descriptors.map((desc) => probeLeafEndpoint(desc, f))
+  );
+  const nextMap = {};
+  results.forEach((entry, idx) => {
+    const desc = descriptors[idx];
+    if (!desc) return;
+    if (entry.status === "fulfilled") {
+      nextMap[desc.id] = entry.value;
+    } else {
+      nextMap[desc.id] = buildLeafSnapshot(desc, {
+        ok: false,
+        httpStatus: null,
+        payload: null,
+        errorMessage: entry.reason instanceof Error ? entry.reason.message : String(entry.reason)
+      });
+    }
+  });
+  return nextMap;
+}
 function StudioLeavesModal({
   ctx,
   open,
   locale,
   onClose,
-  descriptors = DEFAULT_STUDIO_LEAVES
+  descriptors = DEFAULT_STUDIO_LEAVES,
+  initialSnapshots,
+  onSnapshotsChange
 }) {
-  const [snapshotsById, setSnapshotsById] = (0, import_react5.useState)({});
-  const [selectedId, setSelectedId] = (0, import_react5.useState)(() => descriptors[0]?.id ?? "");
-  const [loading, setLoading] = (0, import_react5.useState)(false);
-  const [controlBusyId, setControlBusyId] = (0, import_react5.useState)(null);
-  const [controlError, setControlError] = (0, import_react5.useState)(null);
+  const [snapshotsById, setSnapshotsById] = (0, import_react2.useState)(
+    () => initialSnapshots ?? {}
+  );
+  const [selectedId, setSelectedId] = (0, import_react2.useState)(() => descriptors[0]?.id ?? "");
+  const [loading, setLoading] = (0, import_react2.useState)(false);
+  const [controlBusyId, setControlBusyId] = (0, import_react2.useState)(null);
+  const [controlError, setControlError] = (0, import_react2.useState)(null);
+  const commitSnapshots = (next) => {
+    setSnapshotsById(next);
+    onSnapshotsChange?.(next);
+  };
   const refreshAll = async () => {
     if (typeof globalThis.fetch !== "function") return;
     setLoading(true);
     setControlError(null);
     try {
-      const results = await Promise.allSettled(
-        descriptors.map((desc) => probeLeafEndpoint(desc, globalThis.fetch))
-      );
-      const nextMap = {};
-      results.forEach((entry, idx) => {
-        const desc = descriptors[idx];
-        if (!desc) return;
-        if (entry.status === "fulfilled") {
-          nextMap[desc.id] = entry.value;
-        } else {
-          nextMap[desc.id] = buildLeafSnapshot(desc, {
-            ok: false,
-            httpStatus: null,
-            payload: null,
-            errorMessage: entry.reason instanceof Error ? entry.reason.message : String(entry.reason)
-          });
-        }
-      });
-      setSnapshotsById(nextMap);
+      const nextMap = await probeAllStudioLeaves(descriptors, globalThis.fetch);
+      commitSnapshots(nextMap);
     } finally {
       setLoading(false);
     }
   };
-  (0, import_react5.useEffect)(() => {
+  (0, import_react2.useEffect)(() => {
     if (!open) return void 0;
+    if (initialSnapshots && Object.keys(initialSnapshots).length > 0) {
+      setSnapshotsById(initialSnapshots);
+    }
     if (!selectedId || !descriptors.some((d) => d.id === selectedId)) {
       setSelectedId(descriptors[0]?.id ?? "");
     }
     void refreshAll();
     return void 0;
   }, [open, descriptors]);
-  (0, import_react5.useEffect)(() => {
+  (0, import_react2.useEffect)(() => {
     if (!open || typeof document === "undefined" || typeof document.addEventListener !== "function") {
       return void 0;
     }
@@ -3041,7 +2549,7 @@ function StudioLeavesModal({
     };
   }, [open, onClose]);
   if (!open) return null;
-  const layout = computeLeafBranchLayout(descriptors);
+  const tree = buildBotanicalTreeLayout(descriptors);
   const orderedSnapshots = descriptors.map((d) => snapshotsById[d.id]).filter((s) => Boolean(s));
   const summary = orderedSnapshots.length > 0 ? summarizeLeaves(orderedSnapshots) : null;
   const activeDescriptor = descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null;
@@ -3067,24 +2575,25 @@ function StudioLeavesModal({
         return;
       }
       const updated = await probeLeafEndpoint(descriptor, globalThis.fetch);
-      setSnapshotsById((prev) => ({ ...prev, [descriptor.id]: updated }));
+      const nextMap = { ...snapshotsById, [descriptor.id]: updated };
+      commitSnapshots(nextMap);
     } catch (err) {
       setControlError(err instanceof Error ? err.message : String(err));
     } finally {
       setControlBusyId(null);
     }
   };
-  const renderSvgNode = (node) => {
+  const selectLeaf = (id) => {
+    setSelectedId(id);
+    setControlError(null);
+  };
+  const renderSpineNode = (node) => {
     const snap = snapshotsById[node.descriptor.id] ?? null;
     const status = snap?.status ?? null;
-    const colors = statusSvgColors(status);
+    const wash = getLeafWashStyle(status);
     const isSelected = activeDescriptor?.id === node.descriptor.id;
     const label = resolveLabel(locale, node.descriptor.labelKey);
-    const onSelect = () => {
-      setSelectedId(node.descriptor.id);
-      setControlError(null);
-    };
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
       "g",
       {
         className: "ivory-leaf-node",
@@ -3096,60 +2605,161 @@ function StudioLeavesModal({
         "data-leaf-id": node.descriptor.id,
         "data-leaf-status": status ?? "checking",
         "data-selected": isSelected ? "true" : "false",
-        onClick: onSelect,
+        onClick: () => selectLeaf(node.descriptor.id),
         onKeyDown: (ev) => {
           if (ev?.key === "Enter" || ev?.key === " ") {
             ev?.preventDefault?.();
-            onSelect();
+            selectLeaf(node.descriptor.id);
           }
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-            "rect",
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            "path",
             {
-              x: node.x,
-              y: node.y,
-              width: node.width,
-              height: node.height,
-              rx: node.descriptor.group === "spine" ? 6 : 16,
-              fill: colors.fill,
-              stroke: isSelected ? "var(--ivory-ink)" : colors.accent,
-              strokeWidth: isSelected ? 2 : 1.25
+              d: node.tickPath,
+              fill: "none",
+              stroke: "var(--ivory-ink-muted)",
+              strokeWidth: "0.9",
+              strokeOpacity: "0.65"
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          isSelected ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
             "circle",
             {
-              cx: node.x + 16,
-              cy: node.y + Math.round(node.height / 2),
-              r: 4.5,
-              fill: colors.accent
+              cx: node.cx,
+              cy: node.cy,
+              r: node.ringRadius + 3.5,
+              fill: "none",
+              stroke: "var(--ivory-ink)",
+              strokeWidth: "1.1",
+              strokeOpacity: "0.55"
+            }
+          ) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            "circle",
+            {
+              className: "ivory-spine-ring",
+              cx: node.cx,
+              cy: node.cy,
+              r: node.ringRadius,
+              fill: "var(--ivory-paper)",
+              stroke: isSelected ? "var(--ivory-ink)" : wash.stroke,
+              strokeWidth: isSelected ? 1.8 : 1.3
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            "circle",
+            {
+              cx: node.cx,
+              cy: node.cy,
+              r: 2.2,
+              fill: wash.fill,
+              fillOpacity: Math.min(1, wash.fillOpacity + 0.45)
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
             "text",
             {
-              x: node.x + 30,
-              y: node.y + Math.round(node.height / 2) + 4,
-              fill: colors.text,
-              fontSize: "12",
+              x: node.labelX,
+              y: node.labelY,
+              textAnchor: node.labelAnchor,
+              fill: isSelected ? "var(--ivory-ink)" : "var(--ivory-ink-muted)",
+              fontSize: "10.5",
               fontWeight: isSelected ? "600" : "500",
               fontFamily: "var(--ivory-font-sans)",
               children: label
             }
+          )
+        ]
+      },
+      node.descriptor.id
+    );
+  };
+  const renderLeafNode = (node) => {
+    const snap = snapshotsById[node.descriptor.id] ?? null;
+    const status = snap?.status ?? null;
+    const wash = getLeafWashStyle(status);
+    const isSelected = activeDescriptor?.id === node.descriptor.id;
+    const label = resolveLabel(locale, node.descriptor.labelKey);
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+      "g",
+      {
+        className: "ivory-leaf-node",
+        role: "button",
+        tabIndex: 0,
+        "aria-label": label,
+        "aria-pressed": isSelected,
+        "data-testid": `ivory-leaf-node-${node.descriptor.id}`,
+        "data-leaf-id": node.descriptor.id,
+        "data-leaf-status": status ?? "checking",
+        "data-selected": isSelected ? "true" : "false",
+        onClick: () => selectLeaf(node.descriptor.id),
+        onKeyDown: (ev) => {
+          if (ev?.key === "Enter" || ev?.key === " ") {
+            ev?.preventDefault?.();
+            selectLeaf(node.descriptor.id);
+          }
+        },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+            "path",
+            {
+              d: node.twigPath,
+              fill: "none",
+              stroke: "var(--ivory-ink-muted)",
+              strokeWidth: "1.15",
+              strokeLinecap: "round"
+            }
           ),
-          node.descriptor.group === "spine" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("g", { transform: `translate(${node.cx}, ${node.cy}) rotate(${node.angleDeg})`, children: [
+            isSelected ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "path",
+              {
+                d: node.leafPath,
+                transform: "translate(-1.6, 0) scale(1.18, 1.32)",
+                fill: "none",
+                stroke: "var(--ivory-ink)",
+                strokeWidth: "0.9",
+                strokeOpacity: "0.45"
+              }
+            ) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "path",
+              {
+                className: "ivory-leaf-blade",
+                d: node.leafPath,
+                fill: wash.fill,
+                fillOpacity: wash.fillOpacity,
+                stroke: isSelected ? "var(--ivory-ink)" : wash.stroke,
+                strokeWidth: isSelected ? 1.8 : 1.1,
+                strokeLinejoin: "round"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "path",
+              {
+                d: node.veinPath,
+                fill: "none",
+                stroke: isSelected ? "var(--ivory-ink)" : wash.veinStroke,
+                strokeWidth: "0.7",
+                strokeOpacity: "0.7",
+                strokeLinecap: "round"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
             "text",
             {
-              x: node.x + node.width - 12,
-              y: node.y + Math.round(node.height / 2) + 3.5,
-              textAnchor: "end",
-              fill: "var(--ivory-ink-muted)",
-              fontSize: "10",
+              x: node.labelX,
+              y: node.labelY,
+              textAnchor: node.labelAnchor,
+              fill: isSelected ? "var(--ivory-ink)" : "var(--ivory-ink-muted)",
+              fontSize: "10.5",
+              fontWeight: isSelected ? "600" : "500",
               fontFamily: "var(--ivory-font-sans)",
-              children: "ON"
+              children: label
             }
-          ) : null
+          )
         ]
       },
       node.descriptor.id
@@ -3164,9 +2774,9 @@ function StudioLeavesModal({
       const isOn = optOn ? currentValue === optOn.value : Boolean(currentValue);
       const nextValue = isOn ? optOff ? optOff.value : false : optOn ? optOn.value : true;
       const activeOpt = isOn ? optOn : optOff;
-      return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-segmented", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-segmented", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
           "button",
           {
             type: "button",
@@ -3181,11 +2791,11 @@ function StudioLeavesModal({
         ) })
       ] });
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-segmented", role: "group", children: control.options.map((opt) => {
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-control-row", "data-testid": `ivory-leaf-control-${descriptor.id}`, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesControlLabel") }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-segmented", role: "group", children: control.options.map((opt) => {
         const active = currentValue === opt.value;
-        return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
           "button",
           {
             type: "button",
@@ -3205,7 +2815,7 @@ function StudioLeavesModal({
       }) })
     ] });
   };
-  const overlay = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  const overlay = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
     "div",
     {
       className: "ivory-leaves-backdrop",
@@ -3223,7 +2833,7 @@ function StudioLeavesModal({
           onClose();
         }
       },
-      children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+      children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
         "aside",
         {
           className: "ivory-leaves-drawer",
@@ -3231,13 +2841,13 @@ function StudioLeavesModal({
           "aria-modal": "true",
           "aria-label": translate(locale, "leavesDrawerTitle"),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-header", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { className: "ivory-leaves-title", children: translate(locale, "leavesDrawerTitle") }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ivory-leaves-subtitle", children: translate(locale, "leavesDrawerSubtitle") })
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h2", { className: "ivory-leaves-title", children: translate(locale, "leavesDrawerTitle") }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "ivory-leaves-subtitle", children: translate(locale, "leavesDrawerSubtitle") })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-header-actions", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-header-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3250,7 +2860,7 @@ function StudioLeavesModal({
                     children: loading ? translate(locale, "leavesRefreshingLabel") : translate(locale, "leavesRefreshAction")
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3262,10 +2872,10 @@ function StudioLeavesModal({
                 )
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-body", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-summary-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: translate(locale, "leavesSelectPrompt") }),
-                summary ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-body", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-summary-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: translate(locale, "leavesSelectPrompt") }),
+                summary ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                   "span",
                   {
                     className: "ivory-leaf-badge",
@@ -3278,165 +2888,146 @@ function StudioLeavesModal({
                   }
                 ) : null
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-svg-card", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-                "svg",
-                {
-                  className: "ivory-leaves-svg",
-                  "data-testid": "ivory-leaves-svg",
-                  viewBox: `0 0 ${layout.width} ${layout.height}`,
-                  role: "img",
-                  "aria-label": translate(locale, "leavesDrawerTitle"),
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "text",
-                      {
-                        x: 32,
-                        y: 18,
-                        fill: "var(--ivory-ink-muted)",
-                        fontSize: "10",
-                        fontWeight: "600",
-                        letterSpacing: "0.06em",
-                        fontFamily: "var(--ivory-font-sans)",
-                        children: translate(locale, "leavesGroupSpine").toUpperCase()
-                      }
-                    ),
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "text",
-                      {
-                        x: 272,
-                        y: 18,
-                        fill: "var(--ivory-ink-muted)",
-                        fontSize: "10",
-                        fontWeight: "600",
-                        letterSpacing: "0.06em",
-                        fontFamily: "var(--ivory-font-sans)",
-                        children: translate(locale, "leavesGroupLeaf").toUpperCase()
-                      }
-                    ),
-                    layout.spineNodes.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "line",
-                      {
-                        x1: layout.spineLineX,
-                        y1: layout.spineLineY1,
-                        x2: layout.spineLineX,
-                        y2: layout.spineLineY2,
-                        stroke: "var(--ivory-line-strong)",
-                        strokeWidth: "2",
-                        strokeLinecap: "round"
-                      }
-                    ) : null,
-                    layout.leafNodes.map((node) => {
-                      if (!node.connectorPath) return null;
-                      const snap = snapshotsById[node.descriptor.id] ?? null;
-                      const colors = statusSvgColors(snap?.status ?? null);
-                      return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-grid", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-svg-card", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                  "svg",
+                  {
+                    className: "ivory-leaves-svg",
+                    "data-testid": "ivory-leaves-svg",
+                    viewBox: `0 0 ${tree.width} ${tree.height}`,
+                    role: "img",
+                    "aria-label": translate(locale, "leavesDrawerTitle"),
+                    children: [
+                      tree.rootPaths.map((d, idx) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                         "path",
                         {
-                          d: node.connectorPath,
+                          d,
                           fill: "none",
-                          stroke: colors.accent,
-                          strokeWidth: "1.5",
-                          strokeOpacity: "0.65"
+                          stroke: "var(--ivory-ink-muted)",
+                          strokeWidth: idx < 2 ? 1.2 : 0.85,
+                          strokeLinecap: "round"
                         },
-                        `branch-${node.descriptor.id}`
-                      );
-                    }),
-                    layout.spineNodes.map(renderSvgNode),
-                    layout.leafNodes.map(renderSvgNode)
-                  ]
-                }
-              ) }),
-              activeDescriptor ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-                "section",
-                {
-                  className: "ivory-leaves-inspector",
-                  "data-testid": "ivory-leaves-inspector",
-                  "data-leaf-id": activeDescriptor.id,
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-inspector-head", children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-name", children: resolveLabel(locale, activeDescriptor.labelKey) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-group", children: activeDescriptor.group === "spine" ? translate(locale, "leavesGroupSpineLocked") : translate(locale, "leavesGroupLeafSingle") })
-                      ] }),
-                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                        "span",
+                        `root-${idx}`
+                      )),
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "path",
                         {
-                          className: "ivory-leaf-badge",
-                          "data-testid": "ivory-leaves-inspector-status",
-                          "data-status": activeSnapshot?.status ?? "silent",
-                          children: activeSnapshot ? translate(locale, statusLabelKey(activeSnapshot.status)) : translate(locale, "leavesStatusChecking")
+                          d: tree.rootTrunkPath,
+                          fill: "none",
+                          stroke: "var(--ivory-ink)",
+                          strokeWidth: "2.4",
+                          strokeLinecap: "round",
+                          strokeOpacity: "0.82"
                         }
-                      )
-                    ] }),
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-grid", children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesVersionLabel") }),
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-value", "data-testid": "ivory-leaves-inspector-version", children: activeSnapshot?.version ? `v${activeSnapshot.version}` : "\u2014" })
-                      ] }),
-                      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesObserverErrorsLabel") }),
-                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                          "div",
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "path",
+                        {
+                          d: tree.upperTrunkPath,
+                          fill: "none",
+                          stroke: "var(--ivory-ink)",
+                          strokeWidth: "1.5",
+                          strokeLinecap: "round",
+                          strokeOpacity: "0.78"
+                        }
+                      ),
+                      tree.spineNodes.map(renderSpineNode),
+                      tree.leafNodes.map(renderLeafNode)
+                    ]
+                  }
+                ) }),
+                activeDescriptor ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                  "section",
+                  {
+                    className: "ivory-leaves-inspector",
+                    "data-testid": "ivory-leaves-inspector",
+                    "data-leaf-id": activeDescriptor.id,
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-inspector-head", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-inspector-name", children: resolveLabel(locale, activeDescriptor.labelKey) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-inspector-group", children: activeDescriptor.group === "spine" ? translate(locale, "leavesGroupSpineLocked") : translate(locale, "leavesGroupLeafSingle") })
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                          "span",
                           {
-                            className: "ivory-leaves-meta-value",
-                            "data-testid": "ivory-leaves-inspector-observer-errors",
-                            children: activeSnapshot ? String(activeSnapshot.observerErrors) : "\u2014"
+                            className: "ivory-leaf-badge",
+                            "data-testid": "ivory-leaves-inspector-status",
+                            "data-status": activeSnapshot?.status ?? "silent",
+                            children: activeSnapshot ? translate(locale, statusLabelKey(activeSnapshot.status)) : translate(locale, "leavesStatusChecking")
                           }
                         )
-                      ] })
-                    ] }),
-                    activeSnapshot?.lastObserverError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-                      "div",
-                      {
-                        className: "ivory-leaves-error-box",
-                        "data-testid": "ivory-leaves-inspector-last-error",
-                        "data-severity": "degraded",
-                        children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("strong", { children: [
-                            translate(locale, "leavesLastErrorLabel"),
-                            ":"
-                          ] }),
-                          " ",
-                          activeSnapshot.lastObserverError.site ? `[${activeSnapshot.lastObserverError.site}] ` : "",
-                          activeSnapshot.lastObserverError.message
-                        ]
-                      }
-                    ) : null,
-                    activeSnapshot?.status === "fault" && activeSnapshot.errorMessage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "div",
-                      {
-                        className: "ivory-leaves-error-box",
-                        "data-testid": "ivory-leaves-inspector-fault-error",
-                        "data-severity": "fault",
-                        children: activeSnapshot.errorMessage
-                      }
-                    ) : null,
-                    activeDescriptor.control ? renderControl(activeDescriptor, activeDescriptor.control) : null,
-                    controlError ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "div",
-                      {
-                        className: "ivory-leaves-error-box",
-                        "data-testid": "ivory-leaves-control-error",
-                        "data-severity": "fault",
-                        children: controlError
-                      }
-                    ) : null,
-                    activeDescriptor.tabKind ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ivory-leaves-inspector-actions", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                      "button",
-                      {
-                        type: "button",
-                        className: "ivory-btn ivory-btn-primary",
-                        "data-testid": `ivory-leaf-open-${activeDescriptor.id}`,
-                        onClick: () => {
-                          openRightTabSafe(ctx, activeDescriptor.tabKind);
-                          onClose();
-                        },
-                        children: translate(locale, "leavesOpenTabAction")
-                      }
-                    ) }) : null
-                  ]
-                }
-              ) : null
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-meta-grid", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesVersionLabel") }),
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-value", "data-testid": "ivory-leaves-inspector-version", children: activeSnapshot?.version ? `v${activeSnapshot.version}` : "\u2014" })
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesObserverErrorsLabel") }),
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                            "div",
+                            {
+                              className: "ivory-leaves-meta-value",
+                              "data-testid": "ivory-leaves-inspector-observer-errors",
+                              children: activeSnapshot ? String(activeSnapshot.observerErrors) : "\u2014"
+                            }
+                          )
+                        ] })
+                      ] }),
+                      activeSnapshot?.lastObserverError ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                        "div",
+                        {
+                          className: "ivory-leaves-error-box",
+                          "data-testid": "ivory-leaves-inspector-last-error",
+                          "data-severity": "degraded",
+                          children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { children: [
+                              translate(locale, "leavesLastErrorLabel"),
+                              ":"
+                            ] }),
+                            " ",
+                            activeSnapshot.lastObserverError.site ? `[${activeSnapshot.lastObserverError.site}] ` : "",
+                            activeSnapshot.lastObserverError.message
+                          ]
+                        }
+                      ) : null,
+                      activeSnapshot?.status === "fault" && activeSnapshot.errorMessage ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "div",
+                        {
+                          className: "ivory-leaves-error-box",
+                          "data-testid": "ivory-leaves-inspector-fault-error",
+                          "data-severity": "fault",
+                          children: activeSnapshot.errorMessage
+                        }
+                      ) : null,
+                      activeDescriptor.control ? renderControl(activeDescriptor, activeDescriptor.control) : null,
+                      controlError ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "div",
+                        {
+                          className: "ivory-leaves-error-box",
+                          "data-testid": "ivory-leaves-control-error",
+                          "data-severity": "fault",
+                          children: controlError
+                        }
+                      ) : null,
+                      activeDescriptor.tabKind ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-inspector-actions", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "button",
+                        {
+                          type: "button",
+                          className: "ivory-btn ivory-btn-primary",
+                          "data-testid": `ivory-leaf-open-${activeDescriptor.id}`,
+                          onClick: () => {
+                            openRightTabSafe(ctx, activeDescriptor.tabKind);
+                            onClose();
+                          },
+                          children: translate(locale, "leavesOpenTabAction")
+                        }
+                      ) }) : null
+                    ]
+                  }
+                ) : null
+              ] })
             ] })
           ]
         }
@@ -3449,7 +3040,776 @@ function StudioLeavesModal({
   return overlay;
 }
 
+// src/client/StudioShelf.tsx
+var import_jsx_runtime3 = require("react/jsx-runtime");
+function formatDocRightMeta(doc, locale) {
+  if (doc.statusDot === "stale") {
+    return translate(locale, "statusStale");
+  }
+  if (doc.stagedCount > 0) {
+    return String(doc.stagedCount);
+  }
+  if (doc.statusDot === "clean" && doc.targetPages !== null) {
+    return translate(locale, "statusPages", { pages: doc.targetPages });
+  }
+  return null;
+}
+function createStudioShelf(ctx, deskStore) {
+  return function IvoryStudioShelf(props) {
+    const locale = useIvoryLocale(ctx);
+    const runtime = useResolvedSlotRuntimeState(props);
+    const storeSnap = useIvoryStoreSnapshot(deskStore);
+    const desk = useDeskSnapshot(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.isTurnBusy
+    );
+    const [creatingCourse, setCreatingCourse] = (0, import_react3.useState)(false);
+    const [newCourseTitle, setNewCourseTitle] = (0, import_react3.useState)("");
+    const [submittingCourse, setSubmittingCourse] = (0, import_react3.useState)(false);
+    const [conversationsOpen, setConversationsOpen] = (0, import_react3.useState)(true);
+    const [leavesOpen, setLeavesOpen] = (0, import_react3.useState)(false);
+    const [leafSnapshots, setLeafSnapshots] = (0, import_react3.useState)({});
+    (0, import_react3.useEffect)(() => {
+      if (typeof globalThis.fetch !== "function") return void 0;
+      let cancelled = false;
+      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
+        if (!cancelled) setLeafSnapshots(next);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+    const miniSprig = (0, import_react3.useMemo)(() => buildMiniSprigLayout(DEFAULT_STUDIO_LEAVES), []);
+    const activeLeavesCount = (0, import_react3.useMemo)(() => {
+      let count = 0;
+      for (const desc of DEFAULT_STUDIO_LEAVES) {
+        const snap = leafSnapshots[desc.id];
+        if (snap && (snap.status === "healthy" || snap.status === "degraded")) {
+          count += 1;
+        }
+      }
+      return count;
+    }, [leafSnapshots]);
+    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0;
+    const { onCourseSelectEngage } = useDeskReactivity(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.anySessionBusy,
+      runtime.isTurnBusy
+    );
+    (0, import_react3.useEffect)(() => {
+      if (runtime.anySessionBusy && creatingCourse) {
+        setCreatingCourse(false);
+      }
+    }, [runtime.anySessionBusy, creatingCourse]);
+    const activeCourseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+    (0, import_react3.useEffect)(() => {
+      syncCourseTitleToDesktop(activeCourseTitle);
+    }, [activeCourseTitle]);
+    const courseOptions = (0, import_react3.useMemo)(() => {
+      const options = storeSnap.courses.map((c) => ({
+        key: c.path,
+        label: c.slug === "general" && c.title === "General" ? translate(locale, "generalCourseTitle") : c.title,
+        path: c.path,
+        workspaceId: c.workspaceId
+      }));
+      if (runtime.activeCwd) {
+        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
+        const alreadyListed = options.some(
+          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
+        );
+        if (!alreadyListed) {
+          const fallbackTitle = desk.course?.title ?? runtime.activeWorkspace?.title ?? (normActive.split(/[\\/]/).pop() || normActive);
+          options.unshift({
+            key: runtime.activeCwd,
+            label: `${fallbackTitle} (${translate(locale, "externalWorkspaceBadge")})`,
+            path: runtime.activeCwd,
+            workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+            isExternal: true
+          });
+        }
+      }
+      return options;
+    }, [storeSnap.courses, runtime.activeCwd, runtime.activeWorkspace, desk.course, locale]);
+    const selectedCourseKey = (0, import_react3.useMemo)(() => {
+      if (runtime.activeCwd) {
+        const normActive = runtime.activeCwd.replace(/[\\/]+$/, "");
+        const match = courseOptions.find(
+          (opt) => opt.path.replace(/[\\/]+$/, "") === normActive
+        );
+        if (match) return match.key;
+      }
+      return courseOptions[0]?.key ?? "";
+    }, [courseOptions, runtime.activeCwd]);
+    const courseConversations = (0, import_react3.useMemo)(() => {
+      const archived = new Set(runtime.workspaces.archivedSessionIds ?? []);
+      const wsSessionIds = runtime.activeWorkspace ? new Set(runtime.activeWorkspace.sessionIds) : null;
+      const normCwd = runtime.activeCwd ? runtime.activeCwd.replace(/[\\/]+$/, "") : null;
+      const list = runtime.sessions.ids.map((id) => runtime.sessions.byId[id]).filter((s) => {
+        if (!s || archived.has(s.id)) return false;
+        if (s.blank && s.id !== runtime.activeSessionId) return false;
+        if (wsSessionIds && wsSessionIds.has(s.id)) return true;
+        if (normCwd && s.cwd) {
+          const sc = s.cwd.replace(/[\\/]+$/, "");
+          return sc === normCwd || sc.startsWith(`${normCwd}/`);
+        }
+        return false;
+      });
+      list.sort((a, b) => b.updatedAt - a.updatedAt);
+      return list;
+    }, [
+      runtime.workspaces.archivedSessionIds,
+      runtime.activeWorkspace,
+      runtime.activeCwd,
+      runtime.sessions,
+      runtime.activeSessionId
+    ]);
+    const groupedShelfItems = (0, import_react3.useMemo)(() => {
+      const sources = [];
+      const unitPlan = [];
+      const custom = [];
+      for (const item of desk.shelfItems) {
+        if (item.section === "sources") sources.push(item);
+        else if (item.section === "unit-plan") unitPlan.push(item);
+        else custom.push(item);
+      }
+      return { sources, unitPlan, custom };
+    }, [desk.shelfItems]);
+    if (props.wide === false) {
+      return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-shelf-collapsed", "data-testid": "ivory-shelf-collapsed", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "ivory-btn",
+          title: translate(locale, "expandShelfLabel"),
+          onClick: () => props.expandSidebar?.(),
+          children: "\u2261"
+        }
+      ) });
+    }
+    const handleCourseSelectChange = (nextValue) => {
+      if (nextValue === "__new__") {
+        if (runtime.anySessionBusy) return;
+        setCreatingCourse(true);
+        return;
+      }
+      const chosen = courseOptions.find((opt) => opt.key === nextValue);
+      if (!chosen) return;
+      void switchActiveCourseWorkspace(ctx, {
+        workspaceId: chosen.workspaceId,
+        path: chosen.path,
+        title: chosen.label
+      });
+    };
+    const handleCreateCourseSubmit = async () => {
+      if (runtime.anySessionBusy || submittingCourse) return;
+      const trimmed = newCourseTitle.trim();
+      if (!trimmed) return;
+      setSubmittingCourse(true);
+      try {
+        const created = await deskStore.createCourse(trimmed);
+        if (created && created.ok) {
+          setNewCourseTitle("");
+          setCreatingCourse(false);
+          await switchActiveCourseWorkspace(ctx, {
+            workspaceId: created.workspaceId,
+            path: created.course.path,
+            title: created.course.title
+          });
+        }
+      } finally {
+        setSubmittingCourse(false);
+      }
+    };
+    const handleNewSession = () => {
+      if (runtime.anySessionBusy || !runtime.activeCwd) return;
+      void startNewCourseSession(ctx, {
+        workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+        path: runtime.activeCwd,
+        title: desk.course?.title ?? runtime.activeWorkspace?.title
+      });
+    };
+    const handleSelectDocument = (packetId, boundSessionId) => {
+      restoreMainConversationPanel(ctx);
+      const targetSessionId = boundSessionId || runtime.activeSessionId;
+      if (boundSessionId && boundSessionId !== runtime.activeSessionId) {
+        void openCourseConversation(ctx, boundSessionId);
+      }
+      if (!runtime.isTurnBusy && runtime.activeCwd) {
+        void deskStore.selectPacket({
+          cwd: runtime.activeCwd,
+          sessionId: targetSessionId,
+          packetId
+        });
+      }
+      openRightTabSafe(ctx, "galley");
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        try {
+          window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
+        } catch {
+        }
+      }
+    };
+    const handleCompanionClick = (item) => {
+      restoreMainConversationPanel(ctx);
+      if (item.rightTabKind) {
+        openRightTabSafe(ctx, item.rightTabKind);
+      }
+      if (item.starterPrompt && !runtime.anySessionBusy && runtime.activeCwd && runtime.activeSession?.blank) {
+        void startNewCourseSession(ctx, {
+          workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+          path: runtime.activeCwd,
+          prompt: item.starterPrompt
+        });
+      }
+    };
+    const handleRevealFolder = () => {
+      if (!runtime.activeCwd) return;
+      void deskStore.revealOnDisk({
+        cwd: runtime.activeCwd,
+        ...runtime.activeSessionId ? { sessionId: runtime.activeSessionId } : {},
+        ...runtime.activeSession?.title ? { sessionTitle: runtime.activeSession.title } : {}
+      });
+    };
+    const renderCompanionSection = (headingKey, items) => {
+      if (items.length === 0) return null;
+      return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, headingKey) }) }),
+        items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-shelf-item",
+            "data-testid": `ivory-companion-${item.id}`,
+            onClick: () => handleCompanionClick(item),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-shelf-item-label", children: pickLocalized(item.label, locale) }),
+              item.badge !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-meta-badge", children: String(item.badge) }) : null
+            ]
+          },
+          item.id
+        ))
+      ] });
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+      "div",
+      {
+        className: "ivory-shelf",
+        "data-testid": "ivory-studio-shelf",
+        "data-turn-busy": runtime.isTurnBusy ? "true" : "false",
+        "data-any-busy": runtime.anySessionBusy ? "true" : "false",
+        children: [
+          runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-busy-pill ivory-busy-pill-action",
+              "data-testid": "ivory-turn-busy-pill",
+              title: translate(locale, "turnBusyTooltip"),
+              onClick: () => {
+                const targetId = runtime.busySessionIds[0];
+                if (targetId) void openCourseConversation(ctx, targetId);
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, "turnBusyBackgroundPill") })
+              ]
+            }
+          ) : runtime.isTurnBusy ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            "div",
+            {
+              className: "ivory-busy-pill",
+              "data-testid": "ivory-turn-busy-pill",
+              title: translate(locale, "turnBusyTooltip"),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: "\u25D0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, "turnBusyPill") })
+              ]
+            }
+          ) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-shelf-top-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              "select",
+              {
+                className: "ivory-course-select",
+                "aria-label": translate(locale, "coursesLabel"),
+                value: creatingCourse ? "__new__" : selectedCourseKey,
+                onMouseDown: () => onCourseSelectEngage(),
+                onFocus: () => onCourseSelectEngage(),
+                onChange: (e) => handleCourseSelectChange(String(e?.target?.value ?? "")),
+                children: [
+                  courseOptions.map((opt) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: opt.key, children: opt.label }, opt.key)),
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "__new__", disabled: runtime.anySessionBusy, children: translate(locale, "newCourseButton") })
+                ]
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-btn",
+                "data-testid": "ivory-new-session-btn",
+                disabled: runtime.anySessionBusy || !runtime.activeCwd,
+                onClick: handleNewSession,
+                children: translate(locale, "newSessionButton")
+              }
+            )
+          ] }),
+          creatingCourse ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-new-course-form", "data-testid": "ivory-new-course-form", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+              "input",
+              {
+                type: "text",
+                className: "ivory-input",
+                placeholder: translate(locale, "newCoursePlaceholder"),
+                value: newCourseTitle,
+                disabled: runtime.isTurnBusy || submittingCourse,
+                onChange: (e) => setNewCourseTitle(String(e?.target?.value ?? "")),
+                onKeyDown: (e) => {
+                  if (e?.key === "Enter") {
+                    e.preventDefault?.();
+                    void handleCreateCourseSubmit();
+                  } else if (e?.key === "Escape") {
+                    setCreatingCourse(false);
+                    setNewCourseTitle("");
+                  }
+                }
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-shelf-top-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn ivory-btn-primary",
+                  disabled: runtime.isTurnBusy || submittingCourse || newCourseTitle.trim().length === 0,
+                  onClick: () => {
+                    void handleCreateCourseSubmit();
+                  },
+                  children: translate(locale, "createCourseAction")
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn",
+                  disabled: submittingCourse,
+                  onClick: () => {
+                    setCreatingCourse(false);
+                    setNewCourseTitle("");
+                  },
+                  children: translate(locale, "cancelAction")
+                }
+              )
+            ] })
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-documents-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section-header", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: translate(locale, "documentsHeading") }),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "ivory-section-header-actions", children: [
+                desk.documents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: desk.documents.length }) : null,
+                runtime.activeCwd ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-icon-btn",
+                    "data-testid": "ivory-reveal-folder-btn",
+                    title: translate(locale, "openFolderTooltip"),
+                    onClick: handleRevealFolder,
+                    children: "\u{1F4C2}"
+                  }
+                ) : null
+              ] })
+            ] }),
+            desk.documents.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noDocumentsYet") }) : desk.documents.map((doc) => {
+              const rightMeta = formatDocRightMeta(doc, locale);
+              return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-shelf-item",
+                  "data-testid": `ivory-doc-${doc.id}`,
+                  "data-active": doc.id === desk.activePacketId ? "true" : "false",
+                  onClick: () => handleSelectDocument(doc.id, doc.sessionId),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-shelf-item-label", children: doc.title }),
+                    rightMeta ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-meta-badge", children: rightMeta }) : null
+                  ]
+                },
+                doc.id
+              );
+            })
+          ] }),
+          renderCompanionSection("sourcesHeading", groupedShelfItems.sources),
+          renderCompanionSection("unitPlanHeading", groupedShelfItems.unitPlan),
+          renderCompanionSection("companionHeading", groupedShelfItems.custom),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-conversations-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-section-toggle",
+                onClick: () => setConversationsOpen((prev) => !prev),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { children: [
+                    conversationsOpen ? "\u25BE " : "\u25B8 ",
+                    translate(locale, "conversationsHeading")
+                  ] }),
+                  courseConversations.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: courseConversations.length }) : null
+                ]
+              }
+            ),
+            conversationsOpen ? courseConversations.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noConversationsYet") }) : courseConversations.map((sess) => {
+              const isSessRunning = runtime.busySessionIds.includes(sess.id);
+              return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-shelf-item",
+                  "data-testid": `ivory-conv-${sess.id}`,
+                  "data-active": sess.id === runtime.activeSessionId ? "true" : "false",
+                  onClick: () => {
+                    void openCourseConversation(ctx, sess.id);
+                  },
+                  children: [
+                    isSessRunning ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      "span",
+                      {
+                        className: "ivory-dot",
+                        "data-status": "staged",
+                        "data-testid": `ivory-conv-running-${sess.id}`,
+                        children: "\u25D0"
+                      }
+                    ) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-shelf-item-label", children: sess.title?.trim() || translate(locale, "untitledConversation") })
+                  ]
+                },
+                sess.id
+              );
+            }) : null
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ivory-leaves-footer-plaque",
+              "data-testid": "ivory-leaves-btn",
+              title: translate(locale, "leavesButtonTooltip"),
+              "aria-label": translate(locale, "leavesDrawerTitle"),
+              onClick: () => setLeavesOpen(true),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                  "svg",
+                  {
+                    className: "ivory-leaves-sprig-svg",
+                    "data-testid": "ivory-leaves-mini-sprig",
+                    viewBox: `0 0 ${miniSprig.width} ${miniSprig.height}`,
+                    "aria-hidden": "true",
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "path",
+                        {
+                          d: miniSprig.stemPath,
+                          fill: "none",
+                          stroke: "var(--ivory-ink-muted)",
+                          strokeWidth: "1.15",
+                          strokeLinecap: "round"
+                        }
+                      ),
+                      miniSprig.leaves.map((leaf) => {
+                        const snap = leafSnapshots[leaf.descriptor.id] ?? null;
+                        const wash = getLeafWashStyle(snap?.status ?? null);
+                        return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                          "g",
+                          {
+                            transform: `translate(${leaf.cx}, ${leaf.cy}) rotate(${leaf.angleDeg})`,
+                            "data-leaf-status": snap?.status ?? "checking",
+                            children: [
+                              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "path",
+                                {
+                                  d: leaf.leafPath,
+                                  fill: wash.fill,
+                                  fillOpacity: wash.fillOpacity,
+                                  stroke: wash.stroke,
+                                  strokeWidth: "0.95",
+                                  strokeLinejoin: "round"
+                                }
+                              ),
+                              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "path",
+                                {
+                                  d: leaf.veinPath,
+                                  fill: "none",
+                                  stroke: wash.veinStroke,
+                                  strokeWidth: "0.55",
+                                  strokeOpacity: "0.65"
+                                }
+                              )
+                            ]
+                          },
+                          leaf.descriptor.id
+                        );
+                      })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ivory-leaves-footer-count", "data-testid": "ivory-leaves-footer-count", children: hasLeafSnapshots ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}` : `\u2013/${DEFAULT_STUDIO_LEAVES.length}` })
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            StudioLeavesModal,
+            {
+              ctx,
+              open: leavesOpen,
+              locale,
+              onClose: () => setLeavesOpen(false),
+              initialSnapshots: leafSnapshots,
+              onSnapshotsChange: setLeafSnapshots
+            }
+          )
+        ]
+      }
+    );
+  };
+}
+
+// src/client/StartDesk.tsx
+var import_react4 = require("react");
+var import_jsx_runtime4 = require("react/jsx-runtime");
+function StartDeskSurface(props) {
+  const { ctx, deskStore, slotProps } = props;
+  const locale = useIvoryLocale(ctx);
+  const runtime = useResolvedSlotRuntimeState(slotProps);
+  const desk = useDeskSnapshot(
+    deskStore,
+    runtime.activeCwd,
+    runtime.activeSessionId,
+    runtime.isTurnBusy
+  );
+  const [filterQuery, setFilterQuery] = (0, import_react4.useState)("");
+  useDeskReactivity(
+    deskStore,
+    runtime.activeCwd,
+    runtime.activeSessionId,
+    runtime.anySessionBusy,
+    runtime.isTurnBusy
+  );
+  const courseTitle = desk.course?.slug === "general" && desk.course?.title === "General" ? translate(locale, "generalCourseTitle") : desk.course?.title ?? runtime.activeWorkspace?.title ?? translate(locale, "generalCourseTitle");
+  (0, import_react4.useEffect)(() => {
+    syncCourseTitleToDesktop(courseTitle);
+  }, [courseTitle]);
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const filteredCards = (0, import_react4.useMemo)(() => {
+    if (!normalizedFilter) return desk.starterCards;
+    return desk.starterCards.filter((card) => {
+      const title = pickLocalized(card.title, locale).toLowerCase();
+      const desc = pickLocalized(card.description, locale).toLowerCase();
+      return title.includes(normalizedFilter) || desc.includes(normalizedFilter);
+    });
+  }, [desk.starterCards, locale, normalizedFilter]);
+  const filteredDocs = (0, import_react4.useMemo)(() => {
+    const base = desk.documents.slice(0, 5);
+    if (!normalizedFilter) return base;
+    return desk.documents.filter((doc) => doc.title.toLowerCase().includes(normalizedFilter)).slice(0, 5);
+  }, [desk.documents, normalizedFilter]);
+  const handleCardClick = (card) => {
+    if (runtime.anySessionBusy || !runtime.activeCwd) return;
+    const prompt = pickLocalized(card.prompt, locale);
+    void startNewCourseSession(ctx, {
+      workspaceId: runtime.activeWorkspace?.workspaceId ?? null,
+      path: runtime.activeCwd,
+      title: courseTitle,
+      prompt
+    });
+  };
+  const handleContinueDoc = (packetId, boundSessionId) => {
+    if (runtime.isTurnBusy || !runtime.activeCwd) return;
+    const targetSessionId = boundSessionId && runtime.sessions.byId[boundSessionId] ? boundSessionId : boundSessionId || runtime.activeSessionId;
+    if (boundSessionId) {
+      void openCourseConversation(ctx, boundSessionId);
+    }
+    void deskStore.selectPacket({
+      cwd: runtime.activeCwd,
+      sessionId: targetSessionId,
+      packetId
+    });
+    openRightTabSafe(ctx, "galley");
+  };
+  const showFilter = desk.starterCards.length + desk.documents.length >= 4 || filterQuery.length > 0;
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("section", { className: "ivory-start-desk-shell", "data-testid": "ivory-start-desk", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-start-desk-card", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-start-desk-eyebrow", children: [
+        translate(locale, "startDeskEyebrow"),
+        " \xB7 ",
+        courseTitle
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "ivory-start-desk-title", children: translate(locale, "startDeskHeading") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ivory-start-desk-sub", children: translate(locale, "startDeskSubheading", { course: courseTitle }) })
+    ] }),
+    showFilter ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      "input",
+      {
+        type: "search",
+        className: "ivory-input",
+        placeholder: translate(locale, "filterPlaceholder"),
+        value: filterQuery,
+        onChange: (e) => setFilterQuery(String(e?.target?.value ?? ""))
+      }
+    ) : null,
+    filteredCards.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ivory-starter-grid", "data-testid": "ivory-starter-grid", children: filteredCards.map((card) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+      "button",
+      {
+        type: "button",
+        className: "ivory-starter-card",
+        "data-testid": `ivory-starter-${card.id}`,
+        disabled: runtime.anySessionBusy || !runtime.activeCwd,
+        onClick: () => handleCardClick(card),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-starter-card-title", children: pickLocalized(card.title, locale) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-starter-card-desc", children: pickLocalized(card.description, locale) })
+        ]
+      },
+      card.id
+    )) }) : null,
+    filteredDocs.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-section", "data-testid": "ivory-continue-section", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ivory-section-header", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: translate(locale, "continueHeading") }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ivory-continue-list", children: filteredDocs.map((doc) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "ivory-continue-chip",
+          disabled: runtime.isTurnBusy,
+          onClick: () => handleContinueDoc(doc.id, doc.sessionId),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-dot", "data-status": doc.statusDot, children: STATUS_DOT_GLYPHS[doc.statusDot] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: doc.title })
+          ]
+        },
+        doc.id
+      )) })
+    ] }) : null,
+    filteredCards.length === 0 && filteredDocs.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ivory-shelf-empty", children: translate(locale, "noMatchingItems") }) : null
+  ] }) });
+}
+function createStartDeskFrame(ctx, deskStore) {
+  return function IvoryStartDeskFrame(props) {
+    const isHero = Boolean(props.hero);
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ivory-hero-wrapper", "data-ivory-hero": isHero ? "true" : "false", children: [
+      isHero ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(StartDeskSurface, { ctx, deskStore, slotProps: props }) : null,
+      props.children
+    ] });
+  };
+}
+
+// src/client/StagedBanner.tsx
+var import_react5 = require("react");
+var import_jsx_runtime5 = require("react/jsx-runtime");
+function createStagedBanner(ctx, deskStore) {
+  return function IvoryStagedBanner(props) {
+    const locale = useIvoryLocale(ctx);
+    const runtime = useResolvedSlotRuntimeState(props);
+    const desk = useDeskSnapshot(
+      deskStore,
+      runtime.activeCwd,
+      runtime.activeSessionId,
+      runtime.isTurnBusy
+    );
+    const lockRef = (0, import_react5.useRef)(null);
+    (0, import_react5.useEffect)(() => {
+      if (!runtime.otherSessionBusy || typeof document === "undefined") {
+        return void 0;
+      }
+      const el = lockRef.current;
+      let container = el?.parentElement ?? null;
+      for (let i = 0; i < 4 && container; i++) {
+        if (container.querySelector('textarea, [contenteditable="true"]')) {
+          break;
+        }
+        container = container.parentElement;
+      }
+      if (!container) return void 0;
+      const blockEvent = (ev) => {
+        const target = ev.target;
+        if (el && target && el.contains(target)) {
+          return;
+        }
+        if (target && (target.tagName === "TEXTAREA" || target.getAttribute?.("contenteditable") === "true" || target.closest?.('textarea, [contenteditable="true"]'))) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      };
+      container.addEventListener("keydown", blockEvent, true);
+      container.addEventListener("beforeinput", blockEvent, true);
+      container.addEventListener("paste", blockEvent, true);
+      return () => {
+        container?.removeEventListener("keydown", blockEvent, true);
+        container?.removeEventListener("beforeinput", blockEvent, true);
+        container?.removeEventListener("paste", blockEvent, true);
+      };
+    }, [runtime.otherSessionBusy]);
+    const activeDoc = desk.activePacketId ? desk.documents.find((doc) => doc.id === desk.activePacketId) : void 0;
+    const hasStaged = Boolean(activeDoc && activeDoc.stagedCount > 0);
+    if (!runtime.otherSessionBusy && !hasStaged) {
+      return null;
+    }
+    const bannerCopy = activeDoc && activeDoc.stagedCount === 1 ? translate(locale, "stagedBannerSingle") : translate(locale, "stagedBannerPlural", { count: activeDoc?.stagedCount ?? 0 });
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+      runtime.otherSessionBusy ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+        "div",
+        {
+          ref: lockRef,
+          className: "ivory-readonly-banner",
+          "data-ivory-readonly-lock": "true",
+          "data-testid": "ivory-readonly-banner",
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: translate(locale, "readOnlyWhileBusyBanner") })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "ivory-btn",
+                "data-testid": "ivory-jump-active-btn",
+                onClick: () => {
+                  const targetId = runtime.busySessionIds[0];
+                  if (targetId) void openCourseConversation(ctx, targetId);
+                },
+                children: translate(locale, "jumpToActiveAction")
+              }
+            )
+          ]
+        }
+      ) : null,
+      hasStaged ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-staged-banner", "data-testid": "ivory-staged-banner", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ivory-staged-banner-text", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ivory-dot", "data-status": "staged", children: "\u25D0" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: bannerCopy })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "ivory-btn ivory-btn-primary",
+            onClick: () => openRightTabSafe(ctx, "galley"),
+            children: translate(locale, "reviewAction")
+          }
+        )
+      ] }) : null
+    ] });
+  };
+}
+
 // src/client/StatusBar.tsx
+var import_react6 = require("react");
 var import_jsx_runtime6 = require("react/jsx-runtime");
 var AUTO_FOLLOW_STORAGE_KEY = "ivory-shell:auto-follow";
 var VALID_ORGANS = /* @__PURE__ */ new Set(["web-missions", "fundus", "plates", "galley"]);
@@ -3552,7 +3912,6 @@ function createStatusBar(ctx, deskStore) {
     const [liveActivity, setLiveActivity] = (0, import_react6.useState)(null);
     const [autoFollow, setAutoFollow] = (0, import_react6.useState)(() => readAutoFollowPref());
     const [zoomFactor, setZoomFactor] = (0, import_react6.useState)(() => readStoredZoomFactor());
-    const [leavesOpen, setLeavesOpen] = (0, import_react6.useState)(false);
     const [reportOpen, setReportOpen] = (0, import_react6.useState)(false);
     const [reportTitle, setReportTitle] = (0, import_react6.useState)("");
     const [reportSummary, setReportSummary] = (0, import_react6.useState)("");
@@ -3903,18 +4262,6 @@ function createStatusBar(ctx, deskStore) {
             {
               type: "button",
               className: "ivory-status-pill",
-              "data-testid": "ivory-leaves-btn",
-              "data-active": leavesOpen ? "true" : void 0,
-              title: translate(locale, "leavesButtonTooltip"),
-              onClick: () => setLeavesOpen((prev) => !prev),
-              children: translate(locale, "leavesButtonLabel")
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-            "button",
-            {
-              type: "button",
-              className: "ivory-status-pill",
               "data-testid": "ivory-report-issue-btn",
               title: translate(locale, "reportIssueTooltip"),
               onClick: openReportModal,
@@ -3961,15 +4308,6 @@ function createStatusBar(ctx, deskStore) {
           )
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-        StudioLeavesModal,
-        {
-          ctx,
-          open: leavesOpen,
-          locale,
-          onClose: () => setLeavesOpen(false)
-        }
-      ),
       reportOpen ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         "div",
         {

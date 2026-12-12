@@ -1,7 +1,8 @@
 /**
- * Calm, Paper & Ink Studio Leaves health branch drawer (`Track B.5 — Lean`).
+ * 19th-Century Herbarium / Scholar's Notebook Studio Leaves Drawer (`Track B.5`).
  *
  * - 100% data-driven from `StudioLeafDescriptor[]` (zero per-module special cases).
+ * - Pure deterministic inline SVG botanical sapling (`buildBotanicalTreeLayout`).
  * - Zero background polling when closed: fetches all `/health` endpoints in parallel
  *   (`Promise.allSettled`) only on open, explicit Refresh, or after a control update.
  * - Portals its fixed overlay to `document.body` (keeps compiled CSS free of `position: fixed`).
@@ -11,10 +12,11 @@ import { createPortal } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
+  buildBotanicalTreeLayout,
   buildLeafSnapshot,
-  computeLeafBranchLayout,
   summarizeLeaves,
-  type LeafNodeLayout,
+  type BotanicalLeafNodeLayout,
+  type BotanicalSpineNodeLayout,
   type StudioLeafControl,
   type StudioLeafDescriptor,
   type StudioLeafHealthStatus,
@@ -34,6 +36,49 @@ export interface StudioLeavesModalProps {
   readonly locale: IvoryLocale
   readonly onClose: () => void
   readonly descriptors?: readonly StudioLeafDescriptor[]
+  readonly initialSnapshots?: Readonly<Record<string, StudioLeafSnapshot>>
+  readonly onSnapshotsChange?: (next: Readonly<Record<string, StudioLeafSnapshot>>) => void
+}
+
+export interface LeafWashStyle {
+  readonly fill: string
+  readonly fillOpacity: number
+  readonly stroke: string
+  readonly veinStroke: string
+}
+
+export function getLeafWashStyle(status: StudioLeafHealthStatus | null): LeafWashStyle {
+  if (status === 'healthy') {
+    return {
+      fill: 'var(--ivory-leaf-healthy)',
+      fillOpacity: 0.3,
+      stroke: 'var(--ivory-leaf-healthy)',
+      veinStroke: 'var(--ivory-leaf-healthy)',
+    }
+  }
+  if (status === 'degraded') {
+    return {
+      fill: 'var(--ivory-leaf-degraded)',
+      fillOpacity: 0.36,
+      stroke: 'var(--ivory-leaf-degraded)',
+      veinStroke: 'var(--ivory-leaf-degraded)',
+    }
+  }
+  if (status === 'fault') {
+    return {
+      fill: 'var(--ivory-leaf-fault)',
+      fillOpacity: 0.38,
+      stroke: 'var(--ivory-leaf-fault)',
+      veinStroke: 'var(--ivory-leaf-fault)',
+    }
+  }
+  // Dormant / paused / silent / checking
+  return {
+    fill: 'var(--ivory-leaf-dormant)',
+    fillOpacity: 0.08,
+    stroke: 'var(--ivory-leaf-dormant)',
+    veinStroke: 'var(--ivory-leaf-dormant)',
+  }
 }
 
 function resolveLabel(locale: IvoryLocale, key: string): string {
@@ -58,40 +103,7 @@ function statusLabelKey(status: StudioLeafHealthStatus): IvoryMessageKey {
   }
 }
 
-function statusSvgColors(status: StudioLeafHealthStatus | null): {
-  readonly accent: string
-  readonly fill: string
-  readonly text: string
-} {
-  if (status === 'healthy') {
-    return {
-      accent: 'var(--ivory-verified)',
-      fill: 'var(--ivory-verified-soft)',
-      text: 'var(--ivory-ink)',
-    }
-  }
-  if (status === 'degraded') {
-    return {
-      accent: 'var(--ivory-amber)',
-      fill: 'var(--ivory-amber-soft)',
-      text: 'var(--ivory-ink)',
-    }
-  }
-  if (status === 'fault') {
-    return {
-      accent: 'var(--ivory-correction)',
-      fill: 'var(--ivory-correction-soft)',
-      text: 'var(--ivory-ink)',
-    }
-  }
-  return {
-    accent: 'var(--ivory-ink-muted)',
-    fill: 'var(--ivory-paper)',
-    text: 'var(--ivory-ink-muted)',
-  }
-}
-
-async function probeLeafEndpoint(
+export async function probeLeafEndpoint(
   descriptor: StudioLeafDescriptor,
   fetchImpl: typeof fetch,
 ): Promise<StudioLeafSnapshot> {
@@ -121,44 +133,63 @@ async function probeLeafEndpoint(
   }
 }
 
+export async function probeAllStudioLeaves(
+  descriptors: readonly StudioLeafDescriptor[],
+  fetchImpl?: typeof fetch,
+): Promise<Readonly<Record<string, StudioLeafSnapshot>>> {
+  const f = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined)
+  if (!f) return {}
+  const results = await Promise.allSettled(
+    descriptors.map((desc) => probeLeafEndpoint(desc, f)),
+  )
+  const nextMap: Record<string, StudioLeafSnapshot> = {}
+  results.forEach((entry, idx) => {
+    const desc = descriptors[idx]
+    if (!desc) return
+    if (entry.status === 'fulfilled') {
+      nextMap[desc.id] = entry.value
+    } else {
+      nextMap[desc.id] = buildLeafSnapshot(desc, {
+        ok: false,
+        httpStatus: null,
+        payload: null,
+        errorMessage:
+          entry.reason instanceof Error ? entry.reason.message : String(entry.reason),
+      })
+    }
+  })
+  return nextMap
+}
+
 export function StudioLeavesModal({
   ctx,
   open,
   locale,
   onClose,
   descriptors = DEFAULT_STUDIO_LEAVES,
+  initialSnapshots,
+  onSnapshotsChange,
 }: StudioLeavesModalProps) {
-  const [snapshotsById, setSnapshotsById] = useState<Readonly<Record<string, StudioLeafSnapshot>>>({})
+  const [snapshotsById, setSnapshotsById] = useState<Readonly<Record<string, StudioLeafSnapshot>>>(
+    () => initialSnapshots ?? {},
+  )
   const [selectedId, setSelectedId] = useState<string>(() => descriptors[0]?.id ?? '')
   const [loading, setLoading] = useState(false)
   const [controlBusyId, setControlBusyId] = useState<string | null>(null)
   const [controlError, setControlError] = useState<string | null>(null)
+
+  const commitSnapshots = (next: Readonly<Record<string, StudioLeafSnapshot>>): void => {
+    setSnapshotsById(next)
+    onSnapshotsChange?.(next)
+  }
 
   const refreshAll = async (): Promise<void> => {
     if (typeof globalThis.fetch !== 'function') return
     setLoading(true)
     setControlError(null)
     try {
-      const results = await Promise.allSettled(
-        descriptors.map((desc) => probeLeafEndpoint(desc, globalThis.fetch)),
-      )
-      const nextMap: Record<string, StudioLeafSnapshot> = {}
-      results.forEach((entry, idx) => {
-        const desc = descriptors[idx]
-        if (!desc) return
-        if (entry.status === 'fulfilled') {
-          nextMap[desc.id] = entry.value
-        } else {
-          nextMap[desc.id] = buildLeafSnapshot(desc, {
-            ok: false,
-            httpStatus: null,
-            payload: null,
-            errorMessage:
-              entry.reason instanceof Error ? entry.reason.message : String(entry.reason),
-          })
-        }
-      })
-      setSnapshotsById(nextMap)
+      const nextMap = await probeAllStudioLeaves(descriptors, globalThis.fetch)
+      commitSnapshots(nextMap)
     } finally {
       setLoading(false)
     }
@@ -167,6 +198,9 @@ export function StudioLeavesModal({
   // Lazy fetch ONLY when drawer opens (zero background polling when closed)
   useEffect(() => {
     if (!open) return undefined
+    if (initialSnapshots && Object.keys(initialSnapshots).length > 0) {
+      setSnapshotsById(initialSnapshots)
+    }
     if (!selectedId || !descriptors.some((d) => d.id === selectedId)) {
       setSelectedId(descriptors[0]?.id ?? '')
     }
@@ -192,7 +226,7 @@ export function StudioLeavesModal({
 
   if (!open) return null
 
-  const layout = computeLeafBranchLayout(descriptors)
+  const tree = buildBotanicalTreeLayout(descriptors)
   const orderedSnapshots = descriptors
     .map((d) => snapshotsById[d.id])
     .filter((s): s is StudioLeafSnapshot => Boolean(s))
@@ -228,7 +262,8 @@ export function StudioLeavesModal({
         return
       }
       const updated = await probeLeafEndpoint(descriptor, globalThis.fetch)
-      setSnapshotsById((prev) => ({ ...prev, [descriptor.id]: updated }))
+      const nextMap = { ...snapshotsById, [descriptor.id]: updated }
+      commitSnapshots(nextMap)
     } catch (err) {
       setControlError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -236,17 +271,17 @@ export function StudioLeavesModal({
     }
   }
 
-  const renderSvgNode = (node: LeafNodeLayout) => {
+  const selectLeaf = (id: string): void => {
+    setSelectedId(id)
+    setControlError(null)
+  }
+
+  const renderSpineNode = (node: BotanicalSpineNodeLayout) => {
     const snap = snapshotsById[node.descriptor.id] ?? null
     const status = snap?.status ?? null
-    const colors = statusSvgColors(status)
+    const wash = getLeafWashStyle(status)
     const isSelected = activeDescriptor?.id === node.descriptor.id
     const label = resolveLabel(locale, node.descriptor.labelKey)
-
-    const onSelect = () => {
-      setSelectedId(node.descriptor.id)
-      setControlError(null)
-    }
 
     return (
       <g
@@ -260,52 +295,142 @@ export function StudioLeavesModal({
         data-leaf-id={node.descriptor.id}
         data-leaf-status={status ?? 'checking'}
         data-selected={isSelected ? 'true' : 'false'}
-        onClick={onSelect}
+        onClick={() => selectLeaf(node.descriptor.id)}
         onKeyDown={(ev: any) => {
           if (ev?.key === 'Enter' || ev?.key === ' ') {
             ev?.preventDefault?.()
-            onSelect()
+            selectLeaf(node.descriptor.id)
           }
         }}
       >
-        <rect
-          x={node.x}
-          y={node.y}
-          width={node.width}
-          height={node.height}
-          rx={node.descriptor.group === 'spine' ? 6 : 16}
-          fill={colors.fill}
-          stroke={isSelected ? 'var(--ivory-ink)' : colors.accent}
-          strokeWidth={isSelected ? 2 : 1.25}
+        {/* Subtle engraved leader tick */}
+        <path
+          d={node.tickPath}
+          fill="none"
+          stroke="var(--ivory-ink-muted)"
+          strokeWidth="0.9"
+          strokeOpacity="0.65"
+        />
+        {isSelected ? (
+          <circle
+            cx={node.cx}
+            cy={node.cy}
+            r={node.ringRadius + 3.5}
+            fill="none"
+            stroke="var(--ivory-ink)"
+            strokeWidth="1.1"
+            strokeOpacity="0.55"
+          />
+        ) : null}
+        <circle
+          className="ivory-spine-ring"
+          cx={node.cx}
+          cy={node.cy}
+          r={node.ringRadius}
+          fill="var(--ivory-paper)"
+          stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
+          strokeWidth={isSelected ? 1.8 : 1.3}
         />
         <circle
-          cx={node.x + 16}
-          cy={node.y + Math.round(node.height / 2)}
-          r={4.5}
-          fill={colors.accent}
+          cx={node.cx}
+          cy={node.cy}
+          r={2.2}
+          fill={wash.fill}
+          fillOpacity={Math.min(1, wash.fillOpacity + 0.45)}
         />
         <text
-          x={node.x + 30}
-          y={node.y + Math.round(node.height / 2) + 4}
-          fill={colors.text}
-          fontSize="12"
+          x={node.labelX}
+          y={node.labelY}
+          textAnchor={node.labelAnchor}
+          fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
+          fontSize="10.5"
           fontWeight={isSelected ? '600' : '500'}
           fontFamily="var(--ivory-font-sans)"
         >
           {label}
         </text>
-        {node.descriptor.group === 'spine' ? (
-          <text
-            x={node.x + node.width - 12}
-            y={node.y + Math.round(node.height / 2) + 3.5}
-            textAnchor="end"
-            fill="var(--ivory-ink-muted)"
-            fontSize="10"
-            fontFamily="var(--ivory-font-sans)"
-          >
-            ON
-          </text>
-        ) : null}
+      </g>
+    )
+  }
+
+  const renderLeafNode = (node: BotanicalLeafNodeLayout) => {
+    const snap = snapshotsById[node.descriptor.id] ?? null
+    const status = snap?.status ?? null
+    const wash = getLeafWashStyle(status)
+    const isSelected = activeDescriptor?.id === node.descriptor.id
+    const label = resolveLabel(locale, node.descriptor.labelKey)
+
+    return (
+      <g
+        key={node.descriptor.id}
+        className="ivory-leaf-node"
+        role="button"
+        tabIndex={0}
+        aria-label={label}
+        aria-pressed={isSelected}
+        data-testid={`ivory-leaf-node-${node.descriptor.id}`}
+        data-leaf-id={node.descriptor.id}
+        data-leaf-status={status ?? 'checking'}
+        data-selected={isSelected ? 'true' : 'false'}
+        onClick={() => selectLeaf(node.descriptor.id)}
+        onKeyDown={(ev: any) => {
+          if (ev?.key === 'Enter' || ev?.key === ' ') {
+            ev?.preventDefault?.()
+            selectLeaf(node.descriptor.id)
+          }
+        }}
+      >
+        {/* Graceful alternating twig */}
+        <path
+          d={node.twigPath}
+          fill="none"
+          stroke="var(--ivory-ink-muted)"
+          strokeWidth="1.15"
+          strokeLinecap="round"
+        />
+
+        {/* Pointed watercolor-wash botanical leaf + delicate midrib vein */}
+        <g transform={`translate(${node.cx}, ${node.cy}) rotate(${node.angleDeg})`}>
+          {isSelected ? (
+            <path
+              d={node.leafPath}
+              transform="translate(-1.6, 0) scale(1.18, 1.32)"
+              fill="none"
+              stroke="var(--ivory-ink)"
+              strokeWidth="0.9"
+              strokeOpacity="0.45"
+            />
+          ) : null}
+          <path
+            className="ivory-leaf-blade"
+            d={node.leafPath}
+            fill={wash.fill}
+            fillOpacity={wash.fillOpacity}
+            stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
+            strokeWidth={isSelected ? 1.8 : 1.1}
+            strokeLinejoin="round"
+          />
+          <path
+            d={node.veinPath}
+            fill="none"
+            stroke={isSelected ? 'var(--ivory-ink)' : wash.veinStroke}
+            strokeWidth="0.7"
+            strokeOpacity="0.7"
+            strokeLinecap="round"
+          />
+        </g>
+
+        <text
+          x={node.labelX}
+          y={node.labelY}
+          textAnchor={node.labelAnchor}
+          fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
+          fontSize="10.5"
+          fontWeight={isSelected ? '600' : '500'}
+          fontFamily="var(--ivory-font-sans)"
+        >
+          {label}
+        </text>
       </g>
     )
   }
@@ -441,179 +566,157 @@ export function StudioLeavesModal({
             ) : null}
           </div>
 
-          <div className="ivory-leaves-svg-card">
-            <svg
-              className="ivory-leaves-svg"
-              data-testid="ivory-leaves-svg"
-              viewBox={`0 0 ${layout.width} ${layout.height}`}
-              role="img"
-              aria-label={translate(locale, 'leavesDrawerTitle')}
-            >
-              {/* Column Headers */}
-              <text
-                x={32}
-                y={18}
-                fill="var(--ivory-ink-muted)"
-                fontSize="10"
-                fontWeight="600"
-                letterSpacing="0.06em"
-                fontFamily="var(--ivory-font-sans)"
+          <div className="ivory-leaves-grid">
+            <div className="ivory-leaves-svg-card">
+              <svg
+                className="ivory-leaves-svg"
+                data-testid="ivory-leaves-svg"
+                viewBox={`0 0 ${tree.width} ${tree.height}`}
+                role="img"
+                aria-label={translate(locale, 'leavesDrawerTitle')}
               >
-                {translate(locale, 'leavesGroupSpine').toUpperCase()}
-              </text>
-              <text
-                x={272}
-                y={18}
-                fill="var(--ivory-ink-muted)"
-                fontSize="10"
-                fontWeight="600"
-                letterSpacing="0.06em"
-                fontFamily="var(--ivory-font-sans)"
-              >
-                {translate(locale, 'leavesGroupLeaf').toUpperCase()}
-              </text>
-
-              {/* Vertical Core Spine Trunk */}
-              {layout.spineNodes.length > 1 ? (
-                <line
-                  x1={layout.spineLineX}
-                  y1={layout.spineLineY1}
-                  x2={layout.spineLineX}
-                  y2={layout.spineLineY2}
-                  stroke="var(--ivory-line-strong)"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              ) : null}
-
-              {/* Branch Connectors from Spine to Optional Leaves */}
-              {layout.leafNodes.map((node) => {
-                if (!node.connectorPath) return null
-                const snap = snapshotsById[node.descriptor.id] ?? null
-                const colors = statusSvgColors(snap?.status ?? null)
-                return (
+                {/* Delicate engraved roots */}
+                {tree.rootPaths.map((d, idx) => (
                   <path
-                    key={`branch-${node.descriptor.id}`}
-                    d={node.connectorPath}
+                    key={`root-${idx}`}
+                    d={d}
                     fill="none"
-                    stroke={colors.accent}
-                    strokeWidth="1.5"
-                    strokeOpacity="0.65"
+                    stroke="var(--ivory-ink-muted)"
+                    strokeWidth={idx < 2 ? 1.2 : 0.85}
+                    strokeLinecap="round"
                   />
-                )
-              })}
+                ))}
 
-              {/* Spine & Leaf Nodes */}
-              {layout.spineNodes.map(renderSvgNode)}
-              {layout.leafNodes.map(renderSvgNode)}
-            </svg>
-          </div>
+                {/* Organic tapered S-curved trunk */}
+                <path
+                  d={tree.rootTrunkPath}
+                  fill="none"
+                  stroke="var(--ivory-ink)"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeOpacity="0.82"
+                />
+                <path
+                  d={tree.upperTrunkPath}
+                  fill="none"
+                  stroke="var(--ivory-ink)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeOpacity="0.78"
+                />
 
-          {activeDescriptor ? (
-            <section
-              className="ivory-leaves-inspector"
-              data-testid="ivory-leaves-inspector"
-              data-leaf-id={activeDescriptor.id}
-            >
-              <div className="ivory-leaves-inspector-head">
-                <div>
-                  <div className="ivory-leaves-inspector-name">
-                    {resolveLabel(locale, activeDescriptor.labelKey)}
+                {/* Core Spine rings & Optional Leaves */}
+                {tree.spineNodes.map(renderSpineNode)}
+                {tree.leafNodes.map(renderLeafNode)}
+              </svg>
+            </div>
+
+            {activeDescriptor ? (
+              <section
+                className="ivory-leaves-inspector"
+                data-testid="ivory-leaves-inspector"
+                data-leaf-id={activeDescriptor.id}
+              >
+                <div className="ivory-leaves-inspector-head">
+                  <div>
+                    <div className="ivory-leaves-inspector-name">
+                      {resolveLabel(locale, activeDescriptor.labelKey)}
+                    </div>
+                    <div className="ivory-leaves-inspector-group">
+                      {activeDescriptor.group === 'spine'
+                        ? translate(locale, 'leavesGroupSpineLocked')
+                        : translate(locale, 'leavesGroupLeafSingle')}
+                    </div>
                   </div>
-                  <div className="ivory-leaves-inspector-group">
-                    {activeDescriptor.group === 'spine'
-                      ? translate(locale, 'leavesGroupSpineLocked')
-                      : translate(locale, 'leavesGroupLeafSingle')}
+                  <span
+                    className="ivory-leaf-badge"
+                    data-testid="ivory-leaves-inspector-status"
+                    data-status={activeSnapshot?.status ?? 'silent'}
+                  >
+                    {activeSnapshot
+                      ? translate(locale, statusLabelKey(activeSnapshot.status))
+                      : translate(locale, 'leavesStatusChecking')}
+                  </span>
+                </div>
+
+                <div className="ivory-leaves-meta-grid">
+                  <div className="ivory-leaves-meta-cell">
+                    <div className="ivory-leaves-meta-label">
+                      {translate(locale, 'leavesVersionLabel')}
+                    </div>
+                    <div className="ivory-leaves-meta-value" data-testid="ivory-leaves-inspector-version">
+                      {activeSnapshot?.version ? `v${activeSnapshot.version}` : '—'}
+                    </div>
+                  </div>
+                  <div className="ivory-leaves-meta-cell">
+                    <div className="ivory-leaves-meta-label">
+                      {translate(locale, 'leavesObserverErrorsLabel')}
+                    </div>
+                    <div
+                      className="ivory-leaves-meta-value"
+                      data-testid="ivory-leaves-inspector-observer-errors"
+                    >
+                      {activeSnapshot ? String(activeSnapshot.observerErrors) : '—'}
+                    </div>
                   </div>
                 </div>
-                <span
-                  className="ivory-leaf-badge"
-                  data-testid="ivory-leaves-inspector-status"
-                  data-status={activeSnapshot?.status ?? 'silent'}
-                >
-                  {activeSnapshot
-                    ? translate(locale, statusLabelKey(activeSnapshot.status))
-                    : translate(locale, 'leavesStatusChecking')}
-                </span>
-              </div>
 
-              <div className="ivory-leaves-meta-grid">
-                <div className="ivory-leaves-meta-cell">
-                  <div className="ivory-leaves-meta-label">
-                    {translate(locale, 'leavesVersionLabel')}
-                  </div>
-                  <div className="ivory-leaves-meta-value" data-testid="ivory-leaves-inspector-version">
-                    {activeSnapshot?.version ? `v${activeSnapshot.version}` : '—'}
-                  </div>
-                </div>
-                <div className="ivory-leaves-meta-cell">
-                  <div className="ivory-leaves-meta-label">
-                    {translate(locale, 'leavesObserverErrorsLabel')}
-                  </div>
+                {activeSnapshot?.lastObserverError ? (
                   <div
-                    className="ivory-leaves-meta-value"
-                    data-testid="ivory-leaves-inspector-observer-errors"
+                    className="ivory-leaves-error-box"
+                    data-testid="ivory-leaves-inspector-last-error"
+                    data-severity="degraded"
                   >
-                    {activeSnapshot ? String(activeSnapshot.observerErrors) : '—'}
+                    <strong>{translate(locale, 'leavesLastErrorLabel')}:</strong>{' '}
+                    {activeSnapshot.lastObserverError.site
+                      ? `[${activeSnapshot.lastObserverError.site}] `
+                      : ''}
+                    {activeSnapshot.lastObserverError.message}
                   </div>
-                </div>
-              </div>
+                ) : null}
 
-              {activeSnapshot?.lastObserverError ? (
-                <div
-                  className="ivory-leaves-error-box"
-                  data-testid="ivory-leaves-inspector-last-error"
-                  data-severity="degraded"
-                >
-                  <strong>{translate(locale, 'leavesLastErrorLabel')}:</strong>{' '}
-                  {activeSnapshot.lastObserverError.site
-                    ? `[${activeSnapshot.lastObserverError.site}] `
-                    : ''}
-                  {activeSnapshot.lastObserverError.message}
-                </div>
-              ) : null}
-
-              {activeSnapshot?.status === 'fault' && activeSnapshot.errorMessage ? (
-                <div
-                  className="ivory-leaves-error-box"
-                  data-testid="ivory-leaves-inspector-fault-error"
-                  data-severity="fault"
-                >
-                  {activeSnapshot.errorMessage}
-                </div>
-              ) : null}
-
-              {activeDescriptor.control
-                ? renderControl(activeDescriptor, activeDescriptor.control)
-                : null}
-
-              {controlError ? (
-                <div
-                  className="ivory-leaves-error-box"
-                  data-testid="ivory-leaves-control-error"
-                  data-severity="fault"
-                >
-                  {controlError}
-                </div>
-              ) : null}
-
-              {activeDescriptor.tabKind ? (
-                <div className="ivory-leaves-inspector-actions">
-                  <button
-                    type="button"
-                    className="ivory-btn ivory-btn-primary"
-                    data-testid={`ivory-leaf-open-${activeDescriptor.id}`}
-                    onClick={() => {
-                      openRightTabSafe(ctx, activeDescriptor.tabKind!)
-                      onClose()
-                    }}
+                {activeSnapshot?.status === 'fault' && activeSnapshot.errorMessage ? (
+                  <div
+                    className="ivory-leaves-error-box"
+                    data-testid="ivory-leaves-inspector-fault-error"
+                    data-severity="fault"
                   >
-                    {translate(locale, 'leavesOpenTabAction')}
-                  </button>
-                </div>
-              ) : null}
-            </section>
-          ) : null}
+                    {activeSnapshot.errorMessage}
+                  </div>
+                ) : null}
+
+                {activeDescriptor.control
+                  ? renderControl(activeDescriptor, activeDescriptor.control)
+                  : null}
+
+                {controlError ? (
+                  <div
+                    className="ivory-leaves-error-box"
+                    data-testid="ivory-leaves-control-error"
+                    data-severity="fault"
+                  >
+                    {controlError}
+                  </div>
+                ) : null}
+
+                {activeDescriptor.tabKind ? (
+                  <div className="ivory-leaves-inspector-actions">
+                    <button
+                      type="button"
+                      className="ivory-btn ivory-btn-primary"
+                      data-testid={`ivory-leaf-open-${activeDescriptor.id}`}
+                      onClick={() => {
+                        openRightTabSafe(ctx, activeDescriptor.tabKind!)
+                        onClose()
+                      }}
+                    >
+                      {translate(locale, 'leavesOpenTabAction')}
+                    </button>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
         </div>
       </aside>
     </div>

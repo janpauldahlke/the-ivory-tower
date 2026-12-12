@@ -5,9 +5,15 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   DEFAULT_STUDIO_LEAVES,
+  BOTANICAL_LEAF_PATH,
+  BOTANICAL_VEIN_PATH,
+  MINI_SPRIG_LEAF_PATH,
+  MINI_SPRIG_VEIN_PATH,
   EN_MESSAGES,
   DE_MESSAGES,
+  buildBotanicalTreeLayout,
   buildLeafSnapshot,
+  buildMiniSprigLayout,
   computeLeafBranchLayout,
   deriveLeafStatus,
   parseObserverError,
@@ -217,6 +223,74 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     ])
     assert.equal(extended.leafNodes.length, 6)
     assert.ok(extended.height > layout.height)
+  })
+
+  it('builds deterministic 260x256 botanical sapling geometry for N=8 and scales smoothly to N=12', () => {
+    const tree8 = buildBotanicalTreeLayout(DEFAULT_STUDIO_LEAVES)
+    const tree8Again = buildBotanicalTreeLayout(DEFAULT_STUDIO_LEAVES)
+    assert.deepEqual(tree8, tree8Again, 'botanical geometry must be 100% deterministic')
+
+    assert.equal(tree8.width, 260)
+    assert.equal(tree8.height, 256)
+    assert.match(tree8.trunkPath, /^M 130 232 C /)
+    assert.match(tree8.rootTrunkPath, /^M 130 232 C /)
+    assert.match(tree8.upperTrunkPath, /^M /)
+    assert.equal(tree8.rootPaths.length, 3)
+
+    assert.equal(tree8.spineNodes.length, 3)
+    assert.equal(tree8.leafNodes.length, 5)
+
+    // Spine rings ascend from lower trunk toward mid-trunk
+    assert.ok(tree8.spineNodes[0].cy > tree8.spineNodes[1].cy)
+    assert.ok(tree8.spineNodes[1].cy > tree8.spineNodes[2].cy)
+
+    // Optional leaves alternate left/right twigs with pointed botanical silhouette & central vein
+    assert.deepEqual(
+      tree8.leafNodes.map((n) => n.side),
+      ['left', 'right', 'left', 'right', 'left'],
+    )
+    for (const leaf of tree8.leafNodes) {
+      assert.match(leaf.twigPath, /^M [\d.]+ [\d.]+ Q /)
+      assert.equal(leaf.leafPath, BOTANICAL_LEAF_PATH)
+      assert.equal(leaf.veinPath, BOTANICAL_VEIN_PATH)
+      assert.ok(leaf.labelX >= 6 && leaf.labelX <= tree8.width - 6)
+      assert.ok(leaf.cy >= 16 && leaf.cy <= tree8.height - 24)
+    }
+
+    // N = 12 (3 spine + 9 optional leaves) grows smoothly upward without crowding
+    const extraDescriptors = [
+      ...DEFAULT_STUDIO_LEAVES,
+      { id: 'dsh-leaf-6', group: 'leaf', labelKey: 'Leaf 6', healthEndpoint: '/api/l6/health' },
+      { id: 'dsh-leaf-7', group: 'leaf', labelKey: 'Leaf 7', healthEndpoint: '/api/l7/health' },
+      { id: 'dsh-leaf-8', group: 'leaf', labelKey: 'Leaf 8', healthEndpoint: '/api/l8/health' },
+      { id: 'dsh-leaf-9', group: 'leaf', labelKey: 'Leaf 9', healthEndpoint: '/api/l9/health' },
+    ]
+    const tree12 = buildBotanicalTreeLayout(extraDescriptors)
+    assert.equal(tree12.width, 260)
+    assert.ok(tree12.height > tree8.height, 'crown height should grow for N=12')
+    assert.equal(tree12.spineNodes.length, 3)
+    assert.equal(tree12.leafNodes.length, 9)
+    for (let i = 1; i < tree12.leafNodes.length; i += 1) {
+      assert.ok(
+        tree12.leafNodes[i].originY < tree12.leafNodes[i - 1].originY,
+        'each higher leaf sprouts further up the trunk',
+      )
+    }
+  })
+
+  it('builds deterministic miniature horizontal botanical sprig geometry for sidebar footer', () => {
+    const sprig = buildMiniSprigLayout(DEFAULT_STUDIO_LEAVES)
+    assert.equal(sprig.width, 120)
+    assert.equal(sprig.height, 26)
+    assert.match(sprig.stemPath, /^M 6 15 C /)
+    assert.equal(sprig.leaves.length, 8)
+    for (let i = 0; i < sprig.leaves.length; i += 1) {
+      const leaf = sprig.leaves[i]
+      assert.equal(leaf.leafPath, MINI_SPRIG_LEAF_PATH)
+      assert.equal(leaf.veinPath, MINI_SPRIG_VEIN_PATH)
+      assert.equal(leaf.angleDeg < 0, i % 2 === 0, 'mini leaves alternate above/below stem')
+      assert.ok(leaf.cx > 6 && leaf.cx < 114)
+    }
   })
 
   it('guarantees EN/DE i18n parity for every descriptor labelKey and control option', () => {

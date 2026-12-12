@@ -110,11 +110,17 @@ export { COURSE_SELECT_REFRESH_THROTTLE_MS, createThrottledFn } from './reactivi
 
 export {
   DEFAULT_STUDIO_LEAVES,
+  BOTANICAL_LEAF_PATH,
+  BOTANICAL_VEIN_PATH,
+  MINI_SPRIG_LEAF_PATH,
+  MINI_SPRIG_VEIN_PATH,
   parseObserverError,
   deriveLeafStatus,
   buildLeafSnapshot,
   summarizeLeaves,
   computeLeafBranchLayout,
+  buildBotanicalTreeLayout,
+  buildMiniSprigLayout,
   type StudioLeafControl,
   type StudioLeafDescriptor,
   type StudioLeafHealthStatus,
@@ -124,6 +130,11 @@ export {
   type StudioLeavesSummary,
   type LeafNodeLayout,
   type LeafBranchLayout,
+  type BotanicalSpineNodeLayout,
+  type BotanicalLeafNodeLayout,
+  type BotanicalTreeLayout,
+  type MiniSprigLeafLayout,
+  type MiniSprigLayout,
 } from './leaves.ts'
 
 export function probeHealth(): HealthProbe {

@@ -24,7 +24,6 @@ import {
   useIvoryLocale,
   useResolvedSlotRuntimeState,
 } from './deskClient.ts'
-import { StudioLeavesModal } from './StudioLeavesModal.tsx'
 
 export const AUTO_FOLLOW_STORAGE_KEY = 'ivory-shell:auto-follow'
 
@@ -157,7 +156,6 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     const [liveActivity, setLiveActivity] = useState<LiveStageActivity | null>(null)
     const [autoFollow, setAutoFollow] = useState<boolean>(() => readAutoFollowPref())
     const [zoomFactor, setZoomFactor] = useState<UiZoomFactor>(() => readStoredZoomFactor())
-    const [leavesOpen, setLeavesOpen] = useState(false)
     const [reportOpen, setReportOpen] = useState(false)
     const [reportTitle, setReportTitle] = useState('')
     const [reportSummary, setReportSummary] = useState('')
@@ -571,17 +569,6 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
             <button
               type="button"
               className="ivory-status-pill"
-              data-testid="ivory-leaves-btn"
-              data-active={leavesOpen ? 'true' : undefined}
-              title={translate(locale, 'leavesButtonTooltip')}
-              onClick={() => setLeavesOpen((prev) => !prev)}
-            >
-              {translate(locale, 'leavesButtonLabel')}
-            </button>
-
-            <button
-              type="button"
-              className="ivory-status-pill"
               data-testid="ivory-report-issue-btn"
               title={translate(locale, 'reportIssueTooltip')}
               onClick={openReportModal}
@@ -632,13 +619,6 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
             )}
           </div>
         </footer>
-
-        <StudioLeavesModal
-          ctx={ctx}
-          open={leavesOpen}
-          locale={locale}
-          onClose={() => setLeavesOpen(false)}
-        />
 
         {reportOpen ? (
           <div

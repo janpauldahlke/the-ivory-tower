@@ -79,6 +79,60 @@ export interface LeafBranchLayout {
   readonly leafNodes: readonly LeafNodeLayout[]
 }
 
+export interface BotanicalSpineNodeLayout {
+  readonly descriptor: StudioLeafDescriptor
+  readonly cx: number
+  readonly cy: number
+  readonly ringRadius: number
+  readonly tickPath: string
+  readonly labelX: number
+  readonly labelY: number
+  readonly labelAnchor: 'start' | 'end'
+}
+
+export interface BotanicalLeafNodeLayout {
+  readonly descriptor: StudioLeafDescriptor
+  readonly side: 'left' | 'right'
+  readonly originX: number
+  readonly originY: number
+  readonly cx: number
+  readonly cy: number
+  readonly angleDeg: number
+  readonly twigPath: string
+  readonly leafPath: string
+  readonly veinPath: string
+  readonly labelX: number
+  readonly labelY: number
+  readonly labelAnchor: 'start' | 'end'
+}
+
+export interface BotanicalTreeLayout {
+  readonly width: number
+  readonly height: number
+  readonly trunkPath: string
+  readonly rootTrunkPath: string
+  readonly upperTrunkPath: string
+  readonly rootPaths: readonly string[]
+  readonly spineNodes: readonly BotanicalSpineNodeLayout[]
+  readonly leafNodes: readonly BotanicalLeafNodeLayout[]
+}
+
+export interface MiniSprigLeafLayout {
+  readonly descriptor: StudioLeafDescriptor
+  readonly cx: number
+  readonly cy: number
+  readonly angleDeg: number
+  readonly leafPath: string
+  readonly veinPath: string
+}
+
+export interface MiniSprigLayout {
+  readonly width: number
+  readonly height: number
+  readonly stemPath: string
+  readonly leaves: readonly MiniSprigLeafLayout[]
+}
+
 export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.freeze([
   // Core Spine (locked ON)
   Object.freeze({
@@ -394,5 +448,191 @@ export function computeLeafBranchLayout(
     spineLineY2,
     spineNodes,
     leafNodes,
+  }
+}
+
+export const BOTANICAL_LEAF_PATH = 'M 0 0 C 5 -6, 13 -6, 19 0 C 13 6, 5 6, 0 0 Z'
+export const BOTANICAL_VEIN_PATH = 'M 2 0 L 16 0'
+export const MINI_SPRIG_LEAF_PATH = 'M 0 0 C 3 -3.4, 7.5 -3.4, 11 0 C 7.5 3.4, 3 3.4, 0 0 Z'
+export const MINI_SPRIG_VEIN_PATH = 'M 1.5 0 L 9 0'
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10
+}
+
+function evalCubic1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const mt = 1 - t
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
+}
+
+/**
+ * Pure deterministic 19th-century herbarium sapling geometry (`260×256` default viewBox).
+ * Scales smoothly for any descriptor count (N = 8 today; N = 12+ grows gracefully up the crown).
+ */
+export function buildBotanicalTreeLayout(
+  descriptors: readonly StudioLeafDescriptor[],
+): BotanicalTreeLayout {
+  const spineItems = descriptors.filter((d) => d.group === 'spine')
+  const leafItems = descriptors.filter((d) => d.group !== 'spine')
+
+  const width = 260
+  const extraLeaves = Math.max(0, leafItems.length - 6)
+  const height = 256 + extraLeaves * 18
+  const yBottom = height - 24
+  const yTop = 28
+  const span = yBottom - yTop
+  const yMid = round1(yBottom - span * 0.46)
+
+  // Lower S-curve trunk (roots -> mid-trunk) & upper stem (mid-trunk -> crown tip)
+  const p0 = { x: 130, y: yBottom }
+  const p1 = { x: 126, y: round1(yBottom - span * 0.16) }
+  const p2 = { x: 136, y: round1(yBottom - span * 0.32) }
+  const p3 = { x: 129, y: yMid }
+
+  const q1 = { x: 123, y: round1(yMid - span * 0.18) }
+  const q2 = { x: 135, y: round1(yTop + span * 0.16) }
+  const q3 = { x: 130, y: yTop }
+
+  const rootTrunkPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`
+  const upperTrunkPath = `M ${p3.x} ${p3.y} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`
+  const trunkPath = `${rootTrunkPath} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`
+
+  const rootPaths: readonly string[] = Object.freeze([
+    `M 130 ${yBottom} C 122 ${yBottom + 4}, 113 ${yBottom + 6}, 103 ${yBottom + 7}`,
+    `M 130 ${yBottom} C 138 ${yBottom + 4}, 147 ${yBottom + 6}, 158 ${yBottom + 7}`,
+    `M 129 ${yBottom + 1} C 126 ${yBottom + 5}, 123 ${yBottom + 8}, 119 ${yBottom + 10}`,
+  ])
+
+  // Sample exact (x, y) on the 2-segment cubic trunk for u in [0, 1] (0 = root, 1 = crown)
+  const sampleTrunk = (u: number): { x: number; y: number } => {
+    const clamped = Math.max(0, Math.min(1, u))
+    if (clamped <= 0.46) {
+      const t = clamped / 0.46
+      return {
+        x: round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t)),
+        y: round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t)),
+      }
+    }
+    const t = (clamped - 0.46) / 0.54
+    return {
+      x: round1(evalCubic1D(p3.x, q1.x, q2.x, q3.x, t)),
+      y: round1(evalCubic1D(p3.y, q1.y, q2.y, q3.y, t)),
+    }
+  }
+
+  // Core Spine nodes along lower-to-mid trunk
+  const spineNodes: BotanicalSpineNodeLayout[] = spineItems.map((descriptor, idx) => {
+    const u =
+      spineItems.length === 1
+        ? 0.24
+        : 0.1 + (idx / (spineItems.length - 1)) * 0.31
+    const pt = sampleTrunk(u)
+    const isRight = idx % 2 === 0
+    const tickEndX = isRight ? round1(pt.x + 15) : round1(pt.x - 15)
+    const labelX = isRight ? round1(pt.x + 19) : round1(pt.x - 19)
+    return {
+      descriptor,
+      cx: pt.x,
+      cy: pt.y,
+      ringRadius: 4.5,
+      tickPath: `M ${round1(pt.x + (isRight ? 4.5 : -4.5))} ${pt.y} L ${tickEndX} ${pt.y}`,
+      labelX,
+      labelY: round1(pt.y + 3.5),
+      labelAnchor: isRight ? 'start' : 'end',
+    }
+  })
+
+  // Optional Leaves alternating left/right twigs rising into the crown
+  const leafNodes: BotanicalLeafNodeLayout[] = leafItems.map((descriptor, idx) => {
+    const frac = leafItems.length === 1 ? 0.5 : idx / (leafItems.length - 1)
+    const u = 0.45 + frac * 0.47
+    const origin = sampleTrunk(u)
+    const side: 'left' | 'right' = idx % 2 === 0 ? 'left' : 'right'
+    const dir = side === 'left' ? -1 : 1
+
+    // Gentle oval crown envelope: slightly wider in mid-crown, tapering toward top
+    const reach = round1(36 - Math.abs(frac - 0.38) * 14)
+    const lift = round1(11 + frac * 4)
+    const cx = round1(origin.x + dir * reach)
+    const cy = round1(origin.y - lift)
+
+    const ctrlX = round1(origin.x + dir * (reach * 0.52))
+    const ctrlY = round1(origin.y - lift * 0.18)
+    const twigPath = `M ${origin.x} ${origin.y} Q ${ctrlX} ${ctrlY} ${cx} ${cy}`
+
+    const baseTilt = 24 + Math.round(frac * 10)
+    const angleDeg = side === 'right' ? -baseTilt : -(180 - baseTilt)
+
+    // Leaf tip extends ~17px outward from (cx, cy); anchor label cleanly just beyond tip
+    const rawLabelX = side === 'left' ? round1(cx - 21) : round1(cx + 21)
+    const labelX = Math.max(6, Math.min(width - 6, rawLabelX))
+    const labelY = round1(cy - 3)
+
+    return {
+      descriptor,
+      side,
+      originX: origin.x,
+      originY: origin.y,
+      cx,
+      cy,
+      angleDeg,
+      twigPath,
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH,
+      labelX,
+      labelY,
+      labelAnchor: side === 'left' ? 'end' : 'start',
+    }
+  })
+
+  return {
+    width,
+    height,
+    trunkPath,
+    rootTrunkPath,
+    upperTrunkPath,
+    rootPaths,
+    spineNodes,
+    leafNodes,
+  }
+}
+
+/**
+ * Miniature horizontal botanical sprig (`120×26`) for the left sidebar footer plaque.
+ * One delicate curved ink stem + N miniature pointed botanical leaves (zero generic circles).
+ */
+export function buildMiniSprigLayout(
+  descriptors: readonly StudioLeafDescriptor[],
+): MiniSprigLayout {
+  const width = 120
+  const height = 26
+  const p0 = { x: 6, y: 15 }
+  const p1 = { x: 36, y: 11 }
+  const p2 = { x: 78, y: 17 }
+  const p3 = { x: 112, y: 11 }
+  const stemPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`
+
+  const count = descriptors.length
+  const leaves: MiniSprigLeafLayout[] = descriptors.map((descriptor, idx) => {
+    const t = count <= 1 ? 0.5 : 0.1 + (idx / (count - 1)) * 0.8
+    const cx = round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t))
+    const cy = round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t))
+    const above = idx % 2 === 0
+    const angleDeg = above ? -42 : 36
+    return {
+      descriptor,
+      cx,
+      cy,
+      angleDeg,
+      leafPath: MINI_SPRIG_LEAF_PATH,
+      veinPath: MINI_SPRIG_VEIN_PATH,
+    }
+  })
+
+  return {
+    width,
+    height,
+    stemPath,
+    leaves,
   }
 }

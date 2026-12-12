@@ -906,6 +906,10 @@ function buildIvoryStylesheet() {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.light};
   --ivory-amber: ${IVORY_PALETTE.amber.light};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.light};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.light};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.light};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.light};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.light};
   --ivory-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ivory-font-serif: Charter, "Source Serif 4", "Iowan Old Style", Georgia, serif;
   --ivory-radius: 6px;
@@ -927,6 +931,10 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
   --ivory-verified-soft: ${IVORY_PALETTE.verifiedSoft.dark};
   --ivory-amber: ${IVORY_PALETTE.amber.dark};
   --ivory-amber-soft: ${IVORY_PALETTE.amberSoft.dark};
+  --ivory-leaf-healthy: ${IVORY_PALETTE.verified.dark};
+  --ivory-leaf-degraded: ${IVORY_PALETTE.amber.dark};
+  --ivory-leaf-fault: ${IVORY_PALETTE.correction.dark};
+  --ivory-leaf-dormant: ${IVORY_PALETTE.inkMuted.dark};
 }
 
 /* Suppress stock whale + preview headline when Ivory Start Desk owns the blank conversation hero */
@@ -1603,7 +1611,46 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 
-/* \u2500\u2500 Studio Leaves Health Branch Drawer (Track B.5) \u2500\u2500 */
+/* \u2500\u2500 Studio Leaves Herbarium Drawer & Sidebar Sprig Plaque (Track B.5) \u2500\u2500 */
+.ivory-leaves-footer-plaque {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: auto;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-paper);
+  color: var(--ivory-ink);
+  font-family: var(--ivory-font-sans);
+  font-size: 11.5px;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-footer-plaque:hover {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line-strong);
+}
+
+.ivory-leaves-sprig-svg {
+  display: block;
+  width: 120px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.ivory-leaves-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ivory-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .ivory-leaves-backdrop {
   inset: 0;
   z-index: 9999;
@@ -1614,7 +1661,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-drawer {
-  width: min(528px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 24px));
   height: 100%;
   max-height: 100vh;
   display: flex;
@@ -1626,6 +1673,19 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   font-family: var(--ivory-font-sans);
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.ivory-leaves-grid {
+  display: grid;
+  grid-template-columns: minmax(248px, 268px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 580px) {
+  .ivory-leaves-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ivory-leaves-header {
@@ -1696,7 +1756,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   outline: none;
 }
 
-.ivory-leaf-node:focus-visible rect {
+.ivory-leaf-node:hover .ivory-leaf-blade,
+.ivory-leaf-node:focus-visible .ivory-leaf-blade {
+  stroke: var(--ivory-ink);
+  stroke-width: 1.6;
+}
+
+.ivory-leaf-node:focus-visible .ivory-spine-ring {
   stroke: var(--ivory-ink);
   stroke-width: 2;
 }
@@ -2599,6 +2665,150 @@ function computeLeafBranchLayout(descriptors) {
     leafNodes
   };
 }
+var BOTANICAL_LEAF_PATH = "M 0 0 C 5 -6, 13 -6, 19 0 C 13 6, 5 6, 0 0 Z";
+var BOTANICAL_VEIN_PATH = "M 2 0 L 16 0";
+var MINI_SPRIG_LEAF_PATH = "M 0 0 C 3 -3.4, 7.5 -3.4, 11 0 C 7.5 3.4, 3 3.4, 0 0 Z";
+var MINI_SPRIG_VEIN_PATH = "M 1.5 0 L 9 0";
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+function evalCubic1D(p0, p1, p2, p3, t) {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+}
+function buildBotanicalTreeLayout(descriptors) {
+  const spineItems = descriptors.filter((d) => d.group === "spine");
+  const leafItems = descriptors.filter((d) => d.group !== "spine");
+  const width = 260;
+  const extraLeaves = Math.max(0, leafItems.length - 6);
+  const height = 256 + extraLeaves * 18;
+  const yBottom = height - 24;
+  const yTop = 28;
+  const span = yBottom - yTop;
+  const yMid = round1(yBottom - span * 0.46);
+  const p0 = { x: 130, y: yBottom };
+  const p1 = { x: 126, y: round1(yBottom - span * 0.16) };
+  const p2 = { x: 136, y: round1(yBottom - span * 0.32) };
+  const p3 = { x: 129, y: yMid };
+  const q1 = { x: 123, y: round1(yMid - span * 0.18) };
+  const q2 = { x: 135, y: round1(yTop + span * 0.16) };
+  const q3 = { x: 130, y: yTop };
+  const rootTrunkPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const upperTrunkPath = `M ${p3.x} ${p3.y} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const trunkPath = `${rootTrunkPath} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${q3.x} ${q3.y}`;
+  const rootPaths = Object.freeze([
+    `M 130 ${yBottom} C 122 ${yBottom + 4}, 113 ${yBottom + 6}, 103 ${yBottom + 7}`,
+    `M 130 ${yBottom} C 138 ${yBottom + 4}, 147 ${yBottom + 6}, 158 ${yBottom + 7}`,
+    `M 129 ${yBottom + 1} C 126 ${yBottom + 5}, 123 ${yBottom + 8}, 119 ${yBottom + 10}`
+  ]);
+  const sampleTrunk = (u) => {
+    const clamped = Math.max(0, Math.min(1, u));
+    if (clamped <= 0.46) {
+      const t2 = clamped / 0.46;
+      return {
+        x: round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t2)),
+        y: round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t2))
+      };
+    }
+    const t = (clamped - 0.46) / 0.54;
+    return {
+      x: round1(evalCubic1D(p3.x, q1.x, q2.x, q3.x, t)),
+      y: round1(evalCubic1D(p3.y, q1.y, q2.y, q3.y, t))
+    };
+  };
+  const spineNodes = spineItems.map((descriptor, idx) => {
+    const u = spineItems.length === 1 ? 0.24 : 0.1 + idx / (spineItems.length - 1) * 0.31;
+    const pt = sampleTrunk(u);
+    const isRight = idx % 2 === 0;
+    const tickEndX = isRight ? round1(pt.x + 15) : round1(pt.x - 15);
+    const labelX = isRight ? round1(pt.x + 19) : round1(pt.x - 19);
+    return {
+      descriptor,
+      cx: pt.x,
+      cy: pt.y,
+      ringRadius: 4.5,
+      tickPath: `M ${round1(pt.x + (isRight ? 4.5 : -4.5))} ${pt.y} L ${tickEndX} ${pt.y}`,
+      labelX,
+      labelY: round1(pt.y + 3.5),
+      labelAnchor: isRight ? "start" : "end"
+    };
+  });
+  const leafNodes = leafItems.map((descriptor, idx) => {
+    const frac = leafItems.length === 1 ? 0.5 : idx / (leafItems.length - 1);
+    const u = 0.45 + frac * 0.47;
+    const origin = sampleTrunk(u);
+    const side = idx % 2 === 0 ? "left" : "right";
+    const dir = side === "left" ? -1 : 1;
+    const reach = round1(36 - Math.abs(frac - 0.38) * 14);
+    const lift = round1(11 + frac * 4);
+    const cx = round1(origin.x + dir * reach);
+    const cy = round1(origin.y - lift);
+    const ctrlX = round1(origin.x + dir * (reach * 0.52));
+    const ctrlY = round1(origin.y - lift * 0.18);
+    const twigPath = `M ${origin.x} ${origin.y} Q ${ctrlX} ${ctrlY} ${cx} ${cy}`;
+    const baseTilt = 24 + Math.round(frac * 10);
+    const angleDeg = side === "right" ? -baseTilt : -(180 - baseTilt);
+    const rawLabelX = side === "left" ? round1(cx - 21) : round1(cx + 21);
+    const labelX = Math.max(6, Math.min(width - 6, rawLabelX));
+    const labelY = round1(cy - 3);
+    return {
+      descriptor,
+      side,
+      originX: origin.x,
+      originY: origin.y,
+      cx,
+      cy,
+      angleDeg,
+      twigPath,
+      leafPath: BOTANICAL_LEAF_PATH,
+      veinPath: BOTANICAL_VEIN_PATH,
+      labelX,
+      labelY,
+      labelAnchor: side === "left" ? "end" : "start"
+    };
+  });
+  return {
+    width,
+    height,
+    trunkPath,
+    rootTrunkPath,
+    upperTrunkPath,
+    rootPaths,
+    spineNodes,
+    leafNodes
+  };
+}
+function buildMiniSprigLayout(descriptors) {
+  const width = 120;
+  const height = 26;
+  const p0 = { x: 6, y: 15 };
+  const p1 = { x: 36, y: 11 };
+  const p2 = { x: 78, y: 17 };
+  const p3 = { x: 112, y: 11 };
+  const stemPath = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+  const count = descriptors.length;
+  const leaves = descriptors.map((descriptor, idx) => {
+    const t = count <= 1 ? 0.5 : 0.1 + idx / (count - 1) * 0.8;
+    const cx = round1(evalCubic1D(p0.x, p1.x, p2.x, p3.x, t));
+    const cy = round1(evalCubic1D(p0.y, p1.y, p2.y, p3.y, t));
+    const above = idx % 2 === 0;
+    const angleDeg = above ? -42 : 36;
+    return {
+      descriptor,
+      cx,
+      cy,
+      angleDeg,
+      leafPath: MINI_SPRIG_LEAF_PATH,
+      veinPath: MINI_SPRIG_VEIN_PATH
+    };
+  });
+  return {
+    width,
+    height,
+    stemPath,
+    leaves
+  };
+}
 
 // src/core/index.ts
 function probeHealth() {
@@ -2606,6 +2816,8 @@ function probeHealth() {
 }
 export {
   API_ROUTES,
+  BOTANICAL_LEAF_PATH,
+  BOTANICAL_VEIN_PATH,
   BUILTIN_STARTER_CARDS,
   COURSE_METADATA_FILENAME,
   COURSE_SELECT_REFRESH_THROTTLE_MS,
@@ -2625,6 +2837,8 @@ export {
   MAX_COURSE_SLUG_LENGTH,
   MAX_PNG_BYTES,
   MAX_TRAJECTORY_EVENTS,
+  MINI_SPRIG_LEAF_PATH,
+  MINI_SPRIG_VEIN_PATH,
   NEXT_STEP_DE,
   NEXT_STEP_EN,
   PLUGIN,
@@ -2633,9 +2847,11 @@ export {
   REPORT_ISSUE_SEARCH_TERMS,
   STATUS_DOT_GLYPHS,
   VERSION,
+  buildBotanicalTreeLayout,
   buildDeskSnapshot,
   buildIvoryStylesheet,
   buildLeafSnapshot,
+  buildMiniSprigLayout,
   collectTrajectoryTail,
   computeLeafBranchLayout,
   createIvoryTailToolProvider,
