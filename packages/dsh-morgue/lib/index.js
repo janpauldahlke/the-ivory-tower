@@ -1671,6 +1671,14 @@ function installMorgueObservers(ctx, deps) {
         if (!sheet) continue;
         for (const block of sheet.blocks) {
           if (!block.provenance) continue;
+          const provSourceId = String(block.provenance.sourceId ?? "").trim();
+          if (provSourceId.startsWith("src-") && block.type !== "source_text" && typeof fundus.read === "function") {
+            try {
+              const meta = fundus.read({ id: provSourceId });
+              if (meta?.ok && meta.kind === "media") continue;
+            } catch {
+            }
+          }
           const sig = `${packetId}:${block.id}:${block.hash}:${block.provenance.sourceId}:${block.provenance.quoteSha256 ?? ""}:${block.provenance.mode ?? "verbatim"}`;
           if (seen.has(sig)) continue;
           seen.add(sig);

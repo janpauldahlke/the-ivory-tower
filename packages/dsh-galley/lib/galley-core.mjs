@@ -1,6 +1,6 @@
 // src/host/tools.ts
 import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync4, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync5, mkdirSync as mkdirSync2, readFileSync as readFileSync5, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename3, join as join5, resolve as resolve3, sep as sep2 } from "node:path";
 
@@ -2450,7 +2450,7 @@ function mapDiagnosticsToBlocks(typ, diags) {
 
 // src/host/httpDispatch.ts
 import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync3, readFileSync as readFileSync3, statSync } from "node:fs";
+import { existsSync as existsSync4, readFileSync as readFileSync4, statSync } from "node:fs";
 import { basename as basename2, extname, resolve as resolve2, sep } from "node:path";
 import { URL } from "node:url";
 
@@ -2519,8 +2519,10 @@ import { createHash as createHash2 } from "node:crypto";
 
 // src/host/docx.ts
 import { execFileSync } from "node:child_process";
+import { existsSync as existsSync3, mkdtempSync, readFileSync as readFileSync3, realpathSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir } from "node:os";
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from "node:zlib";
-import { join as join3 } from "node:path";
+import { dirname as dirname3, join as join3 } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 
 // src/host/arms/fonts.ts
@@ -2647,6 +2649,44 @@ function probeWebpDimensions(bytes) {
   }
   return null;
 }
+var cachedSharpDir;
+function resolveHostSharpDir() {
+  if (cachedSharpDir !== void 0) return cachedSharpDir;
+  const rawAnchors = [process.argv[1], process.cwd()].filter(
+    (p) => typeof p === "string" && p.trim().length > 0
+  );
+  const starts = /* @__PURE__ */ new Set();
+  for (const a of rawAnchors) {
+    starts.add(a);
+    try {
+      starts.add(realpathSync(a));
+    } catch {
+    }
+  }
+  const relCandidates = [
+    join3("node_modules", "sharp"),
+    join3("node_modules", ".pnpm", "node_modules", "sharp"),
+    join3("packages", "plugin", "attachment-local", "node_modules", "sharp")
+  ];
+  for (const start of starts) {
+    let dir = start;
+    if (/\.[a-z0-9]+$/i.test(dir)) dir = dirname3(dir);
+    for (let depth = 0; depth < 8; depth += 1) {
+      for (const rel of relCandidates) {
+        const candidate = join3(dir, rel);
+        if (existsSync3(join3(candidate, "package.json"))) {
+          cachedSharpDir = candidate;
+          return candidate;
+        }
+      }
+      const parent = dirname3(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  cachedSharpDir = null;
+  return null;
+}
 function normalizeWebpAsset(bytes, mimeType) {
   const cleanMime = (mimeType || "image/png").trim().toLowerCase();
   if (cleanMime !== "image/webp" && !isWebpBuffer(bytes)) {
@@ -2662,18 +2702,25 @@ function normalizeWebpAsset(bytes, mimeType) {
   const w = Math.max(1, webpDims.widthPx);
   const h = Math.max(1, webpDims.heightPx);
   try {
+    const sharpDir = resolveHostSharpDir();
     const anchor = process.argv[1] || process.cwd();
     const script = `
       const { createRequire } = require("node:module");
       const fs = require("node:fs");
-      const req = createRequire(process.env.GALLEY_REQ_ANCHOR);
-      const sharp = req("sharp");
+      const sharp = process.env.GALLEY_SHARP_DIR
+        ? require(process.env.GALLEY_SHARP_DIR)
+        : createRequire(process.env.GALLEY_REQ_ANCHOR)("sharp");
       const input = fs.readFileSync(0);
       sharp(input).png().toBuffer().then((b) => process.stdout.write(b)).catch(() => process.exit(2));
     `;
     const decoded = execFileSync(process.execPath, ["-e", script], {
       input: bytes,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", GALLEY_REQ_ANCHOR: anchor },
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        GALLEY_REQ_ANCHOR: anchor,
+        ...sharpDir ? { GALLEY_SHARP_DIR: sharpDir } : {}
+      },
       maxBuffer: 32 * 1024 * 1024,
       timeout: 8e3,
       stdio: ["pipe", "pipe", "ignore"]
@@ -2691,12 +2738,20 @@ function normalizeWebpAsset(bytes, mimeType) {
   } catch {
   }
   try {
-    const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
-    const pngBytes = Buffer.from(new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng());
-    if (pngBytes.length > 0) {
-      const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h };
+    const decoded = execFileSync(
+      "ffmpeg",
+      ["-v", "error", "-f", "webp_pipe", "-i", "pipe:0", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+      {
+        input: bytes,
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: 8e3,
+        stdio: ["pipe", "pipe", "ignore"]
+      }
+    );
+    if (decoded && decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
+      const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
       return {
-        bytes: pngBytes,
+        bytes: Buffer.from(decoded),
         mimeType: "image/png",
         widthPx: pngDims.widthPx,
         heightPx: pngDims.heightPx,
@@ -2704,6 +2759,59 @@ function normalizeWebpAsset(bytes, mimeType) {
       };
     }
   } catch {
+  }
+  if (process.platform === "darwin") {
+    let tmpDir = null;
+    try {
+      tmpDir = mkdtempSync(join3(tmpdir(), "galley-webp-"));
+      const inPath = join3(tmpDir, "in.webp");
+      const outPath = join3(tmpDir, "out.png");
+      writeFileSync2(inPath, bytes);
+      execFileSync("sips", ["-s", "format", "png", inPath, "--out", outPath], {
+        timeout: 8e3,
+        stdio: "ignore"
+      });
+      if (existsSync3(outPath)) {
+        const decoded = readFileSync3(outPath);
+        if (decoded.length > 0 && decoded[0] === 137 && decoded[1] === 80) {
+          const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h };
+          return {
+            bytes: decoded,
+            mimeType: "image/png",
+            widthPx: pngDims.widthPx,
+            heightPx: pngDims.heightPx,
+            converted: true
+          };
+        }
+      }
+    } catch {
+    } finally {
+      if (tmpDir) {
+        try {
+          rmSync2(tmpDir, { recursive: true, force: true });
+        } catch {
+        }
+      }
+    }
+  }
+  if (bytes.length < 128) {
+    try {
+      const svgWrapper = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><image width="${w}" height="${h}" href="data:image/webp;base64,${bytes.toString("base64")}"/></svg>`;
+      const pngBytes = Buffer.from(
+        new Resvg(svgWrapper, { font: { loadSystemFonts: false } }).render().asPng()
+      );
+      if (pngBytes.length > 0) {
+        const pngDims = probeImageDimensionsOrNull(pngBytes) ?? { widthPx: w, heightPx: h };
+        return {
+          bytes: pngBytes,
+          mimeType: "image/png",
+          widthPx: pngDims.widthPx,
+          heightPx: pngDims.heightPx,
+          converted: true
+        };
+      }
+    } catch {
+    }
   }
   return {
     bytes,
@@ -5490,11 +5598,11 @@ function createGalleyHttpDispatcher(hostDeps) {
       });
       return;
     }
-    if (!existsSync3(targetAbs) || !statSync(targetAbs).isFile()) {
+    if (!existsSync4(targetAbs) || !statSync(targetAbs).isFile()) {
       sendFailure(res, { ok: false, code: Err.EXPORT_FAILED, message: `exported file '${relPath}' not found` });
       return;
     }
-    const bytes = readFileSync3(targetAbs);
+    const bytes = readFileSync4(targetAbs);
     const safeName = basename2(targetAbs).replace(/[^A-Za-z0-9._-]/g, "_");
     res.writeHead(200, {
       "content-type": contentTypeForExt(extname(targetAbs)),
@@ -6451,11 +6559,11 @@ function resolveOpenAssetPayload(deps, a) {
   let diskBytes = null;
   if (rawInputPath) {
     const candidate = resolve3(wsRoot, rawInputPath);
-    if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync4(candidate)) {
+    if ((isPathInsideRoot(candidate, wsRoot) || isPathInsideRoot(candidate, fundusBlobsRoot)) && existsSync5(candidate)) {
       try {
         const st = statSync2(candidate);
         if (st.isFile() && st.size <= 12 * 1024 * 1024) {
-          diskBytes = readFileSync4(candidate);
+          diskBytes = readFileSync5(candidate);
         }
       } catch {
         diskBytes = null;
@@ -7985,7 +8093,7 @@ async function galleyExport(deps, args) {
       for (const item of prepared) {
         const filename = omitSheetSuffix ? `${slug}.${args.format}` : `${slug}-${item.sid}.${args.format}`;
         const relPath = `${relBaseDir}/${filename}`;
-        writeFileSync2(join5(args.outDir, relPath), item.bytes);
+        writeFileSync3(join5(args.outDir, relPath), item.bytes);
         files.push({
           sheetId: item.sid,
           path: relPath,
