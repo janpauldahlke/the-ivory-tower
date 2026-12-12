@@ -334,7 +334,7 @@ export function StudioLeavesModal({
         <circle
           cx={node.cx}
           cy={node.cy}
-          r={3.0}
+          r={1.9}
           fill={wash.fill}
           fillOpacity={Math.min(1, wash.fillOpacity + 0.48)}
         />
@@ -344,9 +344,9 @@ export function StudioLeavesModal({
           textAnchor={node.labelAnchor}
           fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
           stroke="var(--ivory-desk)"
-          strokeWidth="4"
+          strokeWidth="2.8"
           paintOrder="stroke"
-          fontSize="14.5"
+          fontSize="8.5"
           fontWeight={isSelected ? '600' : '500'}
           fontFamily="var(--ivory-font-sans)"
         >
@@ -444,9 +444,9 @@ export function StudioLeavesModal({
           textAnchor={node.labelAnchor}
           fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
           stroke="var(--ivory-desk)"
-          strokeWidth="4.2"
+          strokeWidth="2.8"
           paintOrder="stroke"
-          fontSize="14.5"
+          fontSize="8.5"
           fontWeight={isSelected ? '600' : '500'}
           fontFamily="var(--ivory-font-sans)"
         >
@@ -596,247 +596,117 @@ export function StudioLeavesModal({
                 role="img"
                 aria-label={translate(locale, 'leavesDrawerTitle')}
               >
-                {/* Stacked Antique Scholar's Books Base (soaring 300×840 scale) */}
+                {/* Minimalist Architectural Ivory Tower Silhouette (130×390, exact 3H:1W) */}
                 <g
                   data-testid="ivory-tower-books"
-                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY}) scale(0.84, 0.84)`}
+                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
                 >
-                  {/* Bottom Leather-Bound Tome */}
+                  {/* Simple two-stroke stacked book plinth */}
                   <path
-                    d="M -68 20 L -6 40 L 70 20 L 8 3 Z"
+                    d="M -28 8 L 0 15 L 28 8 L 28 13 L 0 20 L -28 13 Z"
                     fill="var(--ivory-paper)"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
+                    strokeWidth="1.05"
                     strokeLinejoin="round"
                   />
                   <path
-                    d="M -68 20 Q -72 26 -68 32 L -6 52 Q -2 46 -6 40 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.11"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
-                    strokeLinejoin="round"
-                  />
-                  {/* Raised binding ribs on bottom spine */}
-                  <line x1="-50" y1="26" x2="-50" y2="38" stroke="var(--ivory-ink-muted)" strokeWidth="0.9" />
-                  <line x1="-26" y1="34" x2="-26" y2="46" stroke="var(--ivory-ink-muted)" strokeWidth="0.9" />
-                  <path
-                    d="M -6 40 L -6 52 L 70 32 L 70 20 Z"
+                    d="M -22 2 L 0 8 L 22 2 L 22 6.5 L 0 12.5 L -22 6.5 Z"
                     fill="var(--ivory-paper)"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
+                    strokeWidth="1.05"
                     strokeLinejoin="round"
                   />
-                  <line x1="-2" y1="44" x2="67" y2="25.2" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" />
-                  <line x1="-2" y1="48" x2="67" y2="29.2" stroke="var(--ivory-ink-muted)" strokeWidth="0.7" strokeOpacity="0.65" />
-
-                  {/* Top Scholar's Tome */}
-                  <path
-                    d="M -58 6 L -3 24 L 60 6 L 6 -9 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M -58 6 Q -61 11.5 -58 17 L -3 35 Q 0 29.5 -3 24 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.09"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
-                    strokeLinejoin="round"
-                  />
-                  <line x1="-42" y1="11.5" x2="-42" y2="22.5" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" />
-                  <line x1="-20" y1="18.5" x2="-20" y2="29.5" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" />
-                  <path
-                    d="M -3 24 L -3 35 L 60 17 L 60 6 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
-                    strokeLinejoin="round"
-                  />
-                  <line x1="0" y1="28" x2="57" y2="11.5" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" />
-                  <line x1="0" y1="31.5" x2="57" y2="15" stroke="var(--ivory-ink-muted)" strokeWidth="0.7" strokeOpacity="0.65" />
                 </g>
 
-                {/* Engraved Slender Soaring Ivory Tower (~3H:1W scroll) */}
                 <g
                   data-testid="ivory-tower-architecture"
-                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY}) scale(0.82, 1.32)`}
+                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
                 >
-                  {/* Octagonal Base Plinth */}
+                  {/* Slender tapered shaft */}
                   <path
-                    d="M -27 6 L -24 -44 L 24 -44 L 27 6 Z"
+                    d="M -11 2 L -7 -226 L 7 -226 L 11 2 Z"
                     fill="var(--ivory-paper)"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.55"
+                    strokeWidth="1.15"
                     strokeLinejoin="round"
                   />
                   <path
-                    d="M 10 6 L 9.5 -44 L 24 -44 L 27 6 Z"
+                    d="M 3 2 L 2 -226 L 7 -226 L 11 2 Z"
                     fill="var(--ivory-ink)"
-                    fillOpacity="0.075"
+                    fillOpacity="0.06"
                   />
-                  {/* Gothic Arched Timber Doorway */}
+                  {/* Minimal arched doorway & two lancet slits */}
                   <path
-                    d="M -8 6 L -8 -16 Q 0 -27 8 -16 L 8 6 Z"
+                    d="M -3.2 2 L -3.2 -8 Q 0 -13 3.2 -8 L 3.2 2 Z"
                     fill="var(--ivory-ink)"
-                    fillOpacity="0.16"
+                    fillOpacity="0.18"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.35"
+                    strokeWidth="0.9"
                   />
-                  <line x1="-3" y1="-19" x2="-3" y2="6" stroke="var(--ivory-ink-muted)" strokeWidth="0.75" />
-                  <line x1="0" y1="-21" x2="0" y2="6" stroke="var(--ivory-ink-muted)" strokeWidth="0.75" />
-                  <line x1="3" y1="-19" x2="3" y2="6" stroke="var(--ivory-ink-muted)" strokeWidth="0.75" />
+                  <line x1="0" y1="-102" x2="0" y2="-112" stroke="var(--ivory-ink)" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.55" />
+                  <line x1="0" y1="-168" x2="0" y2="-178" stroke="var(--ivory-ink)" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.55" />
 
-                  {/* Molded Plinth Cornice */}
+                  {/* Clean gallery lip */}
                   <rect
-                    x="-27"
-                    y="-49"
-                    width="54"
-                    height="5.5"
-                    rx="1.5"
+                    x="-11.5"
+                    y="-235"
+                    width="23"
+                    height="9"
+                    rx="1.2"
                     fill="var(--ivory-paper)"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.4"
+                    strokeWidth="1.1"
                   />
 
-                  {/* Slender Tapered Octagonal Tower Shaft */}
-                  <path
-                    d="M -22 -49 L -16.5 -274 L 16.5 -274 L 22 -49 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.55"
-                    strokeLinejoin="round"
-                  />
-                  {/* Right facet warm stone shading & engraved vertical arris lines */}
-                  <path
-                    d="M 7.5 -49 L 5.8 -274 L 16.5 -274 L 22 -49 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.075"
-                  />
-                  <line x1="-7.5" y1="-49" x2="-5.8" y2="-274" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" strokeOpacity="0.65" />
-                  <line x1="7.5" y1="-49" x2="5.8" y2="-274" stroke="var(--ivory-ink-muted)" strokeWidth="0.85" strokeOpacity="0.65" />
-                  {/* Subtle stone masonry course ticks */}
-                  <line x1="-18" y1="-112" x2="-10" y2="-112" stroke="var(--ivory-ink-muted)" strokeWidth="0.65" strokeOpacity="0.45" />
-                  <line x1="8" y1="-178" x2="17" y2="-178" stroke="var(--ivory-ink-muted)" strokeWidth="0.65" strokeOpacity="0.45" />
-                  <line x1="-16" y1="-238" x2="-8" y2="-238" stroke="var(--ivory-ink-muted)" strokeWidth="0.65" strokeOpacity="0.45" />
-
-                  {/* Refined Arched Lancet Windows with stone sills */}
-                  <path d="M -3.5 -224 Q 0 -232 3.5 -224 L 3.5 -208 L -3.5 -208 Z" fill="var(--ivory-ink)" fillOpacity="0.62" />
-                  <line x1="-5" y1="-207" x2="5" y2="-207" stroke="var(--ivory-ink)" strokeWidth="1.1" />
-                  <path d="M -3.8 -156 Q 0 -164 3.8 -156 L 3.8 -140 L -3.8 -140 Z" fill="var(--ivory-ink)" fillOpacity="0.62" />
-                  <line x1="-5.2" y1="-139" x2="5.2" y2="-139" stroke="var(--ivory-ink)" strokeWidth="1.1" />
-                  <path d="M 11 -90 Q 13.5 -95 16 -90 L 16 -76 L 11 -76 Z" fill="var(--ivory-ink)" fillOpacity="0.45" />
-
-                  {/* Corbelled Balcony Gallery */}
-                  <path
-                    d="M -24 -274 L -17 -263 L 17 -263 L 24 -274 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.4"
-                    strokeLinejoin="round"
-                  />
-                  {/* Corbel arches */}
-                  {[-15, -9, -3, 3, 9, 15].map((cx) => (
-                    <path
-                      key={`corbel-${cx}`}
-                      d={`M ${cx - 2.5} -264 Q ${cx} -271 ${cx + 2.5} -264`}
-                      fill="none"
-                      stroke="var(--ivory-ink-muted)"
-                      strokeWidth="0.9"
-                    />
-                  ))}
-                  {/* Gallery Balustrade */}
+                  {/* Minimal lantern cupola, ogee dome & needle spire */}
                   <rect
-                    x="-25"
-                    y="-291"
-                    width="50"
-                    height="17"
-                    rx="1.5"
+                    x="-6"
+                    y="-266"
+                    width="12"
+                    height="31"
                     fill="var(--ivory-paper)"
-                    fillOpacity="0.88"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
+                    strokeWidth="1.05"
                   />
-                  {[-20, -15, -10, -5, 0, 5, 10, 15, 20].map((rx) => (
-                    <line
-                      key={`rail-${rx}`}
-                      x1={rx}
-                      y1="-291"
-                      x2={rx}
-                      y2="-274"
-                      stroke="var(--ivory-ink-muted)"
-                      strokeWidth="0.9"
-                    />
-                  ))}
-
-                  {/* Arched Belfry Lantern Cupola */}
+                  <line x1="0" y1="-256" x2="0" y2="-244" stroke="var(--ivory-ink)" strokeWidth="1.6" strokeLinecap="round" strokeOpacity="0.5" />
                   <path
-                    d="M -13.5 -291 L -13.5 -346 L 13.5 -346 L 13.5 -291 Z"
+                    d="M -7 -266 Q -6 -279 0 -286 Q 6 -279 7 -266 Z"
                     fill="var(--ivory-paper)"
                     stroke="var(--ivory-ink)"
-                    strokeWidth="1.45"
-                  />
-                  <path d="M 5 -291 L 5 -346 L 13.5 -346 L 13.5 -291 Z" fill="var(--ivory-ink)" fillOpacity="0.07" />
-                  <path d="M -4.5 -314 Q 0 -324 4.5 -314 L 4.5 -295 L -4.5 -295 Z" fill="var(--ivory-ink)" fillOpacity="0.58" />
-                  <path d="M -9.5 -338 Q -6.5 -344 -3.5 -338 L -3.5 -323 L -9.5 -323 Z" fill="var(--ivory-ink)" fillOpacity="0.48" />
-                  <path d="M 3.5 -338 Q 6.5 -344 9.5 -338 L 9.5 -323 L 3.5 -323 Z" fill="var(--ivory-ink)" fillOpacity="0.48" />
-                  <rect x="-15.5" y="-349" width="31" height="3.5" rx="1" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1.2" />
-
-                  {/* Ogee / Onion Dome & Slender Finial Spire */}
-                  <path
-                    d="M -15.5 -349 Q -13 -368 0 -380 Q 13 -368 15.5 -349 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.5"
+                    strokeWidth="1.1"
                     strokeLinejoin="round"
                   />
-                  <path
-                    d="M 4 -349 Q 8 -364 0 -380 Q 13 -368 15.5 -349 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.08"
-                  />
-                  <circle cx="0" cy="-382" r="2.2" fill="var(--ivory-ink)" />
-                  <line
-                    x1="0"
-                    y1="-382"
-                    x2="0"
-                    y2="-412"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
+                  <line x1="0" y1="-286" x2="0" y2="-308" stroke="var(--ivory-ink)" strokeWidth="1.05" strokeLinecap="round" />
                 </g>
 
-                {/* Delicate Engraved Roots Draping Over Books */}
+                {/* Two quiet engraved roots */}
                 {tree.rootPaths.map((d, idx) => (
                   <path
                     key={`root-${idx}`}
                     d={d}
                     fill="none"
                     stroke="var(--ivory-ink-muted)"
-                    strokeWidth={idx < 4 ? 1.5 : 1.1}
+                    strokeWidth="0.95"
                     strokeLinecap="round"
                   />
                 ))}
 
-                {/* Spiraling Botanical Vine Wrapping the Ivory Tower */}
+                {/* Single graceful spiraling botanical vine */}
                 <path
                   d={tree.rootTrunkPath}
                   fill="none"
                   stroke="var(--ivory-ink)"
-                  strokeWidth="2.8"
+                  strokeWidth="1.45"
                   strokeLinecap="round"
-                  strokeOpacity="0.82"
+                  strokeOpacity="0.78"
                 />
                 <path
                   d={tree.upperTrunkPath}
                   fill="none"
                   stroke="var(--ivory-ink)"
-                  strokeWidth="1.95"
+                  strokeWidth="1.15"
                   strokeLinecap="round"
-                  strokeOpacity="0.78"
+                  strokeOpacity="0.72"
                 />
 
                 {/* Ambient Herbarium Leaflets at Crown Tip & Book Base */}

@@ -225,48 +225,48 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.ok(extended.height > layout.height)
   })
 
-  it('builds deterministic 300x840 soaring (~3H:1W) Ivory Tower & dynamic canopy boughs for N=4, N=8, and N=12', () => {
+  it('builds deterministic 130x390 (exact 3H:1W) minimal stylistic Ivory Tower & dynamic twigs for N=4, N=8, and N=12', () => {
     const tree8 = buildBotanicalTreeLayout(DEFAULT_STUDIO_LEAVES)
     const tree8Again = buildBotanicalTreeLayout(DEFAULT_STUDIO_LEAVES)
     assert.deepEqual(tree8, tree8Again, 'botanical geometry must be 100% deterministic')
 
-    assert.equal(tree8.width, 300)
-    assert.equal(tree8.height, 840)
-    assert.ok(tree8.height >= tree8.width * 2.5, 'soaring ~3H:1W vertical tower scroll ratio')
-    assert.equal(tree8.towerCenterX, 150)
-    assert.equal(tree8.towerBaseY, 768)
-    assert.match(tree8.trunkPath, /^M 136 770 C /)
-    assert.match(tree8.rootTrunkPath, /^M 136 770 C /)
+    assert.equal(tree8.width, 130)
+    assert.equal(tree8.height, 390)
+    assert.equal(tree8.height / tree8.width, 3, 'exact 3H:1W slender minimal tower proportions')
+    assert.equal(tree8.towerCenterX, 65)
+    assert.equal(tree8.towerBaseY, 360)
+    assert.match(tree8.trunkPath, /^M 58 360 C /)
+    assert.match(tree8.rootTrunkPath, /^M 58 360 C /)
     assert.match(tree8.upperTrunkPath, /^M /)
-    assert.equal(tree8.rootPaths.length, 6)
-    assert.ok(tree8.ambientLeaves.length >= 7)
+    assert.equal(tree8.rootPaths.length, 2)
+    assert.equal(tree8.ambientLeaves.length, 2)
 
     assert.equal(tree8.spineNodes.length, 3)
     assert.equal(tree8.leafNodes.length, 5)
 
-    // Spine rings ascend up the Ivory Tower architectural tiers
+    // Spine rings ascend up the slender Ivory Tower shaft
     assert.ok(tree8.spineNodes[0].cy > tree8.spineNodes[1].cy)
     assert.ok(tree8.spineNodes[1].cy > tree8.spineNodes[2].cy)
 
-    // Optional leaves alternate left/right dynamic boughs, each with 3 sub-twigs & 9 pointed leaflets
+    // Optional leaves alternate left/right with 1 slender twig + 2 calm watercolor leaflets each
     assert.deepEqual(
       tree8.leafNodes.map((n) => n.side),
       ['left', 'right', 'left', 'right', 'left'],
     )
     for (const leaf of tree8.leafNodes) {
       assert.match(leaf.twigPath, /^M [\d.]+ [\d.]+ Q /)
-      assert.equal(leaf.subTwigPaths.length, 3)
-      assert.equal(leaf.leaflets.length, 9)
+      assert.equal(leaf.subTwigPaths.length, 1)
+      assert.equal(leaf.leaflets.length, 2)
       assert.equal(leaf.leafPath, BOTANICAL_LEAF_PATH)
       assert.equal(leaf.veinPath, BOTANICAL_VEIN_PATH)
-      assert.ok(leaf.labelX >= 10 && leaf.labelX <= tree8.width - 10)
-      assert.ok(leaf.cy >= 32 && leaf.cy <= tree8.height - 40)
+      assert.ok(leaf.labelX >= 4 && leaf.labelX <= tree8.width - 4)
+      assert.ok(leaf.cy >= 24 && leaf.cy <= tree8.height - 24)
     }
 
     // Dynamic removal: N = 4 (3 spine + 1 leaf) works cleanly without NaN or clipping
     const tree4 = buildBotanicalTreeLayout(DEFAULT_STUDIO_LEAVES.slice(0, 4))
     assert.equal(tree4.leafNodes.length, 1)
-    assert.equal(tree4.leafNodes[0].leaflets.length, 9)
+    assert.equal(tree4.leafNodes[0].leaflets.length, 2)
 
     // Dynamic addition: N = 12 (3 spine + 9 optional leaves) grows smoothly upward
     const extraDescriptors = [
@@ -277,7 +277,7 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
       { id: 'dsh-leaf-9', group: 'leaf', labelKey: 'Leaf 9', healthEndpoint: '/api/l9/health' },
     ]
     const tree12 = buildBotanicalTreeLayout(extraDescriptors)
-    assert.equal(tree12.width, 300)
+    assert.equal(tree12.width, 130)
     assert.ok(tree12.height > tree8.height, 'crown height should grow for N=12')
     assert.equal(tree12.spineNodes.length, 3)
     assert.equal(tree12.leafNodes.length, 9)

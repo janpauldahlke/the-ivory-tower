@@ -840,7 +840,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 
 .ivory-leaves-grid {
   display: grid;
-  grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+  grid-template-columns: 164px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -910,8 +910,9 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 
 .ivory-leaves-svg {
   display: block;
-  width: 100%;
-  max-height: 540px;
+  width: 130px;
+  max-width: 100%;
+  max-height: 410px;
   height: auto;
   margin: 0 auto;
 }
