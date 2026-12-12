@@ -1508,6 +1508,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
       field: "uiMode",
       valueKey: "uiMode",
       options: Object.freeze([
+        Object.freeze({ value: "off", labelKey: "leafControlOff" }),
         Object.freeze({ value: "headless", labelKey: "leafControlHeadless" }),
         Object.freeze({ value: "pill", labelKey: "leafControlPill" }),
         Object.freeze({ value: "full", labelKey: "leafControlFull" })

@@ -77,7 +77,7 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.equal(cacheCtrl.valueKey, 'uiMode')
     assert.deepEqual(
       cacheCtrl.options.map((o) => o.value),
-      ['headless', 'pill', 'full'],
+      ['off', 'headless', 'pill', 'full'],
     )
   })
 
@@ -153,6 +153,10 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.equal(
       deriveLeafStatus({ ok: true, uiMode: 'headless', observerErrors: 0 }, cacheDesc),
       'silent',
+    )
+    assert.equal(
+      deriveLeafStatus({ ok: true, uiMode: 'off', enabled: false, observerErrors: 0 }, cacheDesc),
+      'paused',
     )
     assert.equal(
       deriveLeafStatus({ ok: true, enabled: true, observerErrors: 0 }, morgueDesc),

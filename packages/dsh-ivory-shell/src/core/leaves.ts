@@ -262,6 +262,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
       field: 'uiMode',
       valueKey: 'uiMode',
       options: Object.freeze([
+        Object.freeze({ value: 'off', labelKey: 'leafControlOff' }),
         Object.freeze({ value: 'headless', labelKey: 'leafControlHeadless' }),
         Object.freeze({ value: 'pill', labelKey: 'leafControlPill' }),
         Object.freeze({ value: 'full', labelKey: 'leafControlFull' }),
