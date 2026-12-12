@@ -22,6 +22,8 @@ Canonical workflow rules for all `packages/dsh-*` modules inside `the-ivory-towe
 6. **Shared Host Kit (`the-ivory-tower/host-kit`) & Fail-Open ≠ Fail-Silent:**
    - Never copy-paste `safeGet`, `withOptionalService`, `sendJson`, `readJsonBody`, or bare `catch { /* ignore */ }` observer blocks across modules. Import them from **`the-ivory-tower/host-kit`** (`lib/host-kit.{js,d.ts}`) via `devDependencies: { "the-ivory-tower": "workspace:*" }` (`esbuild` inlines them at build time so published npm tarballs stay zero-runtime-dep).
    - Passive Cordis observers and isolated peer hooks must stay fail-open while recording faults through `createObserverErrorTracker(ctx, PLUGIN)` and exposing `{ observerErrors, lastObserverError }` on `/api/*/health`.
+7. **Desk Protection Law (Plane 3 Tower Drawer):**
+   - Studio-wide health, diagnostics, and optional module toggles belong in `dsh-ivory-shell`'s Plane 3 Tower Drawer via `ctx.ivoryShell.registerLeaf(descriptor)` — **never** as extra pills on the composer dock or the bottom Status Bar. Keep the writing desk calm and reserved for active document work.
 
 ---
 

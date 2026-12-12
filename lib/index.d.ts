@@ -323,6 +323,29 @@ export interface StarterTaskCardLike {
   readonly order?: number
 }
 
+export interface StudioLeafControlLike {
+  readonly kind: 'select' | 'toggle'
+  readonly endpoint: string
+  readonly field: string
+  readonly valueKey: string
+  readonly options: ReadonlyArray<{
+    readonly value: string | boolean
+    readonly label?: { readonly en: string; readonly de?: string }
+    readonly labelKey?: string
+  }>
+}
+
+export interface StudioLeafDescriptorLike {
+  readonly id: string
+  readonly group: 'spine' | 'leaf'
+  readonly label?: { readonly en: string; readonly de?: string }
+  readonly labelKey?: string
+  readonly healthEndpoint: string
+  readonly tabKind?: string | null
+  readonly control?: StudioLeafControlLike | null
+  readonly summaryFields?: readonly string[]
+}
+
 export interface IvoryShellServiceLike {
   getCoursesRoot(): string
   listCourses(): ReadonlyArray<{
@@ -339,6 +362,7 @@ export interface IvoryShellServiceLike {
   }>
   registerShelfItem(item: CompanionShelfItemLike): () => void
   registerTaskCard(card: StarterTaskCardLike): () => void
+  registerLeaf(descriptor: StudioLeafDescriptorLike): () => void
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

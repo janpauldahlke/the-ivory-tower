@@ -16,7 +16,9 @@ import {
   buildMiniSprigLayout,
   computeLeafBranchLayout,
   deriveLeafStatus,
+  mergeStudioLeaves,
   parseObserverError,
+  resolveLeafLabel,
   summarizeLeaves,
   translate,
 } from '../lib/core.mjs'
@@ -373,5 +375,66 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.doesNotMatch(src, /dsh-cache-pilot/)
     assert.doesNotMatch(src, /\/api\/echo\//)
     assert.doesNotMatch(src, /\/api\/cache-pilot\//)
+  })
+
+  it('merges dynamic leaves with DEFAULT_STUDIO_LEAVES (deduped by id, dynamic overrides built-in in-place)', () => {
+    assert.equal(mergeStudioLeaves().length, DEFAULT_STUDIO_LEAVES.length)
+
+    const customLeaf = {
+      id: 'dsh-almanac',
+      group: 'leaf',
+      label: { en: 'Almanac', de: 'Almanach' },
+      healthEndpoint: '/api/almanac/health',
+      tabKind: 'almanac',
+      control: null,
+    }
+    const echoOverride = {
+      id: 'dsh-echo',
+      group: 'leaf',
+      label: { en: 'Echo (Custom)', de: 'Echo (Angepasst)' },
+      healthEndpoint: '/api/echo/v2/health',
+      tabKind: null,
+      control: null,
+    }
+
+    const merged = mergeStudioLeaves([echoOverride, customLeaf])
+    assert.equal(merged.length, DEFAULT_STUDIO_LEAVES.length + 1)
+    // Dynamic override keeps the built-in slot index
+    const builtinEchoIdx = DEFAULT_STUDIO_LEAVES.findIndex((d) => d.id === 'dsh-echo')
+    assert.equal(merged[builtinEchoIdx].id, 'dsh-echo')
+    assert.equal(merged[builtinEchoIdx].healthEndpoint, '/api/echo/v2/health')
+    assert.deepEqual(merged[builtinEchoIdx].label, { en: 'Echo (Custom)', de: 'Echo (Angepasst)' })
+    // New dynamic leaf appends at the end
+    assert.equal(merged[merged.length - 1].id, 'dsh-almanac')
+  })
+
+  it('resolves leaf labels in order: label[locale] -> label.en -> translated labelKey -> id', () => {
+    const lookup = (locale) => (key) =>
+      Object.prototype.hasOwnProperty.call(EN_MESSAGES, key) ? translate(locale, key) : undefined
+
+    // 1. Localized label[locale] wins over labelKey
+    const bilingual = {
+      id: 'dsh-custom',
+      label: { en: 'Custom Organ', de: 'Eigenes Modul' },
+      labelKey: 'leafEcho',
+    }
+    assert.equal(resolveLeafLabel('de', bilingual, lookup('de')), 'Eigenes Modul')
+    assert.equal(resolveLeafLabel('en', bilingual, lookup('en')), 'Custom Organ')
+
+    // 2. Falls back to label.en when de is omitted
+    const englishOnly = {
+      id: 'dsh-en-only',
+      label: { en: 'English Label' },
+    }
+    assert.equal(resolveLeafLabel('de', englishOnly, lookup('de')), 'English Label')
+
+    // 3. Built-in labelKey translates via i18n dictionary
+    const builtin = { id: 'dsh-galley', labelKey: 'leafGalley' }
+    assert.equal(resolveLeafLabel('en', builtin, lookup('en')), translate('en', 'leafGalley'))
+    assert.equal(resolveLeafLabel('de', builtin, lookup('de')), translate('de', 'leafGalley'))
+
+    // 4. Falls back to explicit fallback or id when neither label nor labelKey is present
+    assert.equal(resolveLeafLabel('en', { id: 'dsh-bare' }, lookup('en')), 'dsh-bare')
+    assert.equal(resolveLeafLabel('en', {}, lookup('en'), 'true'), 'true')
   })
 })

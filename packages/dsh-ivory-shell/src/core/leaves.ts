@@ -3,6 +3,12 @@
  * Zero `@deepseek-ai/*` or `node:*` imports — directly testable via `lib/core.mjs` (`node --test`).
  */
 
+export interface StudioLeafControlOption {
+  readonly value: string | boolean
+  readonly label?: { readonly en: string; readonly de?: string }
+  readonly labelKey?: string
+}
+
 export interface StudioLeafControl {
   readonly kind: 'select' | 'toggle'
   readonly endpoint: string
@@ -10,13 +16,14 @@ export interface StudioLeafControl {
   readonly field: string
   /** JSON key read from /health response. */
   readonly valueKey: string
-  readonly options: readonly { readonly value: string | boolean; readonly labelKey: string }[]
+  readonly options: readonly StudioLeafControlOption[]
 }
 
 export interface StudioLeafDescriptor {
   readonly id: string
   readonly group: 'spine' | 'leaf'
-  readonly labelKey: string
+  readonly label?: { readonly en: string; readonly de?: string }
+  readonly labelKey?: string
   readonly healthEndpoint: string
   /** Optional rightbar tab opened by "Open" action (e.g. 'galley', 'fundus', 'plates'). */
   readonly tabKind?: string | null
@@ -243,6 +250,57 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+/**
+ * Merge built-in `DEFAULT_STUDIO_LEAVES` with dynamically registered leaves.
+ * Deduped by `id`; dynamic registrations override built-in descriptors in-place
+ * while new dynamic leaves append in registration order.
+ */
+export function mergeStudioLeaves(
+  registered: readonly StudioLeafDescriptor[] = [],
+  base: readonly StudioLeafDescriptor[] = DEFAULT_STUDIO_LEAVES,
+): StudioLeafDescriptor[] {
+  const merged = new Map<string, StudioLeafDescriptor>()
+  for (const desc of base) {
+    if (desc && typeof desc.id === 'string' && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc)
+    }
+  }
+  for (const desc of registered) {
+    if (desc && typeof desc.id === 'string' && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc)
+    }
+  }
+  return [...merged.values()]
+}
+
+/**
+ * Resolve a Studio Leaf or control option label:
+ * `label?.[locale] ?? label?.en ?? (labelKey ? translate(locale, labelKey) : id)`.
+ */
+export function resolveLeafLabel(
+  locale: 'en' | 'de',
+  item: {
+    readonly label?: { readonly en: string; readonly de?: string }
+    readonly labelKey?: string
+    readonly id?: string
+  },
+  translateKey: (key: string) => string | undefined,
+  fallback?: string,
+): string {
+  const localized = item.label?.[locale]
+  if (typeof localized === 'string' && localized.trim().length > 0) {
+    return localized
+  }
+  const english = item.label?.en
+  if (typeof english === 'string' && english.trim().length > 0) {
+    return english
+  }
+  if (typeof item.labelKey === 'string' && item.labelKey.trim().length > 0) {
+    return translateKey(item.labelKey) ?? item.labelKey
+  }
+  return fallback ?? item.id ?? ''
 }
 
 function readControlValue(

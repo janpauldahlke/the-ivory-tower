@@ -7,10 +7,11 @@
  * Subtly tapered/stepped pixel architecture with larger organic stepped pixel-leaf sprigs
  * and zero background `setInterval` polling (single-shot mount probe + modal/toggle refresh).
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
+  resolveLeafLabel,
   type StudioLeafDescriptor,
   type StudioLeafHealthStatus,
   type StudioLeafSnapshot,
@@ -24,6 +25,7 @@ import {
 import { useIvoryLocale } from './deskClient.ts'
 import {
   StudioLeavesModal,
+  fetchStudioLeaves,
   getLeafWashStyle,
   probeAllStudioLeaves,
 } from './StudioLeavesModal.tsx'
@@ -36,11 +38,15 @@ export interface IvoryTowerSvgProps {
   readonly onSelectLeaf: (id: string) => void
 }
 
-function resolveLabel(locale: IvoryLocale, key: string): string {
-  if (key in EN_MESSAGES) {
-    return translate(locale, key as IvoryMessageKey)
-  }
-  return key
+function resolveDescriptorLabel(locale: IvoryLocale, desc: StudioLeafDescriptor): string {
+  return resolveLeafLabel(
+    locale,
+    desc,
+    (key) =>
+      Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)
+        ? translate(locale, key as IvoryMessageKey)
+        : undefined,
+  )
 }
 
 function statusLabel(locale: IvoryLocale, status: StudioLeafHealthStatus | null): string {
@@ -117,7 +123,7 @@ export function IvoryTowerSvg({
         const status = snap?.status ?? null
         const wash = getLeafWashStyle(status)
         const isSelected = selectedId === desc.id
-        const label = resolveLabel(locale, desc.labelKey)
+        const label = resolveDescriptorLabel(locale, desc)
         const tip = `${label} · ${statusLabel(locale, status)}`
         const frac = spineItems.length <= 1 ? 0.5 : idx / (spineItems.length - 1)
         const y = Math.round(70 - frac * 40)
@@ -167,7 +173,7 @@ export function IvoryTowerSvg({
         const status = snap?.status ?? null
         const wash = getLeafWashStyle(status)
         const isSelected = selectedId === desc.id
-        const label = resolveLabel(locale, desc.labelKey)
+        const label = resolveDescriptorLabel(locale, desc)
         const tip = `${label} · ${statusLabel(locale, status)}`
         const isLeft = idx % 2 === 0
         const frac = leafItems.length <= 1 ? 0.5 : idx / (leafItems.length - 1)
@@ -256,16 +262,28 @@ export function createStudioLeavesFooter(ctx: Context) {
     const locale = useIvoryLocale(ctx)
     const [leavesOpen, setLeavesOpen] = useState(false)
     const [selectedLeafId, setSelectedLeafId] = useState<string | null>(null)
+    const [descriptors, setDescriptors] = useState<readonly StudioLeafDescriptor[]>(
+      DEFAULT_STUDIO_LEAVES,
+    )
     const [leafSnapshots, setLeafSnapshots] = useState<
       Readonly<Record<string, StudioLeafSnapshot>>
     >({})
 
-    // Single-shot mount probe (zero background setInterval polling)
+    const refreshDescriptors = useCallback(async (): Promise<readonly StudioLeafDescriptor[]> => {
+      const next = await fetchStudioLeaves(globalThis.fetch)
+      setDescriptors(next)
+      return next
+    }, [])
+
+    // Single-shot mount fetch + probe (zero background setInterval polling)
     useEffect(() => {
       if (typeof globalThis.fetch !== 'function') return undefined
       let cancelled = false
-      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
-        if (!cancelled) setLeafSnapshots(next)
+      void fetchStudioLeaves(globalThis.fetch).then(async (nextDescriptors) => {
+        if (cancelled) return
+        setDescriptors(nextDescriptors)
+        const nextSnapshots = await probeAllStudioLeaves(nextDescriptors, globalThis.fetch)
+        if (!cancelled) setLeafSnapshots(nextSnapshots)
       })
       return () => {
         cancelled = true
@@ -289,7 +307,7 @@ export function createStudioLeavesFooter(ctx: Context) {
           onClick={() => setLeavesOpen(true)}
         >
           <IvoryTowerSvg
-            descriptors={DEFAULT_STUDIO_LEAVES}
+            descriptors={descriptors}
             snapshotsById={leafSnapshots}
             locale={locale}
             selectedId={leavesOpen ? selectedLeafId : null}
@@ -304,6 +322,8 @@ export function createStudioLeavesFooter(ctx: Context) {
           ctx={ctx}
           open={leavesOpen}
           locale={locale}
+          descriptors={descriptors}
+          onRefreshDescriptors={refreshDescriptors}
           initialSelectedId={selectedLeafId}
           onClose={() => setLeavesOpen(false)}
           initialSnapshots={leafSnapshots}
