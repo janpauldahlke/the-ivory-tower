@@ -960,6 +960,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   margin-top: 2px;
 }
 
+.ivory-leaves-inspector-summary {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ivory-ink-muted);
+}
+
 .ivory-leaf-badge {
   display: inline-flex;
   align-items: center;

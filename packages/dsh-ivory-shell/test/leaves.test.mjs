@@ -310,6 +310,49 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.equal(translate('de', 'leavesButtonLabel'), 'Module')
   })
 
+  it('surfaces payload.summary generically with declarative summaryFields fallback and null default', () => {
+    const baseDesc = {
+      id: 'dsh-sample',
+      group: 'leaf',
+      labelKey: 'Sample',
+      healthEndpoint: '/api/sample/health',
+      summaryFields: ['stats.sources', 'entries', 'activeSessions'],
+    }
+
+    // 1. Direct payload.summary takes precedence
+    const direct = buildLeafSnapshot(baseDesc, {
+      ok: true,
+      httpStatus: 200,
+      payload: {
+        ok: true,
+        summary: '  12 sources indexed · 0 stale  ',
+        entries: 99,
+      },
+    })
+    assert.equal(direct.summary, '12 sources indexed · 0 stale')
+
+    // 2. Fallback formats declarative summaryFields when payload.summary is absent/blank
+    const fallback = buildLeafSnapshot(baseDesc, {
+      ok: true,
+      httpStatus: 200,
+      payload: {
+        ok: true,
+        summary: '   ',
+        stats: { sources: 4 },
+        entries: 18,
+      },
+    })
+    assert.equal(fallback.summary, 'sources: 4 · entries: 18')
+
+    // 3. Returns null when neither summary nor matching summaryFields are present
+    const empty = buildLeafSnapshot(DEFAULT_STUDIO_LEAVES[0], {
+      ok: true,
+      httpStatus: 200,
+      payload: { ok: true, version: '0.2.2' },
+    })
+    assert.equal(empty.summary, null)
+  })
+
   it('keeps StudioLeavesModal.tsx 100% data-driven with zero per-module special cases', () => {
     const src = fs.readFileSync(
       path.join(ROOT, 'src', 'client', 'StudioLeavesModal.tsx'),

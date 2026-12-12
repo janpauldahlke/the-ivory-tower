@@ -639,6 +639,15 @@ export function StudioLeavesModal({
                   </span>
                 </div>
 
+                {activeSnapshot?.summary ? (
+                  <p
+                    className="ivory-leaves-inspector-summary"
+                    data-testid="ivory-leaves-inspector-summary"
+                  >
+                    {activeSnapshot.summary}
+                  </p>
+                ) : null}
+
                 <div className="ivory-leaves-meta-grid">
                   <div className="ivory-leaves-meta-cell">
                     <div className="ivory-leaves-meta-label">

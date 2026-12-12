@@ -1283,6 +1283,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   margin-top: 2px;
 }
 
+.ivory-leaves-inspector-summary {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ivory-ink-muted);
+}
+
 .ivory-leaf-badge {
   display: inline-flex;
   align-items: center;
@@ -2197,11 +2204,35 @@ function deriveLeafStatus(payload, descriptor) {
   }
   return "healthy";
 }
+function readDottedScalar(obj, path) {
+  let cur = obj;
+  for (const part of path.split(".")) {
+    if (!isPlainRecord(cur) || !(part in cur)) return null;
+    cur = cur[part];
+  }
+  return typeof cur === "string" || typeof cur === "number" || typeof cur === "boolean" ? cur : null;
+}
+function extractLeafSummary(payload, descriptor) {
+  if (typeof payload.summary === "string" && payload.summary.trim().length > 0) {
+    return payload.summary.trim();
+  }
+  const fields = descriptor?.summaryFields;
+  if (!fields || fields.length === 0) return null;
+  const parts = [];
+  for (const field of fields) {
+    const val = readDottedScalar(payload, field);
+    if (val === null) continue;
+    const label = field.split(".").pop() || field;
+    parts.push(`${label}: ${String(val)}`);
+  }
+  return parts.length > 0 ? parts.join(" \xB7 ") : null;
+}
 function buildLeafSnapshot(descriptor, probe) {
   const payload = isPlainRecord(probe.payload) ? probe.payload : null;
   const payloadOk = Boolean(probe.ok && payload && payload.ok === true);
   const status = payloadOk ? deriveLeafStatus(payload, descriptor) : "fault";
   const version = payload && typeof payload.version === "string" && payload.version.trim().length > 0 ? payload.version.trim() : null;
+  const summary = payload ? extractLeafSummary(payload, descriptor) : null;
   const observerErrors = payload && typeof payload.observerErrors === "number" && Number.isFinite(payload.observerErrors) ? Math.max(0, Math.trunc(payload.observerErrors)) : 0;
   const lastObserverError = payload ? parseObserverError(payload.lastObserverError) : null;
   const controlValue = payload ? readControlValue(payload, descriptor) : null;
@@ -2211,6 +2242,7 @@ function buildLeafSnapshot(descriptor, probe) {
     status,
     ok: payloadOk,
     version,
+    summary,
     observerErrors,
     lastObserverError,
     controlValue,
@@ -2958,6 +2990,14 @@ function StudioLeavesModal({
                           }
                         )
                       ] }),
+                      activeSnapshot?.summary ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                        "p",
+                        {
+                          className: "ivory-leaves-inspector-summary",
+                          "data-testid": "ivory-leaves-inspector-summary",
+                          children: activeSnapshot.summary
+                        }
+                      ) : null,
                       /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-meta-grid", children: [
                         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ivory-leaves-meta-cell", children: [
                           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "ivory-leaves-meta-label", children: translate(locale, "leavesVersionLabel") }),

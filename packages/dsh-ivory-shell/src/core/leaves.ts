@@ -21,6 +21,8 @@ export interface StudioLeafDescriptor {
   /** Optional rightbar tab opened by "Open" action (e.g. 'galley', 'fundus', 'plates'). */
   readonly tabKind?: string | null
   readonly control?: StudioLeafControl | null
+  /** Optional dotted JSON paths on /health fallback when `payload.summary` is absent. */
+  readonly summaryFields?: readonly string[]
 }
 
 export type StudioLeafHealthStatus = 'healthy' | 'degraded' | 'fault' | 'paused' | 'silent'
@@ -43,6 +45,7 @@ export interface StudioLeafSnapshot {
   readonly status: StudioLeafHealthStatus
   readonly ok: boolean
   readonly version: string | null
+  readonly summary: string | null
   readonly observerErrors: number
   readonly lastObserverError: StudioLeafObserverError | null
   readonly controlValue: string | boolean | null
@@ -293,6 +296,34 @@ export function deriveLeafStatus(
   return 'healthy'
 }
 
+function readDottedScalar(obj: Record<string, unknown>, path: string): string | number | boolean | null {
+  let cur: unknown = obj
+  for (const part of path.split('.')) {
+    if (!isPlainRecord(cur) || !(part in cur)) return null
+    cur = cur[part]
+  }
+  return typeof cur === 'string' || typeof cur === 'number' || typeof cur === 'boolean' ? cur : null
+}
+
+function extractLeafSummary(
+  payload: Record<string, unknown>,
+  descriptor?: StudioLeafDescriptor,
+): string | null {
+  if (typeof payload.summary === 'string' && payload.summary.trim().length > 0) {
+    return payload.summary.trim()
+  }
+  const fields = descriptor?.summaryFields
+  if (!fields || fields.length === 0) return null
+  const parts: string[] = []
+  for (const field of fields) {
+    const val = readDottedScalar(payload, field)
+    if (val === null) continue
+    const label = field.split('.').pop() || field
+    parts.push(`${label}: ${String(val)}`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 export function buildLeafSnapshot(
   descriptor: StudioLeafDescriptor,
   probe: LeafProbeResult,
@@ -305,6 +336,8 @@ export function buildLeafSnapshot(
     payload && typeof payload.version === 'string' && payload.version.trim().length > 0
       ? payload.version.trim()
       : null
+
+  const summary = payload ? extractLeafSummary(payload, descriptor) : null
 
   const observerErrors =
     payload && typeof payload.observerErrors === 'number' && Number.isFinite(payload.observerErrors)
@@ -328,6 +361,7 @@ export function buildLeafSnapshot(
     status,
     ok: payloadOk,
     version,
+    summary,
     observerErrors,
     lastObserverError,
     controlValue,
