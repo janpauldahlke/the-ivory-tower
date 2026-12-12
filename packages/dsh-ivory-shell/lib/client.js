@@ -1113,22 +1113,33 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-tower-plaque {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: row;
   align-items: flex-end;
   justify-content: flex-start;
-  gap: 6px;
   width: 100%;
   padding: 6px 8px 4px 10px;
+  border: none;
+  border-radius: var(--ivory-radius);
+  background: transparent;
   cursor: pointer;
+  pointer-events: auto;
   box-sizing: border-box;
+  transition: background-color 120ms ease;
+}
+
+.ivory-leaves-tower-plaque:hover {
+  background: var(--ivory-surface-hover);
 }
 
 .ivory-leaves-tower-plaque-collapsed {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding: 6px 0 4px;
+  width: 40px;
+  padding: 6px 2px 4px;
 }
 
 .ivory-leaves-tower-svg {
@@ -3520,54 +3531,30 @@ function createStudioLeavesFooter(ctx) {
         cancelled = true;
       };
     }, []);
-    const activeLeavesCount = (0, import_react4.useMemo)(() => {
-      let count = 0;
-      for (const desc of DEFAULT_STUDIO_LEAVES) {
-        const snap = leafSnapshots[desc.id];
-        if (snap && (snap.status === "healthy" || snap.status === "degraded")) {
-          count += 1;
-        }
-      }
-      return count;
-    }, [leafSnapshots]);
-    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0;
     const isCollapsed = props.wide === false;
     return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-        "div",
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
         {
+          type: "button",
           className: isCollapsed ? "ivory-leaves-tower-plaque ivory-leaves-tower-plaque-collapsed" : "ivory-leaves-tower-plaque",
           "data-testid": "ivory-leaves-btn",
           title: translate(locale, "leavesButtonTooltip"),
+          "aria-label": translate(locale, "leavesDrawerTitle"),
           onClick: () => setLeavesOpen(true),
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              IvoryTowerSvg,
-              {
-                descriptors: DEFAULT_STUDIO_LEAVES,
-                snapshotsById: leafSnapshots,
-                locale,
-                selectedId: leavesOpen ? selectedLeafId : null,
-                onSelectLeaf: (id) => {
-                  setSelectedLeafId(id);
-                  setLeavesOpen(true);
-                }
+          children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            IvoryTowerSvg,
+            {
+              descriptors: DEFAULT_STUDIO_LEAVES,
+              snapshotsById: leafSnapshots,
+              locale,
+              selectedId: leavesOpen ? selectedLeafId : null,
+              onSelectLeaf: (id) => {
+                setSelectedLeafId(id);
+                setLeavesOpen(true);
               }
-            ),
-            !isCollapsed ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "ivory-leaves-tower-caption",
-                "aria-label": translate(locale, "leavesDrawerTitle"),
-                onClick: (ev) => {
-                  ev?.stopPropagation?.();
-                  setLeavesOpen(true);
-                },
-                children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ivory-leaves-footer-count", "data-testid": "ivory-leaves-footer-count", children: hasLeafSnapshots ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}` : `\u2013/${DEFAULT_STUDIO_LEAVES.length}` })
-              }
-            ) : null
-          ]
+            }
+          )
         }
       ),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(

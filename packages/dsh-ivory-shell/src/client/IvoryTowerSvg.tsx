@@ -7,7 +7,7 @@
  * Subtly tapered/stepped pixel architecture with larger organic stepped pixel-leaf sprigs
  * and zero background `setInterval` polling (single-shot mount probe + modal/toggle refresh).
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
@@ -272,22 +272,12 @@ export function createStudioLeavesFooter(ctx: Context) {
       }
     }, [])
 
-    const activeLeavesCount = useMemo(() => {
-      let count = 0
-      for (const desc of DEFAULT_STUDIO_LEAVES) {
-        const snap = leafSnapshots[desc.id]
-        if (snap && (snap.status === 'healthy' || snap.status === 'degraded')) {
-          count += 1
-        }
-      }
-      return count
-    }, [leafSnapshots])
-    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0
     const isCollapsed = props.wide === false
 
     return (
       <>
-        <div
+        <button
+          type="button"
           className={
             isCollapsed
               ? 'ivory-leaves-tower-plaque ivory-leaves-tower-plaque-collapsed'
@@ -295,6 +285,7 @@ export function createStudioLeavesFooter(ctx: Context) {
           }
           data-testid="ivory-leaves-btn"
           title={translate(locale, 'leavesButtonTooltip')}
+          aria-label={translate(locale, 'leavesDrawerTitle')}
           onClick={() => setLeavesOpen(true)}
         >
           <IvoryTowerSvg
@@ -307,24 +298,7 @@ export function createStudioLeavesFooter(ctx: Context) {
               setLeavesOpen(true)
             }}
           />
-          {!isCollapsed ? (
-            <button
-              type="button"
-              className="ivory-leaves-tower-caption"
-              aria-label={translate(locale, 'leavesDrawerTitle')}
-              onClick={(ev: any) => {
-                ev?.stopPropagation?.()
-                setLeavesOpen(true)
-              }}
-            >
-              <span className="ivory-leaves-footer-count" data-testid="ivory-leaves-footer-count">
-                {hasLeafSnapshots
-                  ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}`
-                  : `–/${DEFAULT_STUDIO_LEAVES.length}`}
-              </span>
-            </button>
-          ) : null}
-        </div>
+        </button>
 
         <StudioLeavesModal
           ctx={ctx}

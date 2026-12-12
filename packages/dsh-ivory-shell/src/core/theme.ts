@@ -790,22 +790,33 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-tower-plaque {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: row;
   align-items: flex-end;
   justify-content: flex-start;
-  gap: 6px;
   width: 100%;
   padding: 6px 8px 4px 10px;
+  border: none;
+  border-radius: var(--ivory-radius);
+  background: transparent;
   cursor: pointer;
+  pointer-events: auto;
   box-sizing: border-box;
+  transition: background-color 120ms ease;
+}
+
+.ivory-leaves-tower-plaque:hover {
+  background: var(--ivory-surface-hover);
 }
 
 .ivory-leaves-tower-plaque-collapsed {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding: 6px 0 4px;
+  width: 40px;
+  padding: 6px 2px 4px;
 }
 
 .ivory-leaves-tower-svg {
