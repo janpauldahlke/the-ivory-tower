@@ -282,4 +282,51 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('Clip-04 guard: rejects raw absolute $DSH_HOME/attachments paths in galley_open assets and slot.asset with fundus_stage_media hint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'galley-clip04-'))
+    try {
+      const { store } = getStoreForCwd(dir)
+      const { galleyEditBlock } = await import('../lib/galley-core.mjs')
+
+      // 1. Raw absolute attachment path in galley_open.assets must be rejected (never stored as 0-byte broken path)
+      const badOpen = await galleyOpen({ store, cwd: dir }, {
+        title: 'Clip 04 Open',
+        assets: [
+          {
+            id: 'a1',
+            path: '/Users/pauline/Library/Application Support/Ivory Tower/dsh-home/attachments/v1/files/ab12cd',
+            mimeType: 'image/png',
+          },
+        ],
+      })
+      assert.equal(badOpen.ok, false)
+      assert.match(badOpen.message, /fundus_stage_media/)
+
+      // 2. Raw absolute path in slot.asset on galley_edit_block insert returns explicit fundus_stage_media hint
+      const openRes = await galleyOpen({ store, cwd: dir }, { title: 'Clip 04 Edit' })
+      assert.equal(openRes.ok, true)
+      const badInsert = await galleyEditBlock({ store, cwd: dir }, {
+        packetId: openRes.packetId,
+        sheetId: 's1',
+        op: 'insert',
+        block: {
+          type: 'prose',
+          body: 'Photo',
+          slot: {
+            mode: 'media-below',
+            asset: {
+              id: 'img-raw',
+              path: '$DSH_HOME/attachments/v1/files/deadbeef',
+              alt: 'Photo',
+            },
+          },
+        },
+      })
+      assert.equal(badInsert.ok, false)
+      assert.match(badInsert.message, /fundus_stage_media/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

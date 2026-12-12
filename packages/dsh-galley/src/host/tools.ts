@@ -384,6 +384,23 @@ export function normalizeSlotInput(rawSlot: LayoutSlot | null | undefined): Layo
   return rawSlot
 }
 
+function isRawAbsoluteAssetPath(rawPath: unknown): boolean {
+  if (typeof rawPath !== 'string') return false
+  const p = rawPath.trim()
+  if (!p) return false
+  return (
+    p.startsWith('/') ||
+    p.startsWith('\\') ||
+    /^[A-Za-z]:[\\/]/.test(p) ||
+    /^\$(?:DSH_HOME|HOME)\b/.test(p) ||
+    /^~[\\/]/.test(p)
+  )
+}
+
+function rawAbsoluteAssetPathHint(rawPath: string): string {
+  return `Raw host path "${rawPath}" cannot be referenced directly in slot.asset; stage the image first via studio_call_tool(name="fundus_stage_media", args={ sourceId: "src-...", insertBlock: true }) so Galley copies it into packet assets.`
+}
+
 export function validateSlot(slot: LayoutSlot): string | null {
   if (!slot || typeof slot !== 'object') return 'invalid_slot'
   if (slot.mode === 'full' && slot.asset) return 'invalid_slot'
@@ -915,6 +932,13 @@ export function buildBlock(
   // (spec 02 §3 GALLEY_ASSET_NOT_FOUND), and its path is always canonicalized to the staged asset path.
   if (slot.asset) {
     if (!(packet.assets && slot.asset.id in packet.assets)) {
+      if (isRawAbsoluteAssetPath(slot.asset.path)) {
+        return {
+          block: null as unknown as Block,
+          error: 'asset_not_found',
+          message: rawAbsoluteAssetPathHint(slot.asset.path),
+        }
+      }
       return {
         block: null as unknown as Block,
         error: 'asset_not_found',
@@ -1323,6 +1347,23 @@ function resolveOpenAssetPayload(
     }
   }
 
+  if (isRawAbsoluteAssetPath(rawInputPath)) {
+    return {
+      error: rawAbsoluteAssetPathHint(rawInputPath),
+    } as unknown as {
+      meta: {
+        id: string
+        path: string
+        bytesSha256: string
+        mimeType: string
+        widthPx?: number
+        heightPx?: number
+      }
+      bytes: Buffer
+      error?: string
+    }
+  }
+
   const fallbackBytes = Buffer.alloc(Math.max(0, a.size ?? 0))
   return {
     bytes: fallbackBytes,
@@ -1469,7 +1510,12 @@ export async function galleyOpen(deps: GalleyToolsDeps, args: OpenArgs): Promise
       bytes: Buffer
     }> = []
     for (const a of args.assets ?? []) {
-      const prepared = resolveOpenAssetPayload(deps, a)
+      const prepared = resolveOpenAssetPayload(deps, a) as ReturnType<typeof resolveOpenAssetPayload> & {
+        error?: string
+      }
+      if (prepared.error) {
+        return fail(Err.INVALID_PARAMS, prepared.error)
+      }
       preparedAssets.push(prepared)
       if (Object.keys(packet.assets).length < 20 || a.id in packet.assets) {
         packet.assets[a.id] = prepared.meta
@@ -2095,6 +2141,15 @@ function planAndSimulateBlockOp(
         } else {
           const sErr = validateSlot(proposedPatch.slot as LayoutSlot)
           if (sErr) return { kind: 'fail', failure: fail(toStoreCode(sErr), 'invalid slot') }
+          const pSlot = proposedPatch.slot as LayoutSlot
+          if (pSlot.asset && !(working.assets && pSlot.asset.id in working.assets)) {
+            if (isRawAbsoluteAssetPath(pSlot.asset.path)) {
+              return {
+                kind: 'fail',
+                failure: fail(Err.ASSET_NOT_FOUND, rawAbsoluteAssetPathHint(pSlot.asset.path)),
+              }
+            }
+          }
         }
       }
       if ('pageBreakBefore' in proposedPatch) {
@@ -2286,6 +2341,9 @@ function planAndSimulateBlockOp(
             }
             if (slotVal.asset) {
               if (!(p.assets && slotVal.asset.id in p.assets)) {
+                if (isRawAbsoluteAssetPath(slotVal.asset.path)) {
+                  throw new StoreError('asset_not_found', rawAbsoluteAssetPathHint(slotVal.asset.path))
+                }
                 throw new StoreError(
                   'asset_not_found',
                   `Asset "${slotVal.asset.id}" is not staged in packet ${p.id}; stage media first via fundus_stage_media or plates_render.`,

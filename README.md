@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="https://the-ivory-tower.app"><strong>Website &amp; Video Demos</strong></a> ·
-  <a href="#download-desktop-app-v029"><strong>Download (macOS · Linux · Windows)</strong></a> ·
+  <a href="#download-desktop-app-v030"><strong>Download (macOS · Linux · Windows)</strong></a> ·
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#architecture-overview">Architecture</a> ·
   <a href="#the-monorepo-packages">Packages</a> ·
@@ -59,7 +59,7 @@ Standard AI chat interfaces treat serious writing, teaching, and research like d
 ```mermaid
 flowchart TB
     subgraph Shell["Shell & Desktop Layer (Zero Upstream Fork)"]
-        DESK["apps/ivory-desktop (Electron 44)<br/>+ dsh-ivory-shell (Paper Theme · Course Shelf · Start Desk)"]
+        DESK["apps/ivory-desktop (Electron 44 · Update Notifier · EN/DE i18n)<br/>+ dsh-ivory-shell (Paper Theme · Course Shelf · Plane 3 Tower · Tier-1 Reporting)"]
     end
 
     subgraph Control["Control & Context Pipeline (91%+ KV-Cache Hit)"]
@@ -127,17 +127,17 @@ All `11` runtime Studio modules and `1` shared build-tooling package live togeth
 
 ## Quickstart
 
-### Download Desktop App (`v0.2.9`)
+### Download Desktop App (`v0.3.0`)
 
 Self-contained installers for **macOS**, **Linux**, and **Windows** are published on [GitHub Releases](https://github.com/janpauldahlke/the-ivory-tower/releases/latest) — no Node.js, Python, or CLI required:
 
 | Platform | Installer | Direct Download |
 |---|---|---|
-| **macOS** (Apple Silicon M1–M4) | `.dmg` | [IvoryTower-0.2.9-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-mac-arm64.dmg) |
-| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.2.9-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-x86_64.AppImage) · [IvoryTower-0.2.9-linux-amd64.deb](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-linux-amd64.deb) |
-| **Windows** (Windows 10 & 11, x64) | `.exe` | [IvoryTower-0.2.9-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/IvoryTower-0.2.9-win-x64.exe) |
+| **macOS** (Apple Silicon M1–M4) | `.dmg` | [IvoryTower-0.3.0-mac-arm64.dmg](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-mac-arm64.dmg) |
+| **Linux** (x86_64) | `.AppImage` (static FUSE3, Ubuntu 24.04+) & `.deb` (Ubuntu/Debian w/ AppArmor) | [IvoryTower-0.3.0-linux-x86_64.AppImage](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-linux-x86_64.AppImage) · [IvoryTower-0.3.0-linux-amd64.deb](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-linux-amd64.deb) |
+| **Windows** (Windows 10 & 11, x64) | `.exe` | [IvoryTower-0.3.0-win-x64.exe](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/IvoryTower-0.3.0-win-x64.exe) |
 
-Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.2.9/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
+Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/releases/download/v0.3.0/SHA256SUMS.txt) · Open **Settings → Models** inside the app to connect any cloud API key or local model (`Ollama` / `llama.cpp`).
 
 ### Run the Full Studio From This Monorepo
 

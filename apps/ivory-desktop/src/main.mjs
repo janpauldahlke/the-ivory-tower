@@ -2,7 +2,7 @@
 //
 // Spawns `@deepseek-ai/dsh` (`web --port 0 --no-open`) as a managed child process
 // using Electron's own Node 24 runtime (`ELECTRON_RUN_AS_NODE=1`), seeds/updates a
-// zero-symlink 10-module Studio profile (incl. Pauline primary + `pauline-compact`
+// zero-symlink 11-module Studio profile (incl. Pauline primary + `pauline-compact`
 // sidecar sharing 1 single key, plus optional Serper key), persists HiDPI zoom,
 // syncs Course window titles, and gates diagnostic window screenshots behind a
 // native OS confirmation dialog.
@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mergeWebProfileCordisPatch } from './profile-merge.mjs'
+import { resolveDesktopLocale, tDesktop } from './i18n.mjs'
 import { checkForUpdates, isAllowedExternalUrl } from './update-checker.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -409,56 +410,32 @@ function buildStatusDataUrl(title, subtitle, detail = '') {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = false } = {}) {
+function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = false, locale } = {}) {
   const esc = (s) =>
     String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const isDe = (meta?.locale || 'de').startsWith('de')
-  const heading = hasExisting
-    ? isDe
-      ? 'Studio-Schlüssel aktualisieren'
-      : 'Update Studio API Keys'
-    : isDe
-      ? 'Willkommen im Ivory Tower'
-      : 'Welcome to Ivory Tower'
-  const lead = isDe
-    ? `Dein Profil „${meta.displayName}“ (${meta.assistantDisplayName} + automatische Kontext-Kompaktierung) ist fertig eingerichtet.`
-    : `Your profile "${meta.displayName}" (${meta.assistantDisplayName} + automatic context compaction) is pre-configured.`
-  const keyLabel = isDe ? 'Studio-KI-Schlüssel (Hauptschlüssel)' : 'Studio AI Key (Primary)'
-  const keyPlaceholder = hasExisting
-    ? isDe
-      ? 'Leer lassen, um bestehenden Schlüssel zu behalten…'
-      : 'Leave blank to keep existing key…'
-    : 'sk-...'
-  const serperLabel = isDe
-    ? 'Optional: Web-Suche Schlüssel (Serper.dev — für schnelle Quellen-Suche)'
-    : 'Optional: Web Search Key (Serper.dev — fast web discovery)'
-  const serperPlaceholder = hasSerper
-    ? isDe
-      ? 'Bereits gespeichert (leer lassen zum Behalten)'
-      : 'Already saved (leave blank to keep)'
-    : isDe
-      ? 'Optionaler Serper-Schlüssel…'
-      : 'Optional Serper API key…'
-  const btnText = hasExisting
-    ? isDe
-      ? 'Speichern & Studio öffnen'
-      : 'Save & Open Studio'
-    : isDe
-      ? 'Studio starten'
-      : 'Start Studio'
-  const skipText = hasExisting
-    ? isDe
-      ? 'Abbrechen — zurück zum Studio'
-      : 'Cancel — return to Studio'
-    : isDe
-      ? 'Überspringen (später eintragen)'
-      : 'Skip (configure later)'
-  const customModelsHint = isDe
-    ? 'Tipp: Eigene Anbieter & Zusatzmodelle (OpenRouter, Ollama, kompatible APIs) lassen sich jederzeit direkt im Studio unter Einstellungen → Modelle hinzufügen.'
-    : 'Tip: Additional providers & custom APIs (OpenRouter, Ollama, OpenAI-compatible) can be added anytime inside Settings → Models.'
+  const loc = resolveDesktopLocale(locale ?? meta?.locale, undefined)
+  const heading = tDesktop(loc, hasExisting ? 'keyUpdateHeading' : 'keyWelcomeHeading')
+  const lead = tDesktop(loc, 'keyLead', {
+    displayName: meta.displayName,
+    assistantDisplayName: meta.assistantDisplayName,
+  })
+  const keyLabel = tDesktop(loc, 'keyPrimaryLabel')
+  const keyPlaceholder = hasExisting ? tDesktop(loc, 'keyPrimaryKeepPlaceholder') : 'sk-...'
+  const serperLabel = tDesktop(loc, 'keySerperLabel')
+  const serperPlaceholder = tDesktop(
+    loc,
+    hasSerper ? 'keySerperSavedPlaceholder' : 'keySerperPlaceholder',
+  )
+  const btnText = tDesktop(loc, hasExisting ? 'keySubmitUpdate' : 'keySubmitStart')
+  const skipText = tDesktop(loc, hasExisting ? 'keySkipUpdate' : 'keySkipStart')
+  const customModelsHint = tDesktop(loc, 'keyCustomModelsHint')
+  const showLabel = tDesktop(loc, 'keyShow')
+  const hideLabel = tDesktop(loc, 'keyHide')
+  const checkingLabel = tDesktop(loc, 'keyCheckingConnection')
+  const invalidFallbackLabel = tDesktop(loc, 'keyInvalidFallback')
 
   const html = `<!doctype html>
-<html lang="${isDe ? 'de' : 'en'}">
+<html lang="${loc}">
 <head>
 <meta charset="utf-8" />
 <title>Ivory Tower</title>
@@ -521,7 +498,7 @@ function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = fals
     <label class="lbl" for="k">${esc(keyLabel)}</label>
     <div class="field-row">
       <input id="k" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(keyPlaceholder)}" autofocus />
-      <button type="button" class="toggle" id="tog">Show</button>
+      <button type="button" class="toggle" id="tog">${esc(showLabel)}</button>
     </div>
     <label class="lbl" for="sk">${esc(serperLabel)}</label>
     <div class="field-row">
@@ -539,22 +516,26 @@ function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = fals
     const sub = document.getElementById('sub');
     const err = document.getElementById('err');
     const skp = document.getElementById('skp');
+    const SHOW_LBL = ${JSON.stringify(showLabel)};
+    const HIDE_LBL = ${JSON.stringify(hideLabel)};
+    const CHECKING_LBL = ${JSON.stringify(checkingLabel)};
+    const INVALID_LBL = ${JSON.stringify(invalidFallbackLabel)};
     tog.onclick = () => {
       const hidden = k.type === 'password';
       k.type = hidden ? 'text' : 'password';
       sk.type = hidden ? 'text' : 'password';
-      tog.textContent = hidden ? 'Hide' : 'Show';
+      tog.textContent = hidden ? HIDE_LBL : SHOW_LBL;
     };
     document.getElementById('f').onsubmit = async (e) => {
       e.preventDefault();
       err.style.display = 'none';
       sub.disabled = true;
       const prev = sub.textContent;
-      sub.textContent = 'Prüfe Verbindung…';
+      sub.textContent = CHECKING_LBL;
       try {
         const res = await window.__IVORY_DESKTOP__.submitStudioKey(k.value, sk.value);
         if (!res || !res.ok) {
-          err.textContent = (res && res.error) || 'Ungültiger Schlüssel.';
+          err.textContent = (res && res.error) || INVALID_LBL;
           err.style.display = 'block';
           sub.disabled = false;
           sub.textContent = prev;
@@ -573,7 +554,7 @@ function buildKeyOnboardingDataUrl(meta, { hasExisting = false, hasSerper = fals
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-async function verifyKeyAgainstGateway(baseURL, apiKey) {
+async function verifyKeyAgainstGateway(baseURL, apiKey, locale = 'en') {
   if (!baseURL) return { ok: true }
   const cleanUrl = `${baseURL.replace(/\/+$/, '')}/models`
   try {
@@ -587,28 +568,30 @@ async function verifyKeyAgainstGateway(baseURL, apiKey) {
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
-        error: `Der Schlüssel wurde vom Server abgelehnt (HTTP ${res.status}). Bitte kurz prüfen.`,
+        error: tDesktop(locale, 'keyRejectedByServer', { status: res.status }),
       }
     }
     // P2-10: Block save ONLY on explicit 401/403 auth rejection; allow saving when
     // behind a school proxy, captive portal, or temporary gateway outage.
     return {
       ok: true,
-      ...(res.ok ? {} : { warning: `Gateway HTTP ${res.status} — Schlüssel trotzdem gespeichert.` }),
+      ...(res.ok ? {} : { warning: tDesktop(locale, 'keyGatewayWarning', { status: res.status }) }),
     }
   } catch (err) {
     return {
       ok: true,
-      warning: `Gateway momentan offline (${err instanceof Error ? err.message : String(err)}) — Schlüssel wurde lokal gespeichert.`,
+      warning: tDesktop(locale, 'keyGatewayOfflineWarning', {
+        reason: err instanceof Error ? err.message : String(err),
+      }),
     }
   }
 }
 
-async function promptForStudioKey(win, dshHome, meta, hasExisting = false) {
+async function promptForStudioKey(win, dshHome, meta, hasExisting = false, locale = 'en') {
   onboardingGateOpen = true
   const serperEnv = meta?.serperApiKeyEnv || 'SERPER_API_KEY'
   const hasSerper = hasConfiguredKey(dshHome, serperEnv)
-  await win.loadURL(buildKeyOnboardingDataUrl(meta, { hasExisting, hasSerper }))
+  await win.loadURL(buildKeyOnboardingDataUrl(meta, { hasExisting, hasSerper, locale }))
   await new Promise((resolveDone) => {
     onboardingDoneResolver = () => {
       onboardingGateOpen = false
@@ -762,24 +745,31 @@ function runUpdateCheck(force = false) {
   return promise
 }
 
-async function showInteractiveUpdateCheckDialog() {
+async function showInteractiveUpdateCheckDialog(locale = 'en') {
   const result = await runUpdateCheck(true)
   if (!mainWindow || mainWindow.isDestroyed()) return
 
   if (result.status === 'update-available') {
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'info',
-      buttons: ['Download öffnen', 'Später'],
+      buttons: [tDesktop(locale, 'updateOpenDownload'), tDesktop(locale, 'updateLater')],
       defaultId: 1,
       cancelId: 1,
-      title: 'Update verfügbar',
-      message: `Neue Version verfügbar: v${result.currentVersion} → v${result.latestVersion}`,
-      detail: result.releaseNotesSummary || 'Die neue Version kann auf GitHub heruntergeladen werden.',
+      title: tDesktop(locale, 'updateAvailableTitle'),
+      message: tDesktop(locale, 'updateAvailableMessage', {
+        current: result.currentVersion,
+        latest: result.latestVersion ?? '',
+      }),
+      detail: result.releaseNotesSummary || tDesktop(locale, 'updateAvailableDefaultDetail'),
     })
     if (response === 0) {
       const targetUrl = result.downloadUrl || result.releaseUrl
       if (targetUrl && isAllowedExternalUrl(targetUrl)) {
-        await shell.openExternal(targetUrl)
+        try {
+          await shell.openExternal(targetUrl)
+        } catch {
+          /* ignore external open errors */
+        }
       }
     }
     return
@@ -788,26 +778,26 @@ async function showInteractiveUpdateCheckDialog() {
   if (result.status === 'up-to-date') {
     await dialog.showMessageBox(mainWindow, {
       type: 'info',
-      buttons: ['OK'],
+      buttons: [tDesktop(locale, 'okButton')],
       defaultId: 0,
-      title: 'Nach Updates suchen',
-      message: `Ivory Tower v${result.currentVersion} ist aktuell.`,
+      title: tDesktop(locale, 'updateCheckTitle'),
+      message: tDesktop(locale, 'updateUpToDateMessage', { current: result.currentVersion }),
     })
     return
   }
 
   await dialog.showMessageBox(mainWindow, {
     type: 'info',
-    buttons: ['OK'],
+    buttons: [tDesktop(locale, 'okButton')],
     defaultId: 0,
-    title: 'Nach Updates suchen',
-    message: 'Update-Prüfung derzeit nicht möglich.',
-    detail:
-      'Der Release-Server konnte momentan nicht erreicht werden (offline oder Zeitüberschreitung). Bitte später erneut versuchen.',
+    title: tDesktop(locale, 'updateCheckTitle'),
+    message: tDesktop(locale, 'updateErrorMessage'),
+    detail: tDesktop(locale, 'updateErrorDetail'),
   })
 }
 
 function installMenu({
+  locale = 'en',
   coursesRoot,
   dshHome,
   currentZoom,
@@ -819,7 +809,7 @@ function installMenu({
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const fileItems = [
     {
-      label: 'Studio-Schlüssel ändern… (API Keys)',
+      label: tDesktop(locale, 'menuChangeKeys'),
       accelerator: 'CmdOrCtrl+Shift+K',
       click: () => {
         void onChangeKey()
@@ -827,20 +817,20 @@ function installMenu({
     },
     { type: 'separator' },
     {
-      label: 'Kurs-Ordner öffnen (Courses)',
+      label: tDesktop(locale, 'menuOpenCourses'),
       click: () => {
         void shell.openPath(coursesRoot)
       },
     },
     {
-      label: 'Studio-Datenordner öffnen',
+      label: tDesktop(locale, 'menuOpenData'),
       click: () => {
         void shell.openPath(dshHome)
       },
     },
     { type: 'separator' },
     {
-      label: 'Studio neu laden',
+      label: tDesktop(locale, 'menuReload'),
       accelerator: 'CmdOrCtrl+R',
       click: () => {
         onReload()
@@ -851,7 +841,10 @@ function installMenu({
   ]
 
   const zoomScaleItems = ZOOM_PRESETS.map((factor) => ({
-    label: `Text- & UI-Größe: ${Math.round(factor * 100)}%${factor === 1.25 ? ' (HiDPI)' : ''}`,
+    label: tDesktop(locale, 'menuZoomPreset', {
+      pct: Math.round(factor * 100),
+      suffix: factor === 1.25 ? ' (HiDPI)' : '',
+    }),
     type: 'radio',
     checked: Math.abs(currentZoom - factor) < 0.03,
     click: () => {
@@ -868,7 +861,7 @@ function installMenu({
             submenu: [
               { role: 'about' },
               {
-                label: 'Nach Updates suchen…',
+                label: tDesktop(locale, 'menuCheckUpdates'),
                 click: () => {
                   void onCheckForUpdates()
                 },
@@ -883,9 +876,9 @@ function installMenu({
           },
         ]
       : []),
-    { label: 'File', submenu: fileItems },
+    { label: tDesktop(locale, 'menuFile'), submenu: fileItems },
     {
-      label: 'Edit',
+      label: tDesktop(locale, 'menuEdit'),
       submenu: [
         { role: 'undo' },
         { role: 'redo' },
@@ -897,22 +890,22 @@ function installMenu({
       ],
     },
     {
-      label: 'View',
+      label: tDesktop(locale, 'menuView'),
       submenu: [
         ...zoomScaleItems,
         { type: 'separator' },
         {
-          label: 'Standardgröße (100%)',
+          label: tDesktop(locale, 'menuZoomReset'),
           accelerator: 'CmdOrCtrl+0',
           click: () => applyZoom(1.0),
         },
         {
-          label: 'Vergrößern (+10%)',
+          label: tDesktop(locale, 'menuZoomIn'),
           accelerator: 'CmdOrCtrl+=',
           click: () => applyZoom(currentZoom + 0.1),
         },
         {
-          label: 'Verkleinern (-10%)',
+          label: tDesktop(locale, 'menuZoomOut'),
           accelerator: 'CmdOrCtrl+-',
           click: () => applyZoom(currentZoom - 0.1),
         },
@@ -922,11 +915,11 @@ function installMenu({
       ],
     },
     {
-      label: 'Hilfe',
+      label: tDesktop(locale, 'menuHelp'),
       role: 'help',
       submenu: [
         {
-          label: 'Nach Updates suchen…',
+          label: tDesktop(locale, 'menuCheckUpdates'),
           click: () => {
             void onCheckForUpdates()
           },
@@ -1072,12 +1065,13 @@ async function bootStudioApp() {
   const dshBinPath = join(resourcesRoot, 'dsh-cli', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
   const seedDir = join(resourcesRoot, 'studio-seed')
   const onboardingMeta = readOnboardingMeta(seedDir)
+  const desktopLocale = resolveDesktopLocale(onboardingMeta?.locale, app.getLocale?.())
   const keyDialogMeta = resolveKeyDialogMeta(onboardingMeta)
   const { dshHome, coursesRoot } = resolveUserPaths()
   mkdirSync(coursesRoot, { recursive: true })
   let prefs = readDesktopPrefs(dshHome)
 
-  // Register guarded IPC handlers once
+  // Register guarded IPC handlers once (cleanly remove all handlers so macOS Dock re-activate never throws)
   for (const ch of [
     'ivory:submit-studio-key',
     'ivory:skip-studio-key',
@@ -1085,30 +1079,33 @@ async function bootStudioApp() {
     'ivory:set-zoom-factor',
     'ivory:set-course-title',
     'ivory:capture-window-png',
+    'ivory:get-app-version',
+    'ivory:check-for-updates',
+    'ivory:open-external-url',
   ]) {
     ipcMain.removeHandler(ch)
   }
 
   ipcMain.handle('ivory:submit-studio-key', async (evt, rawKey, rawSerperKey) => {
     if (!isTrustedIpcSender(evt) || !onboardingGateOpen || !keyDialogMeta) {
-      return { ok: false, error: 'Kein Schlüsseldialog aktiv.' }
+      return { ok: false, error: tDesktop(desktopLocale, 'keyDialogInactive') }
     }
     const trimmedKey = cleanSecretInput(rawKey)
     const trimmedSerper = cleanSecretInput(rawSerperKey)
     const alreadyHasPrimary = hasConfiguredKey(dshHome, keyDialogMeta.apiKeyEnv)
 
     if (!trimmedKey && !alreadyHasPrimary) {
-      return { ok: false, error: 'Bitte gib deinen Studio-KI-Schlüssel ein.' }
+      return { ok: false, error: tDesktop(desktopLocale, 'keyMissingPrimary') }
     }
     if (trimmedKey && !/^[\x21-\x7E]+$/.test(trimmedKey)) {
-      return { ok: false, error: 'Bitte gib einen gültigen API-Schlüssel ohne Leerzeichen ein.' }
+      return { ok: false, error: tDesktop(desktopLocale, 'keyInvalidChars') }
     }
     if (trimmedSerper && !/^[\x21-\x7E]+$/.test(trimmedSerper)) {
-      return { ok: false, error: 'Ungültiges Format beim optionalen Serper-Schlüssel.' }
+      return { ok: false, error: tDesktop(desktopLocale, 'keyInvalidSerper') }
     }
 
     if (trimmedKey) {
-      const check = await verifyKeyAgainstGateway(keyDialogMeta.baseURL, trimmedKey)
+      const check = await verifyKeyAgainstGateway(keyDialogMeta.baseURL, trimmedKey, desktopLocale)
       if (!check.ok) {
         return check
       }
@@ -1163,19 +1160,21 @@ async function bootStudioApp() {
   })
 
   ipcMain.handle('ivory:capture-window-png', async (evt) => {
-    if (!isTrustedIpcSender(evt) || !mainWindow || mainWindow.isDestroyed() || IS_SMOKE) {
+    if (!isTrustedIpcSender(evt) || !mainWindow || mainWindow.isDestroyed() || IS_AUTOMATED) {
       return { ok: false, canceled: true }
     }
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'question',
-      buttons: ['Screenshot anhängen', 'Ohne Screenshot fortfahren'],
+      buttons: [
+        tDesktop(desktopLocale, 'screenshotAttach'),
+        tDesktop(desktopLocale, 'screenshotSkip'),
+      ],
       // P3-2: Default Enter/Space to "without screenshot" (privacy-first)
       defaultId: 1,
       cancelId: 1,
-      title: 'Fehlerbericht — Bildschirmfoto',
-      message: 'Darf Ivory Tower ein aktuelles Foto dieses Programmfensters an den Bericht anhängen?',
-      detail:
-        'Es wird ausschließlich dieses Ivory-Tower-Fenster erfasst (keine anderen Fenster oder Bildschirme) und lokal im Berichtspaket gespeichert.',
+      title: tDesktop(desktopLocale, 'screenshotTitle'),
+      message: tDesktop(desktopLocale, 'screenshotMessage'),
+      detail: tDesktop(desktopLocale, 'screenshotDetail'),
     })
     if (response !== 0) {
       return { ok: false, canceled: true }
@@ -1231,7 +1230,10 @@ async function bootStudioApp() {
   const launchOrRestartHost = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) return
     await mainWindow.loadURL(
-      buildStatusDataUrl('Studio wird geöffnet…', 'Lokale Setzerei & Quellenarchiv werden gestartet.'),
+      buildStatusDataUrl(
+        tDesktop(desktopLocale, 'splashOpeningTitle'),
+        tDesktop(desktopLocale, 'splashOpeningDetail'),
+      ),
     )
     await stopDshHost()
     const shimBinDir = ensureNodeShimBin(dshHome)
@@ -1244,6 +1246,7 @@ async function bootStudioApp() {
 
   function refreshMenu() {
     installMenu({
+      locale: desktopLocale,
       coursesRoot,
       dshHome,
       currentZoom: prefs.zoomFactor,
@@ -1251,7 +1254,7 @@ async function bootStudioApp() {
       onChangeKey: async () => {
         if (!mainWindow || mainWindow.isDestroyed()) return
         await stopDshHost()
-        await promptForStudioKey(mainWindow, dshHome, keyDialogMeta, true)
+        await promptForStudioKey(mainWindow, dshHome, keyDialogMeta, true, desktopLocale)
         await launchOrRestartHost()
       },
       onReload: () => {
@@ -1260,7 +1263,7 @@ async function bootStudioApp() {
         }
       },
       onCheckForUpdates: () => {
-        void showInteractiveUpdateCheckDialog()
+        void showInteractiveUpdateCheckDialog(desktopLocale)
       },
     })
   }
@@ -1270,13 +1273,22 @@ async function bootStudioApp() {
   if (!existsSync(dshBinPath) || !existsSync(seedDir)) {
     const msg = `Staged Studio runtime not found under ${resourcesRoot}.\nRun "pnpm run desktop:stage" first.`
     if (IS_SMOKE) throw new Error(msg)
-    await mainWindow.loadURL(buildStatusDataUrl('Runtime Not Staged', 'Run desktop:stage before launching.', msg))
+    await mainWindow.loadURL(
+      buildStatusDataUrl(
+        tDesktop(desktopLocale, 'splashUnstagedTitle'),
+        tDesktop(desktopLocale, 'splashUnstagedDetail'),
+        msg,
+      ),
+    )
     return
   }
 
   // P2-9: Paint warm Paper status splash BEFORE synchronous first-launch/update profile copy
   await mainWindow.loadURL(
-    buildStatusDataUrl('Studio wird vorbereitet…', 'Arbeitsumgebung & lokale Werkzeuge werden geprüft.'),
+    buildStatusDataUrl(
+      tDesktop(desktopLocale, 'splashPreparingTitle'),
+      tDesktop(desktopLocale, 'splashPreparingDetail'),
+    ),
   )
   await new Promise((r) => setTimeout(r, 30))
 
@@ -1284,7 +1296,7 @@ async function bootStudioApp() {
 
   // First-run key screen when baked preset exists and primary key is not yet entered
   if (!IS_AUTOMATED && onboardingMeta && !hasConfiguredKey(dshHome, onboardingMeta.apiKeyEnv)) {
-    await promptForStudioKey(mainWindow, dshHome, onboardingMeta, false)
+    await promptForStudioKey(mainWindow, dshHome, onboardingMeta, false, desktopLocale)
   }
 
   const readyUrl = await launchOrRestartHost()
