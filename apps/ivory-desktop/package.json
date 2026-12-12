@@ -18,6 +18,7 @@
     "dev": "electron . --no-sandbox",
     "smoke": "IVORY_DESKTOP_SMOKE=1 electron . --no-sandbox",
     "test:unit": "node --test test/update-checker.test.mjs test/i18n.test.mjs",
+    "test:staged-compaction": "node --test test/staged-compaction-contract.test.mjs",
     "e2e": "node --test test/e2e.test.mjs",
     "e2e:extended": "node --test test/e2e-extended.test.mjs",
     "package:dir": "node ./scripts/stage-runtime.mjs && electron-builder --dir --publish never",

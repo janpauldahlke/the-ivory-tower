@@ -150,7 +150,7 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.3.0`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules (plus headless MIT `dsh-cache-pilot@0.1.1`) into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.3.0`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules (plus headless MIT `dsh-cache-pilot@0.1.2`) into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 11 Studio module tarballs
