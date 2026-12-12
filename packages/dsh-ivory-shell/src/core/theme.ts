@@ -783,6 +783,12 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 /* ── Studio Leaves Left-Sidebar Tower Plaque & Right Inspector Drawer (Track B.5) ── */
+/* Calm Paper-First composer: hush coder benchmark & KV-cache telemetry pills (tok/s, Cache-Treffer) */
+[data-composer-stat="activity"],
+[data-composer-stat="usage"] {
+  display: none !important;
+}
+
 .ivory-leaves-tower-plaque {
   display: flex;
   flex-direction: row;

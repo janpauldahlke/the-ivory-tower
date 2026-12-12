@@ -405,6 +405,24 @@ export function StudioLeavesModal({
             <button
               type="button"
               className="ivory-btn"
+              data-testid="ivory-report-issue-btn"
+              title={translate(locale, 'reportIssueTooltip')}
+              onClick={() => {
+                onClose()
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                  try {
+                    window.dispatchEvent(new CustomEvent('ivory:open-report-issue'))
+                  } catch {
+                    /* ignore */
+                  }
+                }
+              }}
+            >
+              {translate(locale, 'reportIssueLabel')}
+            </button>
+            <button
+              type="button"
+              className="ivory-btn"
               data-testid="ivory-leaves-refresh-btn"
               disabled={loading}
               onClick={() => {

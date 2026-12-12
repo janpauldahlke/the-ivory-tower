@@ -1106,6 +1106,12 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 /* \u2500\u2500 Studio Leaves Left-Sidebar Tower Plaque & Right Inspector Drawer (Track B.5) \u2500\u2500 */
+/* Calm Paper-First composer: hush coder benchmark & KV-cache telemetry pills (tok/s, Cache-Treffer) */
+[data-composer-stat="activity"],
+[data-composer-stat="usage"] {
+  display: none !important;
+}
+
 .ivory-leaves-tower-plaque {
   display: flex;
   flex-direction: row;
@@ -3120,6 +3126,25 @@ function StudioLeavesModal({
                   {
                     type: "button",
                     className: "ivory-btn",
+                    "data-testid": "ivory-report-issue-btn",
+                    title: translate(locale, "reportIssueTooltip"),
+                    onClick: () => {
+                      onClose();
+                      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+                        try {
+                          window.dispatchEvent(new CustomEvent("ivory:open-report-issue"));
+                        } catch {
+                        }
+                      }
+                    },
+                    children: translate(locale, "reportIssueLabel")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
                     "data-testid": "ivory-leaves-refresh-btn",
                     disabled: loading,
                     onClick: () => {
@@ -4021,6 +4046,16 @@ function createStatusBar(ctx, deskStore) {
       setReportSteps("");
       setAttachScreenshot(true);
     };
+    (0, import_react7.useEffect)(() => {
+      if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+        return void 0;
+      }
+      const onOpenReport = () => openReportModal();
+      window.addEventListener("ivory:open-report-issue", onOpenReport);
+      return () => {
+        window.removeEventListener("ivory:open-report-issue", onOpenReport);
+      };
+    }, []);
     const submitReport = async () => {
       if (reportBusy || typeof globalThis.fetch !== "function") return;
       const title = reportTitle.trim();
@@ -4236,17 +4271,6 @@ function createStatusBar(ctx, deskStore) {
                 " ",
                 formatZoomPercent(zoomFactor)
               ]
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
-            "button",
-            {
-              type: "button",
-              className: "ivory-status-pill",
-              "data-testid": "ivory-report-issue-btn",
-              title: translate(locale, "reportIssueTooltip"),
-              onClick: openReportModal,
-              children: translate(locale, "reportIssueLabel")
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
