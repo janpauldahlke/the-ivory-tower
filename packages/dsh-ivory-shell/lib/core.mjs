@@ -957,8 +957,11 @@ body[data-ds-dark-theme], [data-ds-dark-theme], [data-theme="dark"], .dark {
 .ivory-shelf {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 100%;
+  box-sizing: border-box;
   gap: 12px;
-  padding: 10px 10px 14px;
+  padding: 10px 10px 8px;
   font-family: var(--ivory-font-sans);
   color: var(--ivory-ink);
   font-size: 13px;
@@ -1611,35 +1614,99 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   box-shadow: 0 0 0 2px rgba(61, 107, 79, 0.20);
 }
 
-/* \u2500\u2500 Studio Leaves Herbarium Drawer & Sidebar Sprig Plaque (Track B.5) \u2500\u2500 */
-.ivory-leaves-footer-plaque {
+/* \u2500\u2500 Studio Leaves Left-Sidebar Tower Plaque & Right Inspector Drawer (Track B.5) \u2500\u2500 */
+.ivory-leaves-tower-plaque {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 100%;
+  margin-top: auto;
+  padding: 14px 4px 2px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.ivory-leaves-tower-svg {
+  display: block;
+  width: 108px;
+  max-width: 100%;
+  height: auto;
+  max-height: 324px;
+  overflow: visible;
+}
+
+.ivory-leaves-tower-caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ivory-ink-muted);
+  font-family: var(--ivory-font-sans);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ivory-leaves-tower-plaque:hover .ivory-leaves-tower-caption {
+  background: var(--ivory-surface-hover);
+  border-color: var(--ivory-line);
+}
+
+.ivory-leaves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--ivory-line);
+  border-radius: var(--ivory-radius);
+  background: var(--ivory-desk);
+  padding: 8px;
+}
+
+.ivory-leaves-list-heading {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ivory-ink-muted);
+  padding: 4px 6px 2px;
+}
+
+.ivory-leaves-list-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  margin-top: auto;
   padding: 6px 8px;
-  border-radius: var(--ivory-radius);
-  border: 1px solid var(--ivory-line);
-  background: var(--ivory-paper);
+  border-radius: calc(var(--ivory-radius) - 2px);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--ivory-ink);
   font-family: var(--ivory-font-sans);
-  font-size: 11.5px;
+  font-size: 12.5px;
+  text-align: left;
   cursor: pointer;
-  box-sizing: border-box;
-  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.ivory-leaves-footer-plaque:hover {
+.ivory-leaves-list-item:hover {
   background: var(--ivory-surface-hover);
-  border-color: var(--ivory-line-strong);
 }
 
-.ivory-leaves-sprig-svg {
-  display: block;
-  width: 120px;
-  height: 26px;
+.ivory-leaves-list-item[data-selected="true"] {
+  background: var(--ivory-paper);
+  border-color: var(--ivory-line-strong);
+  font-weight: 600;
+}
+
+.ivory-leaves-list-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   flex-shrink: 0;
 }
 
@@ -1677,7 +1744,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 
 .ivory-leaves-grid {
   display: grid;
-  grid-template-columns: 164px minmax(0, 1fr);
+  grid-template-columns: 196px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }

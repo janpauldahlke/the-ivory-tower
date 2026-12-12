@@ -12,11 +12,8 @@ import { createPortal } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
-  buildBotanicalTreeLayout,
   buildLeafSnapshot,
   summarizeLeaves,
-  type BotanicalLeafNodeLayout,
-  type BotanicalSpineNodeLayout,
   type StudioLeafControl,
   type StudioLeafDescriptor,
   type StudioLeafHealthStatus,
@@ -36,6 +33,7 @@ export interface StudioLeavesModalProps {
   readonly locale: IvoryLocale
   readonly onClose: () => void
   readonly descriptors?: readonly StudioLeafDescriptor[]
+  readonly initialSelectedId?: string | null
   readonly initialSnapshots?: Readonly<Record<string, StudioLeafSnapshot>>
   readonly onSnapshotsChange?: (next: Readonly<Record<string, StudioLeafSnapshot>>) => void
 }
@@ -167,13 +165,16 @@ export function StudioLeavesModal({
   locale,
   onClose,
   descriptors = DEFAULT_STUDIO_LEAVES,
+  initialSelectedId,
   initialSnapshots,
   onSnapshotsChange,
 }: StudioLeavesModalProps) {
   const [snapshotsById, setSnapshotsById] = useState<Readonly<Record<string, StudioLeafSnapshot>>>(
     () => initialSnapshots ?? {},
   )
-  const [selectedId, setSelectedId] = useState<string>(() => descriptors[0]?.id ?? '')
+  const [selectedId, setSelectedId] = useState<string>(
+    () => initialSelectedId || descriptors[0]?.id || '',
+  )
   const [loading, setLoading] = useState(false)
   const [controlBusyId, setControlBusyId] = useState<string | null>(null)
   const [controlError, setControlError] = useState<string | null>(null)
@@ -201,12 +202,14 @@ export function StudioLeavesModal({
     if (initialSnapshots && Object.keys(initialSnapshots).length > 0) {
       setSnapshotsById(initialSnapshots)
     }
-    if (!selectedId || !descriptors.some((d) => d.id === selectedId)) {
+    if (initialSelectedId && descriptors.some((d) => d.id === initialSelectedId)) {
+      setSelectedId(initialSelectedId)
+    } else if (!selectedId || !descriptors.some((d) => d.id === selectedId)) {
       setSelectedId(descriptors[0]?.id ?? '')
     }
     void refreshAll()
     return undefined
-  }, [open, descriptors])
+  }, [open, descriptors, initialSelectedId])
 
   // Escape key closes drawer while open
   useEffect(() => {
@@ -226,7 +229,8 @@ export function StudioLeavesModal({
 
   if (!open) return null
 
-  const tree = buildBotanicalTreeLayout(descriptors)
+  const spineDescriptors = descriptors.filter((d) => d.group === 'spine')
+  const leafDescriptors = descriptors.filter((d) => d.group !== 'spine')
   const orderedSnapshots = descriptors
     .map((d) => snapshotsById[d.id])
     .filter((s): s is StudioLeafSnapshot => Boolean(s))
@@ -276,183 +280,35 @@ export function StudioLeavesModal({
     setControlError(null)
   }
 
-  const renderSpineNode = (node: BotanicalSpineNodeLayout) => {
-    const snap = snapshotsById[node.descriptor.id] ?? null
+  const renderListRow = (desc: StudioLeafDescriptor) => {
+    const snap = snapshotsById[desc.id] ?? null
     const status = snap?.status ?? null
     const wash = getLeafWashStyle(status)
-    const isSelected = activeDescriptor?.id === node.descriptor.id
-    const label = resolveLabel(locale, node.descriptor.labelKey)
+    const isSelected = activeDescriptor?.id === desc.id
+    const label = resolveLabel(locale, desc.labelKey)
 
     return (
-      <g
-        key={node.descriptor.id}
-        className="ivory-leaf-node"
-        role="button"
-        tabIndex={0}
-        aria-label={label}
-        aria-pressed={isSelected}
-        data-testid={`ivory-leaf-node-${node.descriptor.id}`}
-        data-leaf-id={node.descriptor.id}
+      <button
+        key={desc.id}
+        type="button"
+        className="ivory-leaves-list-item"
+        data-testid={`ivory-leaf-row-${desc.id}`}
+        data-leaf-id={desc.id}
         data-leaf-status={status ?? 'checking'}
         data-selected={isSelected ? 'true' : 'false'}
-        onClick={() => selectLeaf(node.descriptor.id)}
-        onKeyDown={(ev: any) => {
-          if (ev?.key === 'Enter' || ev?.key === ' ') {
-            ev?.preventDefault?.()
-            selectLeaf(node.descriptor.id)
-          }
-        }}
+        onClick={() => selectLeaf(desc.id)}
       >
-        {/* Subtle engraved leader tick */}
-        <path
-          d={node.tickPath}
-          fill="none"
-          stroke="var(--ivory-ink-muted)"
-          strokeWidth="1.2"
-          strokeOpacity="0.65"
+        <span>{label}</span>
+        <span
+          className="ivory-leaves-list-dot"
+          aria-hidden="true"
+          style={{
+            backgroundColor: wash.fill,
+            opacity: Math.min(1, wash.fillOpacity + 0.55),
+            border: `1px solid ${wash.stroke}`,
+          }}
         />
-        {isSelected ? (
-          <circle
-            cx={node.cx}
-            cy={node.cy}
-            r={node.ringRadius + 4.8}
-            fill="none"
-            stroke="var(--ivory-ink)"
-            strokeWidth="1.4"
-            strokeOpacity="0.55"
-          />
-        ) : null}
-        <circle
-          className="ivory-spine-ring"
-          cx={node.cx}
-          cy={node.cy}
-          r={node.ringRadius}
-          fill="var(--ivory-paper)"
-          stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
-          strokeWidth={isSelected ? 2.2 : 1.6}
-        />
-        <circle
-          cx={node.cx}
-          cy={node.cy}
-          r={1.9}
-          fill={wash.fill}
-          fillOpacity={Math.min(1, wash.fillOpacity + 0.48)}
-        />
-        <text
-          x={node.labelX}
-          y={node.labelY}
-          textAnchor={node.labelAnchor}
-          fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-          stroke="var(--ivory-desk)"
-          strokeWidth="2.8"
-          paintOrder="stroke"
-          fontSize="8.5"
-          fontWeight={isSelected ? '600' : '500'}
-          fontFamily="var(--ivory-font-sans)"
-        >
-          {label}
-        </text>
-      </g>
-    )
-  }
-
-  const renderLeafNode = (node: BotanicalLeafNodeLayout) => {
-    const snap = snapshotsById[node.descriptor.id] ?? null
-    const status = snap?.status ?? null
-    const wash = getLeafWashStyle(status)
-    const isSelected = activeDescriptor?.id === node.descriptor.id
-    const label = resolveLabel(locale, node.descriptor.labelKey)
-
-    return (
-      <g
-        key={node.descriptor.id}
-        className="ivory-leaf-node"
-        role="button"
-        tabIndex={0}
-        aria-label={label}
-        aria-pressed={isSelected}
-        data-testid={`ivory-leaf-node-${node.descriptor.id}`}
-        data-leaf-id={node.descriptor.id}
-        data-leaf-status={status ?? 'checking'}
-        data-selected={isSelected ? 'true' : 'false'}
-        onClick={() => selectLeaf(node.descriptor.id)}
-        onKeyDown={(ev: any) => {
-          if (ev?.key === 'Enter' || ev?.key === ' ') {
-            ev?.preventDefault?.()
-            selectLeaf(node.descriptor.id)
-          }
-        }}
-      >
-        {/* Graceful primary branchlet & 3 forked sub-twigs */}
-        <path
-          d={node.twigPath}
-          fill="none"
-          stroke={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-          strokeWidth={isSelected ? 2.1 : 1.65}
-          strokeLinecap="round"
-        />
-        {node.subTwigPaths.map((subPath, idx) => (
-          <path
-            key={`sub-${idx}`}
-            d={subPath}
-            fill="none"
-            stroke={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-            strokeWidth={isSelected ? 1.45 : 1.15}
-            strokeLinecap="round"
-          />
-        ))}
-
-        {/* Cluster of 9 pointed watercolor-wash botanical leaves + central midrib veins */}
-        {node.leaflets.map((lf, idx) => (
-          <g
-            key={`lf-${idx}`}
-            transform={`translate(${lf.cx}, ${lf.cy}) rotate(${lf.angleDeg}) scale(${lf.scale})`}
-          >
-            {isSelected && idx === 0 ? (
-              <path
-                d={lf.leafPath}
-                transform="translate(-1.8, 0) scale(1.22, 1.36)"
-                fill="none"
-                stroke="var(--ivory-ink)"
-                strokeWidth="1.2"
-                strokeOpacity="0.45"
-              />
-            ) : null}
-            <path
-              className="ivory-leaf-blade"
-              d={lf.leafPath}
-              fill={wash.fill}
-              fillOpacity={Math.min(0.65, Math.max(0.05, wash.fillOpacity * lf.opacityMul))}
-              stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
-              strokeWidth={isSelected ? 1.8 : 1.25}
-              strokeLinejoin="round"
-            />
-            <path
-              d={lf.veinPath}
-              fill="none"
-              stroke={isSelected ? 'var(--ivory-ink)' : wash.veinStroke}
-              strokeWidth="0.8"
-              strokeOpacity="0.7"
-              strokeLinecap="round"
-            />
-          </g>
-        ))}
-
-        <text
-          x={node.labelX}
-          y={node.labelY}
-          textAnchor={node.labelAnchor}
-          fill={isSelected ? 'var(--ivory-ink)' : 'var(--ivory-ink-muted)'}
-          stroke="var(--ivory-desk)"
-          strokeWidth="2.8"
-          paintOrder="stroke"
-          fontSize="8.5"
-          fontWeight={isSelected ? '600' : '500'}
-          fontFamily="var(--ivory-font-sans)"
-        >
-          {label}
-        </text>
-      </g>
+      </button>
     )
   }
 
@@ -588,157 +444,16 @@ export function StudioLeavesModal({
           </div>
 
           <div className="ivory-leaves-grid">
-            <div className="ivory-leaves-svg-card">
-              <svg
-                className="ivory-leaves-svg"
-                data-testid="ivory-leaves-svg"
-                viewBox={`0 0 ${tree.width} ${tree.height}`}
-                role="img"
-                aria-label={translate(locale, 'leavesDrawerTitle')}
-              >
-                {/* Minimalist Architectural Ivory Tower Silhouette (130×390, exact 3H:1W) */}
-                <g
-                  data-testid="ivory-tower-books"
-                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
-                >
-                  {/* Simple two-stroke stacked book plinth */}
-                  <path
-                    d="M -28 8 L 0 15 L 28 8 L 28 13 L 0 20 L -28 13 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.05"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M -22 2 L 0 8 L 22 2 L 22 6.5 L 0 12.5 L -22 6.5 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.05"
-                    strokeLinejoin="round"
-                  />
-                </g>
-
-                <g
-                  data-testid="ivory-tower-architecture"
-                  transform={`translate(${tree.towerCenterX}, ${tree.towerBaseY})`}
-                >
-                  {/* Slender tapered shaft */}
-                  <path
-                    d="M -11 2 L -7 -226 L 7 -226 L 11 2 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.15"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M 3 2 L 2 -226 L 7 -226 L 11 2 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.06"
-                  />
-                  {/* Minimal arched doorway & two lancet slits */}
-                  <path
-                    d="M -3.2 2 L -3.2 -8 Q 0 -13 3.2 -8 L 3.2 2 Z"
-                    fill="var(--ivory-ink)"
-                    fillOpacity="0.18"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="0.9"
-                  />
-                  <line x1="0" y1="-102" x2="0" y2="-112" stroke="var(--ivory-ink)" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.55" />
-                  <line x1="0" y1="-168" x2="0" y2="-178" stroke="var(--ivory-ink)" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.55" />
-
-                  {/* Clean gallery lip */}
-                  <rect
-                    x="-11.5"
-                    y="-235"
-                    width="23"
-                    height="9"
-                    rx="1.2"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.1"
-                  />
-
-                  {/* Minimal lantern cupola, ogee dome & needle spire */}
-                  <rect
-                    x="-6"
-                    y="-266"
-                    width="12"
-                    height="31"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.05"
-                  />
-                  <line x1="0" y1="-256" x2="0" y2="-244" stroke="var(--ivory-ink)" strokeWidth="1.6" strokeLinecap="round" strokeOpacity="0.5" />
-                  <path
-                    d="M -7 -266 Q -6 -279 0 -286 Q 6 -279 7 -266 Z"
-                    fill="var(--ivory-paper)"
-                    stroke="var(--ivory-ink)"
-                    strokeWidth="1.1"
-                    strokeLinejoin="round"
-                  />
-                  <line x1="0" y1="-286" x2="0" y2="-308" stroke="var(--ivory-ink)" strokeWidth="1.05" strokeLinecap="round" />
-                </g>
-
-                {/* Two quiet engraved roots */}
-                {tree.rootPaths.map((d, idx) => (
-                  <path
-                    key={`root-${idx}`}
-                    d={d}
-                    fill="none"
-                    stroke="var(--ivory-ink-muted)"
-                    strokeWidth="0.95"
-                    strokeLinecap="round"
-                  />
-                ))}
-
-                {/* Single graceful spiraling botanical vine */}
-                <path
-                  d={tree.rootTrunkPath}
-                  fill="none"
-                  stroke="var(--ivory-ink)"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeOpacity="0.78"
-                />
-                <path
-                  d={tree.upperTrunkPath}
-                  fill="none"
-                  stroke="var(--ivory-ink)"
-                  strokeWidth="1.15"
-                  strokeLinecap="round"
-                  strokeOpacity="0.72"
-                />
-
-                {/* Ambient Herbarium Leaflets at Crown Tip & Book Base */}
-                {tree.ambientLeaves.map((lf, idx) => (
-                  <g
-                    key={`amb-${idx}`}
-                    transform={`translate(${lf.cx}, ${lf.cy}) rotate(${lf.angleDeg}) scale(${lf.scale})`}
-                    aria-hidden="true"
-                  >
-                    <path
-                      d={lf.leafPath}
-                      fill="var(--ivory-leaf-healthy)"
-                      fillOpacity={0.2 * lf.opacityMul}
-                      stroke="var(--ivory-ink-muted)"
-                      strokeWidth="1.05"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d={lf.veinPath}
-                      fill="none"
-                      stroke="var(--ivory-ink-muted)"
-                      strokeWidth="0.65"
-                      strokeOpacity="0.55"
-                    />
-                  </g>
-                ))}
-
-                {/* Core Spine Architectural Rings & Optional Leaf Branchlet Clusters */}
-                {tree.spineNodes.map(renderSpineNode)}
-                {tree.leafNodes.map(renderLeafNode)}
-              </svg>
-            </div>
+            <nav className="ivory-leaves-list" aria-label={translate(locale, 'leavesDrawerTitle')}>
+              <div className="ivory-leaves-list-heading">
+                {translate(locale, 'leavesGroupSpine')}
+              </div>
+              {spineDescriptors.map(renderListRow)}
+              <div className="ivory-leaves-list-heading" style={{ marginTop: 6 }}>
+                {translate(locale, 'leavesGroupLeaf')}
+              </div>
+              {leafDescriptors.map(renderListRow)}
+            </nav>
 
             {activeDescriptor ? (
               <section
