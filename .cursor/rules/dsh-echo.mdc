@@ -1,0 +1,14 @@
+---
+description: Scoped rules for packages/dsh-echo (Opt-in Affirmative Craft Memory, node:sqlite FTS5, 4-Pin HOT/WARM/COLD)
+globs: ["packages/dsh-echo/**"]
+alwaysApply: false
+---
+
+# `dsh-echo` — Welder Scope
+
+- **Bounded Context:** Opt-in cross-session author & course preference memory (`node:sqlite` FTS5 vault, 4-Pin `COLD → WARM → HOT` hysteresis, persistent `mode.json`, `/api/echo/{health,mode,forget}`, Plane 3 `registerLeaf`).
+- **CRITICAL Invariants:**
+  - **Rule #1 Affirmative Craft + Zero PII:** Reject sensitive/personal data and negative error scars before writing to disk.
+  - **KV-Cache & `session/history` Compliance:** Never mutate `systemPrompt` or `tools[]`; inject transient tail tips via `agent/pre-step` with `id: randomUUID()`, `timestamp: Date.now()`, `Object.freeze`, and resume deduplication (`0` tips when `mode === 'off'`).
+  - Use `the-ivory-tower/host-kit` (`createObserverErrorTracker`, `sendJson`, `readJsonBody`); guard `packetId` against traversal.
+- **Inner Loop (`< 150 ms`):** `pnpm --filter dsh-echo test`

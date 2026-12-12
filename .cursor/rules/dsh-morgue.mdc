@@ -6,6 +6,6 @@ alwaysApply: false
 
 # `dsh-morgue` — Welder Scope
 
-- **Bounded Context (`ADR-001` Compliance-Owned):** Append-only SHA-256 hash-chained `<cwd>/.dsh/morgue/ledger.jsonl`, pure associative Redux `morgueReducer` / `replayLedger()`, inward `morgue_audit` review tail tool, and read-only `/api/morgue/{health,replay,certificate}` routes.
-- **CRITICAL Zero-Prompt-Token Law:** `dsh-morgue` MUST NEVER hook `agent/pre-step`, `llm/stream`, or `tools/execute`, and MUST NEVER inject past ledger text into LLM prompts (`0` KV-cache impact, `0` PII/OS-path leakage).
+- **Bounded Context (`ADR-001` Compliance-Owned):** Append-only SHA-256 hash-chained `<cwd>/.dsh/morgue/ledger.jsonl`, pure associative Redux `morgueReducer` / `replayLedger()`, inward `morgue_audit` review tail tool, Plane 3 opt-out toggle (`/api/morgue/mode`), and read-only `/api/morgue/{health,replay,certificate}` routes.
+- **CRITICAL Zero-Prompt-Token Law:** `dsh-morgue` MUST NEVER hook `agent/pre-step`, `llm/stream`, or `tools/execute`, MUST NEVER inject past ledger text into LLM prompts (`0` KV-cache impact, `0` PII/OS-path leakage), and must skip non-`source_text` media `src-*` blocks in `verifyPacketQuotes`.
 - **Inner Loop (`< 150 ms`):** `pnpm --filter dsh-morgue test`

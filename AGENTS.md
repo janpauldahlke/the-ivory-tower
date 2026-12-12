@@ -29,15 +29,18 @@
 | `packages/dsh-galley-templates` | Craft | `galley.registerTemplate` | `pnpm --filter dsh-galley-templates test` *(requires `dsh-galley` built)* |
 | `packages/dsh-plates` | Craft | `ctx.plates` | `pnpm --filter dsh-plates test` |
 | `packages/dsh-fundus` | Knowledge | `ctx.fundus` | `pnpm --filter dsh-fundus test` |
+| `packages/dsh-echo` | Knowledge | `ctx.echo` | `pnpm --filter dsh-echo test` |
 | `packages/dsh-web-missions` | Knowledge | `mission_*` tools | `pnpm --filter dsh-web-missions run build && pnpm --filter dsh-web-missions run smoke` |
 | `packages/dsh-web-discovery` | Knowledge | `discovery_search` | `pnpm --filter dsh-web-discovery test` |
 | `packages/dsh-regisseur` | Control | `ctx.regisseur` | `pnpm --filter dsh-regisseur test` |
 | `packages/dsh-compaction-studio` | Control | `llm/stream` compaction | `pnpm --filter dsh-compaction-studio test` |
 | `packages/dsh-ivory-shell` | Shell | `ctx.ivoryShell` | `pnpm --filter dsh-ivory-shell test` |
 | `packages/dsh-morgue` | Compliance | `ctx.morgue` | `pnpm --filter dsh-morgue test` |
+| `apps/ivory-desktop` | Desktop | Electron wrapper | `pnpm --filter ivory-desktop run test:unit` |
 
-- **Whole-Workspace Gate:** `npm test && pnpm run build && pnpm run test:packages`
+- **Whole-Workspace Gate:** `pnpm run ci` *(umbrella + desktop unit + 12 builds + 11/11 conformance + all package suites)*
 - **Desktop Pre-Release E2E Gate (`< 20 s`):** `pnpm run desktop:stage && pnpm run desktop:e2e`
+- **Desktop Extended E2E Gate (pre-release only, `< 40 s`):** `pnpm run desktop:e2e:extended`
 - **Start / Sync Local Studio (`:3088`, Zero Symlinks):** `pnpm start` *(or `local-ivory`)*
 
 ## 3. Long-Horizon State & Tech-Talk Telemetry

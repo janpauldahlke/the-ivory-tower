@@ -6,9 +6,10 @@ alwaysApply: false
 
 # `ivory-desktop` — Welder Scope
 
-- **Bounded Context:** Thin Electron shell (`src/main.mjs`, `src/preload.cjs`) + runtime stager (`scripts/stage-runtime.mjs`, `scripts/after-pack.mjs`).
+- **Bounded Context:** Thin Electron shell (`src/main.mjs`, `src/preload.cjs`, `src/i18n.mjs`, `src/update-checker.mjs`, `src/profile-merge.mjs`) + runtime stager (`scripts/stage-runtime.mjs`, `scripts/after-pack.mjs`).
 - **CRITICAL Invariants:**
   - Never load Studio plugins or native addons inside Electron's main process; always spawn `process.execPath` with `ELECTRON_RUN_AS_NODE=1` on `--port 0 --no-open`.
-  - Keep `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` on `BrowserWindow`.
+  - Keep `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `isTrustedIpcSender` IPC guards, strict `openExternalUrl` allowlist, and `ipcMain.removeHandler` teardown for macOS Dock re-activation.
+  - Clear stale `127.0.0.1` cookies in `launchOrRestartHost()` before `loadURL(readyUrl)` (prevents Chromium host-scoped cookie `HTTP 431` after repeated ephemeral-port launches).
   - Copy staged runtime via `scripts/after-pack.mjs` (never rely on `electron-builder` `extraResources` globbing, which strips top-level `node_modules`).
-- **Inner Loop:** `pnpm --filter ivory-desktop run smoke`
+- **Inner Loop:** `pnpm --filter ivory-desktop run test:unit` *(pre-release: `pnpm run desktop:stage && pnpm run desktop:e2e`)*

@@ -6,6 +6,6 @@ alwaysApply: false
 
 # `dsh-ivory-shell` — Welder Scope
 
-- **Bounded Context:** Studio shell & `cordis.patch.yml` (`preset-studio`), Paper/Desk/Ink CSS tokens, `ctx.ivoryShell` Course store, `StudioShelf`, `StartDeskFrame`, `StagedProposalsDock`, `StatusBar`, and confined `/api/ivory-shell/reveal`.
-- **CRITICAL UI Laws:** Never default `cwd` to `'/'`; keep `ui-settings-general` & `ui-settings-models` enabled while hiding coder chrome; call `ctx.layout?.selectPanel?.(null)` on shelf navigation; embed CSS in TS (zero `.css` client sidecars).
+- **Bounded Context:** Studio shell & `cordis.patch.yml` (`preset-studio`), Paper/Desk/Ink CSS tokens, `ctx.ivoryShell` Course store & Plane 3 `registerLeaf` registry (`GET /api/ivory-shell/leaves`, `StudioLeavesModal` Mist-Teal background leaves), `StudioShelf`, `StartDeskFrame`, `StagedProposalsDock`, `StatusBar`, Tier-1 opt-in reporting (`src/core/reportLinks.ts`), and confined `/api/ivory-shell/reveal`.
+- **CRITICAL UI Laws:** Respect the Desk Protection Law (health & optional toggles stay in Plane 3 Tower Drawer, zero extra composer/status-bar pills); validate leaf endpoints to `/api/*`; never default `cwd` to `'/'`; keep `ui-settings-general` & `ui-settings-models` enabled while hiding coder chrome; call `ctx.layout?.selectPanel?.(null)` on shelf navigation; embed CSS in TS (zero `.css` client sidecars).
 - **Inner Loop (`< 300 ms`):** `pnpm --filter dsh-ivory-shell test`
