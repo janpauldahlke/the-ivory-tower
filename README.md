@@ -18,10 +18,10 @@
 
 <p align="center">
   <a href="https://the-ivory-tower.app"><strong>Website &amp; Video Demos</strong></a> ·
-  <a href="#download-desktop-app-v026"><strong>Download (macOS · Linux · Windows)</strong></a> ·
+  <a href="#download-desktop-app-v029"><strong>Download (macOS · Linux · Windows)</strong></a> ·
   <a href="#what-we-do-here">How It Works</a> ·
   <a href="#architecture-overview">Architecture</a> ·
-  <a href="#the-eleven-monorepo-packages">Packages</a> ·
+  <a href="#the-monorepo-packages">Packages</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#studio-laws">Studio Laws</a>
 </p>
@@ -73,10 +73,11 @@ flowchart TB
         PLT["dsh-plates<br/>(Deterministic SVG Timelines, Charts, Flows & Exercises)"]
     end
 
-    subgraph Knowledge["Receipted Research & Local Archive"]
+    subgraph Knowledge["Receipted Research, Local Archive & Craft Memory"]
         WD["dsh-web-discovery<br/>(Serper → browser39 → SearXNG)"]
         WM["dsh-web-missions<br/>(Allowlisted / SSRF-Guarded Crawl & Claim Verifier)"]
         FUN["dsh-fundus<br/>(SQLite FTS5 · .docx/.odt/.pdf Intake · SHA-256 Quote Check)"]
+        ECH["dsh-echo<br/>(Opt-in Affirmative Craft Memory · 4-Pin HOT/WARM/COLD · 0 PII)"]
     end
 
     subgraph Compliance["Editorial Journal & Provenance (0 Prompt Tokens)"]
@@ -92,16 +93,18 @@ flowchart TB
     REG <-->|"Compass + Exit Gate + Housekeeper"| GAL
     REG -->|"studio_call_tool"| PLT
     REG -->|"studio_call_tool + admitAttachment"| FUN
+    ECH -->|"echo_memory + agent/pre-step tail tip"| REG
     GAL -.->|"tools/result + ivory:galley-action"| MOR
+    GAL -.->|"galley_export + annotation-approved"| ECH
     REG -.->|"attachment-admitted + guard-blocked"| MOR
     MOR -->|"morgue_audit (read-only review)"| REG
 ```
 
 ---
 
-## The Eleven Monorepo Packages
+## The Monorepo Packages
 
-All `10` runtime Studio modules and `1` shared build-tooling package live together under [`packages/`](./packages) in this repository and publish independently to npm:
+All `11` runtime Studio modules and `1` shared build-tooling package live together under [`packages/`](./packages) in this repository and publish independently to npm:
 
 | Package | Role in the Studio | Layer | Version |
 |---|---|---|---:|
@@ -112,6 +115,7 @@ All `10` runtime Studio modules and `1` shared build-tooling package live togeth
 | [`dsh-galley-templates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-galley-templates) | **Domain Blueprints:** Selectable `teaching-de` (*Arbeitsblatt*, *Verlaufsplan*, *Quellensammlung*) & `academic` (*Seminar Handout*, *Literature Matrix*) packs | Craft | `0.1.0` |
 | [`dsh-plates`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-plates) | **Engraved Vector Figures (*Bildtafeln*):** Deterministic print-grade SVGs for timelines (incl. highlighted stations), charts, causal flows, and worksheet exercises | Craft | `0.1.6` |
 | [`dsh-fundus`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-fundus) | **Local Source & Media Vault:** SQLite FTS5 + SHA-256 archive over `.docx`/`.odt`/`.pdf`/`.md`/`.wiki`/`.csv`, web-mission imports & images, with verbatim/`adapted` quote verification & media staging | Knowledge | `0.2.0` |
+| [`dsh-echo`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-echo) | **Affirmative Craft Memory:** Opt-in cross-session author & course preference recall (`COLD → WARM → HOT` 4-Pin Petri net, built-in `node:sqlite` FTS5, `0` PII, KV-cache-safe tail delta) | Knowledge | `0.1.0` |
 | [`dsh-web-missions`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-missions) | **Receipted Web Research:** Budgeted, SSRF-guarded local `browser39` crawl store with deterministic citation and number verification (`mission_verify`) | Knowledge | `1.0.0` |
 | [`dsh-web-discovery`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-web-discovery) | **Search URL Supply:** `serper.dev` → `browser39` → `searxng` candidate URL discovery companion feeding `dsh-web-missions` | Knowledge | `1.1.0` |
 | [`dsh-morgue`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-morgue) | **Editorial Activity Journal (*Redaktionsarchiv*):** Zero-token SHA-256 checksum-chained course log (`ledger.jsonl`), torn-tail auto-recovery, pure Redux action replay (`morgue_audit`), and provenance logs | Compliance | `0.1.0` |
@@ -138,17 +142,17 @@ Checksums: [SHA256SUMS.txt](https://github.com/janpauldahlke/the-ivory-tower/rel
 Prerequisites: Node.js `>= 20` (`24+` recommended for `dsh` host), `pnpm` `11+`, and `dsh` (`@deepseek-ai/dsh` `0.2.2-rc.5`) on your `PATH`.
 
 ```sh
-pnpm install           # install & build all 11 Studio workspace packages
-pnpm run ci            # run umbrella tests + build + 10/10 bundle conformance + all 11 hermetic suites
+pnpm install           # install & build all 12 Studio workspace packages
+pnpm run ci            # run umbrella tests + build + 11/11 bundle conformance + all 12 hermetic suites
 pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) & launch Studio on :3088
 ```
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.9`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `10` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.9`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
-pnpm run desktop:stage         # stage hoisted dsh runtime + 10 Studio module tarballs
+pnpm run desktop:stage         # stage hoisted dsh runtime + 11 Studio module tarballs
 pnpm run desktop:dev           # launch standalone Electron window directly (~2s)
 pnpm run desktop:smoke         # headless 6-module live boot & HTTP verification
 pnpm run desktop:e2e           # 5-gate Playwright Electron E2E smoke (<20s; mandatory pre-release gate)
@@ -166,6 +170,7 @@ dsh plugin --profile web add \
   dsh-galley-templates \
   dsh-plates \
   dsh-fundus \
+  dsh-echo \
   dsh-web-missions \
   dsh-web-discovery \
   dsh-morgue
@@ -187,7 +192,7 @@ dsh plugin --profile web add \
 
 ## TypeScript Seam Contracts (`the-ivory-tower@0.2.9`)
 
-The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `10`-module Studio manifest:
+The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.echo`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `11`-module Studio manifest:
 
 ```sh
 npm install the-ivory-tower
@@ -219,7 +224,7 @@ import type {
 ## License & Commercial Licensing
 
 - **Open-Source License:**  
-  **The Ivory Tower** (`the-ivory-tower`, `apps/ivory-desktop`, and all `10` runtime Studio modules) is licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.  
+  **The Ivory Tower** (`the-ivory-tower`, `apps/ivory-desktop`, and all `11` runtime Studio modules) is licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.  
   - The standalone build utility [`packages/dsh-build-tools`](./packages/dsh-build-tools) is **MIT**-licensed.
 - **Commercial Licenses:**  
   Commercial licenses — for closed-source distribution, proprietary/enterprise white-labeling, hosted institutional deployments without AGPL copyleft obligations, or App Store distribution — are available on request. Contact **Jan Paul Dahlke** at **`jandareal@gmail.com`**.

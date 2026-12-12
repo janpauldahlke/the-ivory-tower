@@ -1,0 +1,5 @@
+- insert:
+  - id: dsh-echo
+    name: dsh-echo
+    config:
+      mode: course-only

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/client/index.ts"],
+  "sourcesContent": ["/**\n * `dsh-echo` \u2014 Web Client Face (M1 Headless No-Op).\n *\n * `dsh-echo` M1 runs headless on the host face (exposing `echo_remember`,\n * `echo_list`, `echo_forget` via `dsh-regisseur` + `/api/echo/*` HTTP routes).\n */\nexport const name = 'dsh-echo'\nexport const inject: string[] = []\n\nexport function apply(): void {\n  /* M1 headless leaf \u2014 UI popover planned for M2 */\n}\n"],
+  "mappings": ";;;;;;;;;;;;;;;;;;;;;;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAMO,IAAM,OAAO;AACb,IAAM,SAAmB,CAAC;AAE1B,SAAS,QAAc;AAE9B;",
+  "names": []
+}

@@ -28,7 +28,7 @@ TARBALL_DIR="${IVORY_HOME}/tarballs"
 SYNC_STAMP_FILE="${TARBALL_DIR}/.monorepo-sync.sha256"
 PORT="${IVORY_PORT:-3088}"
 
-# Single source of truth: read canonical organ list from lib/index.js (`STUDIO_ORGANS`)
+# Single source of truth: read canonical module list from lib/index.js (`STUDIO_ORGANS`)
 STUDIO_RUNTIME_BRICKS="$(MONOREPO_ROOT="$MONOREPO_ROOT" node --input-type=module -e '
   import { pathToFileURL } from "node:url";
   import { join } from "node:path";
