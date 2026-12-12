@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mergeWebProfileCordisPatch } from './profile-merge.mjs'
+import { checkForUpdates, isAllowedExternalUrl } from './update-checker.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = resolve(__dirname, '..')
@@ -42,6 +43,11 @@ let isQuitting = false
 let onboardingGateOpen = false
 /** @type {(() => void) | null} */
 let onboardingDoneResolver = null
+/** @type {import('./update-checker.mjs').IvoryDesktopUpdateResult | null} */
+let lastUpdateResult = null
+/** @type {Promise<import('./update-checker.mjs').IvoryDesktopUpdateResult> | null} */
+let updateCheckInFlight = null
+let startupUpdateCheckScheduled = false
 
 if (!IS_AUTOMATED) {
   const gotLock = app.requestSingleInstanceLock()
@@ -730,7 +736,86 @@ function syncWindowTitle() {
   mainWindow.setTitle(activeCourseTitle ? `${activeCourseTitle} — Ivory Tower` : 'Ivory Tower')
 }
 
-function installMenu({ coursesRoot, dshHome, currentZoom, applyZoom, onChangeKey, onReload }) {
+function runUpdateCheck(force = false) {
+  if (!force && lastUpdateResult) {
+    return Promise.resolve(lastUpdateResult)
+  }
+  if (!force && updateCheckInFlight) {
+    return updateCheckInFlight
+  }
+  const promise = checkForUpdates({
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    isAppImage: Boolean(process.env.APPIMAGE),
+  })
+    .then((result) => {
+      lastUpdateResult = result
+      return result
+    })
+    .finally(() => {
+      if (updateCheckInFlight === promise) {
+        updateCheckInFlight = null
+      }
+    })
+  updateCheckInFlight = promise
+  return promise
+}
+
+async function showInteractiveUpdateCheckDialog() {
+  const result = await runUpdateCheck(true)
+  if (!mainWindow || mainWindow.isDestroyed()) return
+
+  if (result.status === 'update-available') {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      buttons: ['Download öffnen', 'Später'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Update verfügbar',
+      message: `Neue Version verfügbar: v${result.currentVersion} → v${result.latestVersion}`,
+      detail: result.releaseNotesSummary || 'Die neue Version kann auf GitHub heruntergeladen werden.',
+    })
+    if (response === 0) {
+      const targetUrl = result.downloadUrl || result.releaseUrl
+      if (targetUrl && isAllowedExternalUrl(targetUrl)) {
+        await shell.openExternal(targetUrl)
+      }
+    }
+    return
+  }
+
+  if (result.status === 'up-to-date') {
+    await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      buttons: ['OK'],
+      defaultId: 0,
+      title: 'Nach Updates suchen',
+      message: `Ivory Tower v${result.currentVersion} ist aktuell.`,
+    })
+    return
+  }
+
+  await dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    buttons: ['OK'],
+    defaultId: 0,
+    title: 'Nach Updates suchen',
+    message: 'Update-Prüfung derzeit nicht möglich.',
+    detail:
+      'Der Release-Server konnte momentan nicht erreicht werden (offline oder Zeitüberschreitung). Bitte später erneut versuchen.',
+  })
+}
+
+function installMenu({
+  coursesRoot,
+  dshHome,
+  currentZoom,
+  applyZoom,
+  onChangeKey,
+  onReload,
+  onCheckForUpdates,
+}) {
   /** @type {import('electron').MenuItemConstructorOptions[]} */
   const fileItems = [
     {
@@ -782,6 +867,12 @@ function installMenu({ coursesRoot, dshHome, currentZoom, applyZoom, onChangeKey
             label: app.name,
             submenu: [
               { role: 'about' },
+              {
+                label: 'Nach Updates suchen…',
+                click: () => {
+                  void onCheckForUpdates()
+                },
+              },
               { type: 'separator' },
               { role: 'hide' },
               { role: 'hideOthers' },
@@ -828,6 +919,18 @@ function installMenu({ coursesRoot, dshHome, currentZoom, applyZoom, onChangeKey
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(!app.isPackaged || process.env.IVORY_DEBUG === '1' ? [{ role: 'toggleDevTools' }] : []),
+      ],
+    },
+    {
+      label: 'Hilfe',
+      role: 'help',
+      submenu: [
+        {
+          label: 'Nach Updates suchen…',
+          click: () => {
+            void onCheckForUpdates()
+          },
+        },
       ],
     },
   ]
@@ -1088,6 +1191,39 @@ async function bootStudioApp() {
     }
   })
 
+  ipcMain.handle('ivory:get-app-version', async (evt) => {
+    if (!isTrustedIpcSender(evt)) return ''
+    return app.getVersion()
+  })
+
+  ipcMain.handle('ivory:check-for-updates', async (evt, force) => {
+    if (!isTrustedIpcSender(evt)) {
+      return {
+        ok: false,
+        status: 'error',
+        currentVersion: app.getVersion(),
+        error: 'UNTRUSTED_IPC_SENDER',
+      }
+    }
+    return runUpdateCheck(Boolean(force))
+  })
+
+  ipcMain.handle('ivory:open-external-url', async (evt, rawUrl) => {
+    if (!isTrustedIpcSender(evt)) {
+      return { ok: false, error: 'URL_NOT_ALLOWED' }
+    }
+    const candidate = String(rawUrl ?? '')
+    if (!isAllowedExternalUrl(candidate)) {
+      return { ok: false, error: 'URL_NOT_ALLOWED' }
+    }
+    try {
+      await shell.openExternal(candidate)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
   if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = createStudioBrowserWindow(resourcesRoot, () => prefs.zoomFactor)
   }
@@ -1123,6 +1259,9 @@ async function bootStudioApp() {
           mainWindow.webContents.reload()
         }
       },
+      onCheckForUpdates: () => {
+        void showInteractiveUpdateCheckDialog()
+      },
     })
   }
 
@@ -1149,6 +1288,14 @@ async function bootStudioApp() {
   }
 
   const readyUrl = await launchOrRestartHost()
+
+  if (!IS_AUTOMATED && !startupUpdateCheckScheduled) {
+    startupUpdateCheckScheduled = true
+    const startupUpdateTimer = setTimeout(() => {
+      void runUpdateCheck(false).catch(() => {})
+    }, 10_000)
+    startupUpdateTimer.unref()
+  }
 
   if (IS_SMOKE && readyUrl) {
     await runSmokeVerification(readyUrl, mainWindow)
