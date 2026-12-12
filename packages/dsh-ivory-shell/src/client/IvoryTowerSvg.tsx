@@ -1,15 +1,19 @@
 /**
- * Abstract pixel-sprite Ivory Tower totem (`32×96`, exact 3H:1W, `crispEdges`).
+ * Abstract pixel-sprite Ivory Tower totem (`40×96`, `crispEdges`) mounted in
+ * DSH's official `sidebar.footer.action` slot — stacks directly above `···` / `··· Mehr`
+ * in BOTH expanded (`wide: true`, aligned full-left) and collapsed (`wide: false`, centered
+ * in the 44px rail) sidebar widths!
  *
- * Fits identically in both the collapsed 44px left rail and the expanded left sidebar,
- * anchored cleanly right above `···` / `··· Mehr`. Every Core Spine stone block and
- * flanking Optional Leaf pixel sprig reflects real live `/health` status at a glance;
- * clicking any pixel or the tower opens the Studio Leaves inspector drawer.
+ * Subtly tapered/stepped pixel architecture with larger organic stepped pixel-leaf sprigs
+ * and zero background `setInterval` polling (single-shot mount probe + modal/toggle refresh).
  */
-import type {
-  StudioLeafDescriptor,
-  StudioLeafHealthStatus,
-  StudioLeafSnapshot,
+import { useEffect, useMemo, useState } from 'react'
+import type { Context } from '@deepseek-ai/cordis'
+import {
+  DEFAULT_STUDIO_LEAVES,
+  type StudioLeafDescriptor,
+  type StudioLeafHealthStatus,
+  type StudioLeafSnapshot,
 } from '../core/leaves.ts'
 import {
   EN_MESSAGES,
@@ -17,7 +21,12 @@ import {
   type IvoryLocale,
   type IvoryMessageKey,
 } from '../shared/i18n.ts'
-import { getLeafWashStyle } from './StudioLeavesModal.tsx'
+import { useIvoryLocale } from './deskClient.ts'
+import {
+  StudioLeavesModal,
+  getLeafWashStyle,
+  probeAllStudioLeaves,
+} from './StudioLeavesModal.tsx'
 
 export interface IvoryTowerSvgProps {
   readonly descriptors: readonly StudioLeafDescriptor[]
@@ -53,7 +62,6 @@ export function IvoryTowerSvg({
   const spineItems = descriptors.filter((d) => d.group === 'spine')
   const leafItems = descriptors.filter((d) => d.group !== 'spine')
 
-  // Dynamic vertical spacing across the shaft (y = 26..78) so any N spine/leaf modules fit cleanly
   const shaftTop = 28
   const shaftBottom = 78
 
@@ -61,45 +69,49 @@ export function IvoryTowerSvg({
     <svg
       className="ivory-leaves-tower-svg"
       data-testid="ivory-leaves-svg"
-      viewBox="0 0 32 96"
-      width={32}
-      height={96}
+      viewBox="0 0 40 96"
       shapeRendering="crispEdges"
       role="img"
       aria-label={translate(locale, 'leavesDrawerTitle')}
     >
-      {/* Abstract Pixel-Sprite Ivory Tower Silhouette (100% crisp geometric blocks) */}
+      {/* Subtly skewed / stepped abstract pixel-sprite Ivory Tower */}
       <g data-testid="ivory-tower-architecture">
-        {/* Finial spire */}
-        <rect x="15" y="4" width="2" height="6" fill="var(--ivory-ink)" fillOpacity="0.82" />
-        {/* Stepped dome / cupola */}
-        <rect x="13" y="10" width="6" height="3" fill="var(--ivory-ink)" fillOpacity="0.72" />
-        <rect x="12" y="13" width="8" height="7" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
-        {/* Gallery balcony bar */}
-        <rect x="10" y="20" width="12" height="3" fill="var(--ivory-ink)" fillOpacity="0.82" />
-        {/* Slender vertical tower shaft */}
-        <rect
-          x="12"
-          y="23"
-          width="8"
-          height="61"
-          fill="var(--ivory-paper)"
-          stroke="var(--ivory-ink)"
-          strokeWidth="1"
-        />
-        {/* Subtle right-side architectural shade */}
-        <rect x="17" y="24" width="2" height="59" fill="var(--ivory-ink)" fillOpacity="0.08" />
-        {/* Minimal pixel doorway */}
-        <rect x="15" y="79" width="2" height="5" fill="var(--ivory-ink)" fillOpacity="0.55" />
+        {/* Slight 1px organic spire offset */}
+        <rect x="20" y="3" width="2" height="6" fill="var(--ivory-ink)" fillOpacity="0.82" />
+        {/* Stepped dome & cupola */}
+        <rect x="18" y="9" width="6" height="3" fill="var(--ivory-ink)" fillOpacity="0.72" />
+        <rect x="16" y="12" width="9" height="7" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="20" y="14" width="2" height="3" fill="var(--ivory-ink)" fillOpacity="0.48" />
+        {/* Gallery ledge (slightly proud left/right) */}
+        <rect x="14" y="19" width="13" height="3" fill="var(--ivory-ink)" fillOpacity="0.82" />
+
+        {/* Gently tapered 3-tier stepped shaft (narrower at crown, slightly wider at base) */}
+        <rect x="17" y="22" width="7" height="20" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="16" y="42" width="9" height="20" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="15" y="62" width="11" height="21" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        {/* Soft architectural side shadow */}
+        <rect x="22" y="23" width="1" height="19" fill="var(--ivory-ink)" fillOpacity="0.1" />
+        <rect x="22" y="43" width="2" height="19" fill="var(--ivory-ink)" fillOpacity="0.1" />
+        <rect x="23" y="63" width="2" height="19" fill="var(--ivory-ink)" fillOpacity="0.1" />
+        {/* Subtle skewed diagonal climbing pixel-vine across the shaft */}
+        <rect x="16" y="74" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        <rect x="18" y="68" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        <rect x="21" y="59" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        <rect x="18" y="48" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        <rect x="17" y="36" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        <rect x="21" y="28" width="2" height="2" fill="var(--ivory-ink)" fillOpacity="0.32" />
+        {/* Minimal doorway */}
+        <rect x="19" y="78" width="3" height="5" fill="var(--ivory-ink)" fillOpacity="0.55" />
       </g>
 
-      {/* Minimal 2-bar stacked book plinth */}
+      {/* Subtly skewed 2-tome stacked book plinth */}
       <g data-testid="ivory-tower-books">
-        <rect x="8" y="84" width="16" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
-        <rect x="6" y="88" width="20" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="11" y="83" width="18" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="9" y="87" width="23" height="3" fill="var(--ivory-paper)" stroke="var(--ivory-ink)" strokeWidth="1" />
+        <rect x="12" y="90" width="19" height="1" fill="var(--ivory-ink)" fillOpacity="0.18" />
       </g>
 
-      {/* Core Spine Pixel Blocks embedded cleanly inside the shaft (bottom -> top) */}
+      {/* Core Spine Pixel Blocks embedded along the gently tapered shaft */}
       {spineItems.map((desc, idx) => {
         const snap = snapshotsById[desc.id] ?? null
         const status = snap?.status ?? null
@@ -136,7 +148,7 @@ export function IvoryTowerSvg({
             <title>{tip}</title>
             <rect
               className="ivory-spine-ring"
-              x="14"
+              x="18"
               y={y}
               width="4"
               height="4"
@@ -149,7 +161,7 @@ export function IvoryTowerSvg({
         )
       })}
 
-      {/* Flanking Optional Leaf Pixel Sprigs (alternating left/right up the tower) */}
+      {/* Slightly larger, organically angled stepped pixel-leaf clusters (left/right) */}
       {leafItems.map((desc, idx) => {
         const snap = snapshotsById[desc.id] ?? null
         const status = snap?.status ?? null
@@ -159,13 +171,17 @@ export function IvoryTowerSvg({
         const tip = `${label} · ${statusLabel(locale, status)}`
         const isLeft = idx % 2 === 0
         const frac = leafItems.length <= 1 ? 0.5 : idx / (leafItems.length - 1)
-        const y = Math.round(shaftBottom - 6 - frac * (shaftBottom - shaftTop - 4))
+        const y = Math.round(shaftBottom - 6 - frac * (shaftBottom - shaftTop - 2))
         const isDormant = status === 'paused' || status === 'silent'
 
-        // Pixel stem connecting tower wall to the 2-pixel leaf sprig
-        const stemX = isLeft ? 8 : 21
-        const leafX1 = isLeft ? 4 : 24
-        const leafX2 = isLeft ? 2 : 27
+        // Angled 2-step pixel twig + larger 6×5 organic stepped pixel leaf blade
+        const wallX = isLeft ? (y < 42 ? 17 : y < 62 ? 16 : 15) : (y < 42 ? 24 : y < 62 ? 25 : 26)
+        const dir = isLeft ? -1 : 1
+        const stem1X = isLeft ? wallX - 3 : wallX
+        const stem2X = isLeft ? wallX - 6 : wallX + 3
+        const bladeX = isLeft ? wallX - 11 : wallX + 5
+        const tipX = isLeft ? wallX - 13 : wallX + 10
+        const lowerX = isLeft ? wallX - 8 : wallX + 4
 
         return (
           <g
@@ -190,41 +206,136 @@ export function IvoryTowerSvg({
             }}
           >
             <title>{tip}</title>
-            {/* 1px crisp pixel twig */}
-            <rect
-              x={stemX}
-              y={y + 1}
-              width="3"
-              height="1"
-              fill="var(--ivory-ink-muted)"
-              fillOpacity="0.7"
-            />
-            {/* Primary 4×4 pixel leaf block */}
+            {/* Skewed upward-stepping pixel twig */}
+            <rect x={stem1X} y={y + 1} width="3" height="1" fill="var(--ivory-ink-muted)" fillOpacity="0.72" />
+            <rect x={stem2X} y={y} width="3" height="1" fill="var(--ivory-ink-muted)" fillOpacity="0.72" />
+
+            {/* Larger organic stepped pixel leaf (5×4 core + diagonal 3×2 tip + 3×2 base) */}
             <rect
               className="ivory-leaf-blade"
-              x={leafX1}
-              y={y - 1}
-              width="4"
+              x={bladeX}
+              y={y - 3}
+              width="6"
               height="4"
               fill={isDormant ? 'var(--ivory-paper)' : wash.fill}
-              fillOpacity={isDormant ? 1 : 0.85}
+              fillOpacity={isDormant ? 1 : 0.88}
               stroke={isSelected ? 'var(--ivory-ink)' : wash.stroke}
               strokeWidth={isSelected ? 1.4 : 0.9}
             />
-            {/* Tiny 2×2 upper pixel bud for organic sprig silhouette */}
             <rect
-              x={leafX2}
-              y={y - 3}
-              width="2"
+              x={tipX}
+              y={y - 5}
+              width="3"
+              height="3"
+              fill={isDormant ? 'var(--ivory-paper)' : wash.fill}
+              fillOpacity={isDormant ? 0.5 : 0.72}
+              stroke={wash.stroke}
+              strokeWidth="0.75"
+            />
+            <rect
+              x={lowerX + (dir < 0 ? 1 : 0)}
+              y={y + 1}
+              width="3"
               height="2"
               fill={isDormant ? 'none' : wash.fill}
-              fillOpacity={isDormant ? 0 : 0.6}
-              stroke={wash.stroke}
-              strokeWidth="0.7"
+              fillOpacity={isDormant ? 0 : 0.55}
             />
           </g>
         )
       })}
     </svg>
   )
+}
+
+export interface StudioLeavesFooterProps {
+  readonly wide?: boolean
+}
+
+export function createStudioLeavesFooter(ctx: Context) {
+  return function IvoryStudioLeavesFooter(props: StudioLeavesFooterProps) {
+    const locale = useIvoryLocale(ctx)
+    const [leavesOpen, setLeavesOpen] = useState(false)
+    const [selectedLeafId, setSelectedLeafId] = useState<string | null>(null)
+    const [leafSnapshots, setLeafSnapshots] = useState<
+      Readonly<Record<string, StudioLeafSnapshot>>
+    >({})
+
+    // Single-shot mount probe (zero background setInterval polling)
+    useEffect(() => {
+      if (typeof globalThis.fetch !== 'function') return undefined
+      let cancelled = false
+      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
+        if (!cancelled) setLeafSnapshots(next)
+      })
+      return () => {
+        cancelled = true
+      }
+    }, [])
+
+    const activeLeavesCount = useMemo(() => {
+      let count = 0
+      for (const desc of DEFAULT_STUDIO_LEAVES) {
+        const snap = leafSnapshots[desc.id]
+        if (snap && (snap.status === 'healthy' || snap.status === 'degraded')) {
+          count += 1
+        }
+      }
+      return count
+    }, [leafSnapshots])
+    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0
+    const isCollapsed = props.wide === false
+
+    return (
+      <>
+        <div
+          className={
+            isCollapsed
+              ? 'ivory-leaves-tower-plaque ivory-leaves-tower-plaque-collapsed'
+              : 'ivory-leaves-tower-plaque'
+          }
+          data-testid="ivory-leaves-btn"
+          title={translate(locale, 'leavesButtonTooltip')}
+          onClick={() => setLeavesOpen(true)}
+        >
+          <IvoryTowerSvg
+            descriptors={DEFAULT_STUDIO_LEAVES}
+            snapshotsById={leafSnapshots}
+            locale={locale}
+            selectedId={leavesOpen ? selectedLeafId : null}
+            onSelectLeaf={(id) => {
+              setSelectedLeafId(id)
+              setLeavesOpen(true)
+            }}
+          />
+          {!isCollapsed ? (
+            <button
+              type="button"
+              className="ivory-leaves-tower-caption"
+              aria-label={translate(locale, 'leavesDrawerTitle')}
+              onClick={(ev: any) => {
+                ev?.stopPropagation?.()
+                setLeavesOpen(true)
+              }}
+            >
+              <span className="ivory-leaves-footer-count" data-testid="ivory-leaves-footer-count">
+                {hasLeafSnapshots
+                  ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}`
+                  : `–/${DEFAULT_STUDIO_LEAVES.length}`}
+              </span>
+            </button>
+          ) : null}
+        </div>
+
+        <StudioLeavesModal
+          ctx={ctx}
+          open={leavesOpen}
+          locale={locale}
+          initialSelectedId={selectedLeafId}
+          onClose={() => setLeavesOpen(false)}
+          initialSnapshots={leafSnapshots}
+          onSnapshotsChange={setLeafSnapshots}
+        />
+      </>
+    )
+  }
 }

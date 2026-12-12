@@ -33,6 +33,7 @@ declare module '@deepseek-ai/cordis' {
 
   export interface ClientSlotsServiceLike {
     register(options: ClientSlotOptions, component: (props: any) => any): () => void
+    inject?(slotName: string, fn: () => () => void): () => void
   }
 
   export interface ClientThemeServiceLike {

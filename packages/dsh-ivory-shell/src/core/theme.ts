@@ -785,27 +785,30 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 /* ── Studio Leaves Left-Sidebar Tower Plaque & Right Inspector Drawer (Track B.5) ── */
 .ivory-leaves-tower-plaque {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 6px;
   width: 100%;
-  margin-top: auto;
-  padding: 10px 2px 2px;
+  padding: 6px 8px 4px 10px;
   cursor: pointer;
   box-sizing: border-box;
 }
 
 .ivory-leaves-tower-plaque-collapsed {
-  padding: 8px 0 2px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 0 4px;
 }
 
 .ivory-leaves-tower-svg {
   display: block;
-  width: 32px;
-  height: 96px;
+  width: 36px;
+  height: 86px;
   image-rendering: pixelated;
   overflow: visible;
+  flex-shrink: 0;
 }
 
 .ivory-leaves-tower-caption {

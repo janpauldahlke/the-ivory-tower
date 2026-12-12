@@ -11,15 +11,6 @@ import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
 import { STATUS_DOT_GLYPHS, pickLocalized, translate } from '../shared/i18n.ts'
 import type { CompanionShelfItem, DeskDocumentSummary } from '../shared/types.ts'
 import {
-  DEFAULT_STUDIO_LEAVES,
-  type StudioLeafSnapshot,
-} from '../core/leaves.ts'
-import { IvoryTowerSvg } from './IvoryTowerSvg.tsx'
-import {
-  StudioLeavesModal,
-  probeAllStudioLeaves,
-} from './StudioLeavesModal.tsx'
-import {
   type IvoryDeskStore,
   openCourseConversation,
   openRightTabSafe,
@@ -71,35 +62,6 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
     const [newCourseTitle, setNewCourseTitle] = useState('')
     const [submittingCourse, setSubmittingCourse] = useState(false)
     const [conversationsOpen, setConversationsOpen] = useState(true)
-    const [leavesOpen, setLeavesOpen] = useState(false)
-    const [selectedLeafId, setSelectedLeafId] = useState<string | null>(null)
-    const [leafSnapshots, setLeafSnapshots] = useState<
-      Readonly<Record<string, StudioLeafSnapshot>>
-    >({})
-
-    // Single-shot mount probe for the left-sidebar Ivory Tower SVG (zero setInterval polling)
-    useEffect(() => {
-      if (typeof globalThis.fetch !== 'function') return undefined
-      let cancelled = false
-      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
-        if (!cancelled) setLeafSnapshots(next)
-      })
-      return () => {
-        cancelled = true
-      }
-    }, [])
-
-    const activeLeavesCount = useMemo(() => {
-      let count = 0
-      for (const desc of DEFAULT_STUDIO_LEAVES) {
-        const snap = leafSnapshots[desc.id]
-        if (snap && (snap.status === 'healthy' || snap.status === 'degraded')) {
-          count += 1
-        }
-      }
-      return count
-    }, [leafSnapshots])
-    const hasLeafSnapshots = Object.keys(leafSnapshots).length > 0
 
     const { onCourseSelectEngage } = useDeskReactivity(
       deskStore,
@@ -226,35 +188,6 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
           >
             ≡
           </button>
-
-          {/* Abstract Pixel-Sprite Ivory Tower anchored at bottom of collapsed rail above ··· */}
-          <div
-            className="ivory-leaves-tower-plaque ivory-leaves-tower-plaque-collapsed"
-            data-testid="ivory-leaves-btn"
-            title={translate(locale, 'leavesButtonTooltip')}
-            onClick={() => setLeavesOpen(true)}
-          >
-            <IvoryTowerSvg
-              descriptors={DEFAULT_STUDIO_LEAVES}
-              snapshotsById={leafSnapshots}
-              locale={locale}
-              selectedId={leavesOpen ? selectedLeafId : null}
-              onSelectLeaf={(id) => {
-                setSelectedLeafId(id)
-                setLeavesOpen(true)
-              }}
-            />
-          </div>
-
-          <StudioLeavesModal
-            ctx={ctx}
-            open={leavesOpen}
-            locale={locale}
-            initialSelectedId={selectedLeafId}
-            onClose={() => setLeavesOpen(false)}
-            initialSnapshots={leafSnapshots}
-            onSnapshotsChange={setLeafSnapshots}
-          />
         </div>
       )
     }
@@ -582,49 +515,6 @@ export function createStudioShelf(ctx: Context, deskStore: IvoryDeskStore) {
             )
           ) : null}
         </div>
-        {/* Living Slender Ivory Tower anchored at bottom of left sidebar right above ··· Mehr */}
-        <div
-          className="ivory-leaves-tower-plaque"
-          data-testid="ivory-leaves-btn"
-          title={translate(locale, 'leavesButtonTooltip')}
-          onClick={() => setLeavesOpen(true)}
-        >
-          <IvoryTowerSvg
-            descriptors={DEFAULT_STUDIO_LEAVES}
-            snapshotsById={leafSnapshots}
-            locale={locale}
-            selectedId={leavesOpen ? selectedLeafId : null}
-            onSelectLeaf={(id) => {
-              setSelectedLeafId(id)
-              setLeavesOpen(true)
-            }}
-          />
-          <button
-            type="button"
-            className="ivory-leaves-tower-caption"
-            aria-label={translate(locale, 'leavesDrawerTitle')}
-            onClick={(ev: any) => {
-              ev?.stopPropagation?.()
-              setLeavesOpen(true)
-            }}
-          >
-            <span className="ivory-leaves-footer-count" data-testid="ivory-leaves-footer-count">
-              {hasLeafSnapshots
-                ? `${activeLeavesCount}/${DEFAULT_STUDIO_LEAVES.length}`
-                : `–/${DEFAULT_STUDIO_LEAVES.length}`}
-            </span>
-          </button>
-        </div>
-
-        <StudioLeavesModal
-          ctx={ctx}
-          open={leavesOpen}
-          locale={locale}
-          initialSelectedId={selectedLeafId}
-          onClose={() => setLeavesOpen(false)}
-          initialSnapshots={leafSnapshots}
-          onSnapshotsChange={setLeafSnapshots}
-        />
       </div>
     )
   }
