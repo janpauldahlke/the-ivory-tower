@@ -18,6 +18,7 @@ import type {
   BlockType,
   GalleyLocale,
   GalleyProposal,
+  PacketId,
   SheetId,
   StateProofView,
   StateSheetView,
@@ -25,6 +26,7 @@ import type {
 import { getGalleyStrings } from '../shared/i18n.ts'
 import { serializeInlines } from '../shared/inlineMarkup.ts'
 import { BlockEditor } from './BlockEditor.tsx'
+import { FundusSpotlight, probeFundusAvailable } from './FundusSpotlight.tsx'
 import {
   computeInsertGaps,
   createStarterBlockPayload,
@@ -82,6 +84,12 @@ export interface ProofViewProps {
   onUnresolveAnnotation?: (blockId: BlockId, annotationId: string) => Promise<void>
   onReferenceInChat?: (blockId: BlockId) => void
   onDirtyChange?: (blockId: BlockId, dirty: boolean) => void
+  /** Optional context for the inline Fundus Spotlight inside "+ Block" (fail-open). */
+  cwd?: string | null
+  sessionId?: string | null
+  packetId?: PacketId | null
+  onAfterExternalInsert?: (insertedBlockId?: BlockId | null) => Promise<void> | void
+  onOpenFundus?: () => void
 }
 
 function blockTypeLabel(type: Block['type'], isDe: boolean): string {
@@ -191,6 +199,11 @@ export function ProofView(props: ProofViewProps): ReactNode {
     onUnresolveAnnotation,
     onReferenceInChat,
     onDirtyChange,
+    cwd,
+    sessionId,
+    packetId,
+    onAfterExternalInsert,
+    onOpenFundus,
   } = props
 
   const ui = getGalleyStrings(locale).ui
@@ -206,6 +219,22 @@ export function ProofView(props: ProofViewProps): ReactNode {
   const [insertPickerAnchor, setInsertPickerAnchor] = useState<
     { kind: 'end' } | { kind: 'after'; blockId: BlockId } | { kind: 'before'; blockId: BlockId } | null
   >(null)
+  const [spotlightMode, setSpotlightMode] = useState(false)
+  const [fundusAvailable, setFundusAvailable] = useState(false)
+
+  useEffect(() => {
+    if (!insertPickerAnchor) {
+      setSpotlightMode(false)
+      return
+    }
+    let cancelled = false
+    void probeFundusAvailable().then((ok) => {
+      if (!cancelled) setFundusAvailable(ok)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [insertPickerAnchor])
 
   const activeSheet = sheets.find((s) => s.id === selectedSheetId) ?? sheets[0]
   const activeProof = proofs.find((p) => p.sheetId === activeSheet?.id)
@@ -956,42 +985,81 @@ export function ProofView(props: ProofViewProps): ReactNode {
             transform: 'translateX(-50%)',
             zIndex: 35,
             display: 'flex',
-            flexWrap: 'wrap',
+            flexWrap: spotlightMode ? 'nowrap' : 'wrap',
             justifyContent: 'center',
             gap: 5,
-            padding: '8px 10px',
+            padding: spotlightMode ? '10px 10px 8px' : '8px 10px',
             borderRadius: 10,
             background: 'var(--ivory-paper, #FAF7F2)',
             color: 'var(--ivory-ink, #1C1917)',
             border: '1px solid var(--ivory-line-strong, #CFC6B8)',
             boxShadow: '0 10px 28px rgba(28, 25, 23, 0.18)',
-            maxWidth: 'min(440px, calc(100% - 24px))',
+            maxWidth: 'min(450px, calc(100% - 24px))',
           }}
         >
-          {QUICK_BLOCK_TYPES.map((bt) => (
-            <button
-              key={bt.type}
-              type="button"
-              disabled={busy}
-              onClick={() => { void handleInsertNewBlock(bt.type) }}
-              style={{
-                ...overlayIconBtn,
-                background: 'var(--ivory-desk, #EFE9DF)',
-                color: 'var(--ivory-ink, #1C1917)',
-                fontWeight: 500,
-                padding: '4px 9px',
+          {spotlightMode && activeSheet ? (
+            <FundusSpotlight
+              isDe={isDe}
+              cwd={cwd}
+              sessionId={sessionId}
+              packetId={packetId}
+              sheetId={activeSheet.id}
+              onBack={() => setSpotlightMode(false)}
+              onClose={() => {
+                setSpotlightMode(false)
+                setInsertPickerAnchor(null)
               }}
-            >
-              {bt.icon} {blockTypeLabel(bt.type, isDe)}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setInsertPickerAnchor(null)}
-            style={{ ...overlayIconBtn, padding: '4px 8px' }}
-          >
-            ✕
-          </button>
+              onOpenFundus={onOpenFundus}
+              onInserted={async (bid) => {
+                await onAfterExternalInsert?.(bid)
+              }}
+            />
+          ) : (
+            <>
+              {QUICK_BLOCK_TYPES.map((bt) => (
+                <button
+                  key={bt.type}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { void handleInsertNewBlock(bt.type) }}
+                  style={{
+                    ...overlayIconBtn,
+                    background: 'var(--ivory-desk, #EFE9DF)',
+                    color: 'var(--ivory-ink, #1C1917)',
+                    fontWeight: 500,
+                    padding: '4px 9px',
+                  }}
+                >
+                  {bt.icon} {blockTypeLabel(bt.type, isDe)}
+                </button>
+              ))}
+              {fundusAvailable && (
+                <button
+                  type="button"
+                  data-testid="galley-paper-from-fundus-btn"
+                  disabled={busy}
+                  onClick={() => setSpotlightMode(true)}
+                  style={{
+                    ...overlayIconBtn,
+                    background: 'rgba(61, 107, 79, 0.12)',
+                    borderColor: '#3D6B4F',
+                    color: '#3D6B4F',
+                    fontWeight: 600,
+                    padding: '4px 9px',
+                  }}
+                >
+                  🏛 {isDe ? 'Aus Fundus…' : 'From Library…'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInsertPickerAnchor(null)}
+                style={{ ...overlayIconBtn, padding: '4px 8px' }}
+              >
+                ✕
+              </button>
+            </>
+          )}
         </div>
       )}
 

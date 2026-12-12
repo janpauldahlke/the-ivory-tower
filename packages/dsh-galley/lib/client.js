@@ -41,7 +41,7 @@ var TAB_KIND = "galley";
 var TAB_TITLE = "Galley";
 
 // src/client/GalleyBody.tsx
-var import_react4 = require("react");
+var import_react5 = require("react");
 
 // src/client/BlockTray.tsx
 var import_react2 = require("react");
@@ -2372,8 +2372,589 @@ function BlockTray(props) {
 }
 
 // src/client/ProofView.tsx
+var import_react4 = require("react");
+
+// src/client/FundusSpotlight.tsx
 var import_react3 = require("react");
 var import_jsx_runtime3 = require("react/jsx-runtime");
+var SPOTLIGHT_LIMIT = 6;
+var cachedFundusAvailable = null;
+async function probeFundusAvailable() {
+  if (cachedFundusAvailable !== null) return cachedFundusAvailable;
+  try {
+    const res = await fetch("/api/fundus/health");
+    if (!res.ok) {
+      cachedFundusAvailable = false;
+      return false;
+    }
+    const json = await res.json().catch(() => null);
+    cachedFundusAvailable = Boolean(json?.ok);
+    return cachedFundusAvailable;
+  } catch {
+    cachedFundusAvailable = false;
+    return false;
+  }
+}
+function shortKindLabel(sourceKind, isDe) {
+  switch (String(sourceKind || "").toLowerCase()) {
+    case "pdf":
+      return "PDF";
+    case "docx":
+      return "DOCX";
+    case "odt":
+      return "ODT";
+    case "web-mission":
+      return "Web";
+    case "media":
+      return isDe ? "Bild" : "Img";
+    case "markdown":
+      return "MD";
+    default:
+      return isDe ? "Text" : "Note";
+  }
+}
+function truncateText(raw, max = 115) {
+  const clean = String(raw || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max * 0.55 ? cut.slice(0, sp) : cut).trim()}\u2026`;
+}
+var smallBtn2 = {
+  border: "1px solid var(--ivory-line, #E3DCD0)",
+  background: "var(--ivory-desk, #EFE9DF)",
+  color: "var(--ivory-ink, #1C1917)",
+  borderRadius: 6,
+  padding: "3px 7px",
+  fontSize: 11,
+  fontWeight: 500,
+  cursor: "pointer",
+  lineHeight: 1.3,
+  whiteSpace: "nowrap"
+};
+var insertBtn = {
+  ...smallBtn2,
+  background: "#3D6B4F",
+  borderColor: "#3D6B4F",
+  color: "#FAF7F2",
+  fontWeight: 600
+};
+function FundusSpotlight(props) {
+  const {
+    isDe,
+    cwd,
+    sessionId,
+    packetId,
+    sheetId,
+    onBack,
+    onClose,
+    onOpenFundus,
+    onInserted
+  } = props;
+  const [query, setQuery] = (0, import_react3.useState)("");
+  const [typeFilter, setTypeFilter] = (0, import_react3.useState)("all");
+  const [items, setItems] = (0, import_react3.useState)([]);
+  const [totalMatches, setTotalMatches] = (0, import_react3.useState)(0);
+  const [loading, setLoading] = (0, import_react3.useState)(false);
+  const [insertingKey, setInsertingKey] = (0, import_react3.useState)(null);
+  const [errorMsg, setErrorMsg] = (0, import_react3.useState)(null);
+  const [expandedSourceId, setExpandedSourceId] = (0, import_react3.useState)(null);
+  const [expandedPassages, setExpandedPassages] = (0, import_react3.useState)({});
+  const [loadingSourceId, setLoadingSourceId] = (0, import_react3.useState)(null);
+  const inputRef = (0, import_react3.useRef)(null);
+  const timerRef = (0, import_react3.useRef)(null);
+  (0, import_react3.useEffect)(() => {
+    inputRef.current?.focus();
+  }, []);
+  (0, import_react3.useEffect)(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    let cancelled = false;
+    timerRef.current = setTimeout(() => {
+      setLoading(true);
+      setErrorMsg(null);
+      const qs = new URLSearchParams();
+      if (query.trim()) qs.set("q", query.trim());
+      if (typeFilter !== "all") qs.set("type", typeFilter);
+      qs.set("limit", String(SPOTLIGHT_LIMIT));
+      fetch(`/api/fundus/library?${qs.toString()}`).then((res) => res.ok ? res.json() : null).then((json) => {
+        if (cancelled) return;
+        const next = Array.isArray(json?.items) ? json.items : [];
+        setItems(next);
+        setTotalMatches(typeof json?.totalMatches === "number" ? json.totalMatches : next.length);
+      }).catch(() => {
+        if (!cancelled) {
+          setItems([]);
+          setTotalMatches(0);
+        }
+      }).finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [query, typeFilter]);
+  const toggleExpandSource = async (item) => {
+    if (expandedSourceId === item.sourceId) {
+      setExpandedSourceId(null);
+      return;
+    }
+    setExpandedSourceId(item.sourceId);
+    if (expandedPassages[item.sourceId] || item.matchedPassages && item.matchedPassages.length > 0) {
+      return;
+    }
+    setLoadingSourceId(item.sourceId);
+    try {
+      const res = await fetch(
+        `/api/fundus/item?id=${encodeURIComponent(item.sourceId)}&includePassages=1`
+      );
+      if (res.ok) {
+        const json = await res.json();
+        setExpandedPassages((prev) => ({
+          ...prev,
+          [item.sourceId]: Array.isArray(json.passages) ? json.passages.slice(0, 6) : []
+        }));
+      }
+    } catch {
+      setExpandedPassages((prev) => ({ ...prev, [item.sourceId]: [] }));
+    } finally {
+      setLoadingSourceId(null);
+    }
+  };
+  const handleInsertPassage = async (passageId) => {
+    setInsertingKey(passageId);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/fundus/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          op: "insert_passage",
+          passageId,
+          sheetId,
+          ...packetId ? { packetId } : {},
+          ...cwd ? { cwd } : {},
+          ...sessionId ? { sessionId } : {}
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        setErrorMsg(json.message || `HTTP ${res.status}`);
+        return;
+      }
+      await onInserted(json.blockId ?? null);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Insert failed");
+    } finally {
+      setInsertingKey(null);
+    }
+  };
+  const handleInsertMedia = async (sourceId) => {
+    setInsertingKey(sourceId);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/fundus/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          op: "stage_media",
+          sourceId,
+          insertBlock: true,
+          sheetId,
+          ...packetId ? { packetId } : {},
+          ...cwd ? { cwd } : {},
+          ...sessionId ? { sessionId } : {}
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        setErrorMsg(json.message || `HTTP ${res.status}`);
+        return;
+      }
+      await onInserted(json.insertedBlockId ?? null);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Insert failed");
+    } finally {
+      setInsertingKey(null);
+    }
+  };
+  const pills = [
+    ["all", isDe ? "Alle" : "All"],
+    ["documents", isDe ? "Dokumente" : "Docs"],
+    ["images", isDe ? "Bilder" : "Images"]
+  ];
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    "div",
+    {
+      "data-testid": "galley-fundus-spotlight",
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 7,
+        width: "min(420px, calc(100vw - 48px))"
+      },
+      onKeyDown: (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onClose();
+        }
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 5 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              type: "button",
+              title: isDe ? "Zur\xFCck zu Blocktypen" : "Back to block types",
+              onClick: onBack,
+              style: { ...smallBtn2, padding: "4px 7px" },
+              children: "\u2190"
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "input",
+            {
+              ref: inputRef,
+              type: "text",
+              "data-testid": "galley-spotlight-search",
+              value: query,
+              placeholder: isDe ? "Im Fundus suchen (z. B. Marx, Rhein)\u2026" : "Search library\u2026",
+              onChange: (e) => setQuery(e.target.value),
+              style: {
+                flex: 1,
+                minWidth: 0,
+                border: "1px solid var(--ivory-line-strong, #CFC6B8)",
+                borderRadius: 6,
+                padding: "5px 8px",
+                fontSize: 12,
+                background: "var(--ivory-surface, #FFFFFF)",
+                color: "var(--ivory-ink, #1C1917)",
+                outline: "none"
+              }
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              type: "button",
+              onClick: onClose,
+              title: isDe ? "Schlie\xDFen" : "Close",
+              style: { ...smallBtn2, padding: "4px 7px" },
+              children: "\u2715"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { display: "inline-flex", gap: 4 }, children: pills.map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "button",
+            {
+              type: "button",
+              onClick: () => setTypeFilter(id),
+              style: {
+                ...smallBtn2,
+                padding: "2px 7px",
+                ...typeFilter === id ? { background: "#3D6B4F", borderColor: "#3D6B4F", color: "#FAF7F2" } : {}
+              },
+              children: label
+            },
+            id
+          )) }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 10.5, color: "var(--ivory-ink-muted, #57534E)" }, children: loading ? isDe ? "Suche\u2026" : "Searching\u2026" : totalMatches > items.length ? isDe ? `Top ${items.length} von ${totalMatches}` : `Top ${items.length} of ${totalMatches}` : `${items.length}` })
+        ] }),
+        errorMsg ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          "div",
+          {
+            style: {
+              fontSize: 11,
+              color: "#B3402A",
+              background: "var(--ivory-correction-soft, #F7EAE6)",
+              padding: "4px 7px",
+              borderRadius: 5
+            },
+            children: errorMsg
+          }
+        ) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          "div",
+          {
+            style: {
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+              maxHeight: 270,
+              overflowY: "auto",
+              paddingRight: 2
+            },
+            children: [
+              !loading && items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "div",
+                {
+                  style: {
+                    padding: "14px 8px",
+                    textAlign: "center",
+                    fontSize: 11.5,
+                    color: "var(--ivory-ink-muted, #57534E)"
+                  },
+                  children: isDe ? "Keine passenden Eintr\xE4ge gefunden." : "No matching library items found."
+                }
+              ) : null,
+              items.map((item) => {
+                const isMedia = item.kind === "media";
+                const isExpanded = expandedSourceId === item.sourceId;
+                const topMatch = item.matchedPassages?.[0];
+                const passagesToShow = item.matchedPassages && item.matchedPassages.length > 0 ? item.matchedPassages.slice(0, 4).map((p) => ({
+                  id: p.id,
+                  label: p.sectionHeading || p.locator || "\u2014",
+                  text: p.snippet
+                })) : (expandedPassages[item.sourceId] ?? []).map((p) => ({
+                  id: p.id,
+                  label: p.sectionHeading || `#${p.ordinal + 1}`,
+                  text: p.text
+                }));
+                return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                  "div",
+                  {
+                    style: {
+                      border: "1px solid var(--ivory-line, #E3DCD0)",
+                      borderRadius: 7,
+                      padding: "6px 8px",
+                      background: "var(--ivory-surface, #FFFFFF)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 5
+                    },
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                        "div",
+                        {
+                          style: {
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 7,
+                            cursor: isMedia ? "default" : "pointer"
+                          },
+                          onClick: () => {
+                            if (!isMedia) void toggleExpandSource(item);
+                          },
+                          children: [
+                            isMedia ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                              "img",
+                              {
+                                src: `/api/fundus/blob?sourceId=${encodeURIComponent(item.sourceId)}`,
+                                alt: item.title,
+                                style: {
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: 4,
+                                  objectFit: "cover",
+                                  background: "var(--ivory-desk, #EFE9DF)",
+                                  flexShrink: 0
+                                }
+                              }
+                            ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                              "span",
+                              {
+                                style: {
+                                  fontSize: 9.5,
+                                  fontWeight: 700,
+                                  padding: "1px 5px",
+                                  borderRadius: 4,
+                                  background: "var(--ivory-desk, #EFE9DF)",
+                                  border: "1px solid var(--ivory-line, #E3DCD0)",
+                                  color: "var(--ivory-ink-muted, #57534E)",
+                                  flexShrink: 0
+                                },
+                                children: shortKindLabel(item.sourceKind, isDe)
+                              }
+                            ),
+                            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { minWidth: 0, flex: 1 }, children: [
+                              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "div",
+                                {
+                                  style: {
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: "var(--ivory-ink, #1C1917)",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap"
+                                  },
+                                  title: item.title,
+                                  children: item.title
+                                }
+                              ),
+                              item.snippet ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "div",
+                                {
+                                  style: {
+                                    fontSize: 11,
+                                    color: "var(--ivory-ink-muted, #57534E)",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap"
+                                  },
+                                  children: truncateText(item.snippet, 90)
+                                }
+                              ) : null
+                            ] }),
+                            isMedia ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                              "button",
+                              {
+                                type: "button",
+                                "data-testid": `galley-spotlight-insert-${item.sourceId}`,
+                                disabled: insertingKey !== null,
+                                onClick: (e) => {
+                                  e.stopPropagation();
+                                  void handleInsertMedia(item.sourceId);
+                                },
+                                style: insertBtn,
+                                children: insertingKey === item.sourceId ? "\u2026" : isDe ? "+ Einf\xFCgen" : "+ Insert"
+                              }
+                            ) : topMatch ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "inline-flex", gap: 4, flexShrink: 0 }, children: [
+                              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "button",
+                                {
+                                  type: "button",
+                                  "data-testid": `galley-spotlight-insert-${topMatch.id}`,
+                                  disabled: insertingKey !== null,
+                                  onClick: (e) => {
+                                    e.stopPropagation();
+                                    void handleInsertPassage(topMatch.id);
+                                  },
+                                  style: insertBtn,
+                                  children: insertingKey === topMatch.id ? "\u2026" : isDe ? "+ Einf\xFCgen" : "+ Insert"
+                                }
+                              ),
+                              (item.matchCount ?? 0) > 1 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                "button",
+                                {
+                                  type: "button",
+                                  onClick: (e) => {
+                                    e.stopPropagation();
+                                    void toggleExpandSource(item);
+                                  },
+                                  style: smallBtn2,
+                                  title: isDe ? "Weitere Stellen zeigen" : "Show more matches",
+                                  children: isExpanded ? "\u25B4" : `+${(item.matchCount ?? 1) - 1}`
+                                }
+                              ) : null
+                            ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                              "button",
+                              {
+                                type: "button",
+                                onClick: (e) => {
+                                  e.stopPropagation();
+                                  void toggleExpandSource(item);
+                                },
+                                style: smallBtn2,
+                                children: isExpanded ? "\u25B4" : isDe ? "Stellen \u25BE" : "Quotes \u25BE"
+                              }
+                            )
+                          ]
+                        }
+                      ),
+                      !isMedia && isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "div",
+                        {
+                          style: {
+                            borderTop: "1px solid var(--ivory-line, #E3DCD0)",
+                            paddingTop: 5,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4
+                          },
+                          children: loadingSourceId === item.sourceId ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, color: "var(--ivory-ink-muted, #57534E)" }, children: isDe ? "L\xE4dt Abschnitte\u2026" : "Loading passages\u2026" }) : passagesToShow.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, color: "var(--ivory-ink-muted, #57534E)" }, children: isDe ? "Keine Textabschnitte." : "No text passages." }) : passagesToShow.map((p) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                            "div",
+                            {
+                              style: {
+                                display: "flex",
+                                alignItems: "flex-start",
+                                gap: 6,
+                                padding: "4px 6px",
+                                borderRadius: 5,
+                                background: "var(--ivory-desk, #EFE9DF)"
+                              },
+                              children: [
+                                /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { flex: 1, minWidth: 0, fontSize: 11, lineHeight: 1.35 }, children: [
+                                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                    "span",
+                                    {
+                                      style: {
+                                        fontWeight: 600,
+                                        color: "var(--ivory-ink-muted, #57534E)",
+                                        marginRight: 5
+                                      },
+                                      children: p.label
+                                    }
+                                  ),
+                                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { color: "var(--ivory-ink, #1C1917)" }, children: truncateText(p.text, 120) })
+                                ] }),
+                                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    "data-testid": `galley-spotlight-insert-${p.id}`,
+                                    disabled: insertingKey !== null,
+                                    onClick: () => void handleInsertPassage(p.id),
+                                    style: { ...insertBtn, padding: "2px 6px", fontSize: 10.5 },
+                                    children: insertingKey === p.id ? "\u2026" : "+"
+                                  }
+                                )
+                              ]
+                            },
+                            p.id
+                          ))
+                        }
+                      ) : null
+                    ]
+                  },
+                  item.sourceId
+                );
+              })
+            ]
+          }
+        ),
+        onOpenFundus ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          "div",
+          {
+            style: {
+              display: "flex",
+              justifyContent: "flex-end",
+              paddingTop: 3,
+              borderTop: "1px solid var(--ivory-line, #E3DCD0)"
+            },
+            children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+              "button",
+              {
+                type: "button",
+                "data-testid": "galley-spotlight-open-fundus",
+                onClick: () => {
+                  onClose();
+                  onOpenFundus();
+                },
+                style: {
+                  ...smallBtn2,
+                  background: "transparent",
+                  borderColor: "transparent",
+                  color: "#3D6B4F",
+                  fontWeight: 600,
+                  padding: "2px 4px"
+                },
+                children: isDe ? "\u{1F3DB} Ganzen Fundus \xF6ffnen \u2192" : "\u{1F3DB} Open full Library \u2192"
+              }
+            )
+          }
+        ) : null
+      ]
+    }
+  );
+}
+
+// src/client/ProofView.tsx
+var import_jsx_runtime4 = require("react/jsx-runtime");
 function blockTypeLabel(type, isDe) {
   if (isDe) {
     switch (type) {
@@ -2491,27 +3072,47 @@ function ProofView(props) {
     onResolveAnnotation,
     onUnresolveAnnotation,
     onReferenceInChat,
-    onDirtyChange
+    onDirtyChange,
+    cwd,
+    sessionId,
+    packetId,
+    onAfterExternalInsert,
+    onOpenFundus
   } = props;
   const ui = getGalleyStrings(locale).ui;
   const isDe = locale === "de";
-  const [zoom, setZoom] = (0, import_react3.useState)("fit");
-  const [renamingSheet, setRenamingSheet] = (0, import_react3.useState)(false);
-  const [sheetTitleDraft, setSheetTitleDraft] = (0, import_react3.useState)("");
-  const [hoveredBlockId, setHoveredBlockId] = (0, import_react3.useState)(null);
-  const [hoveredGapKey, setHoveredGapKey] = (0, import_react3.useState)(null);
-  const [overlayBlockId, setOverlayBlockId] = (0, import_react3.useState)(null);
-  const [overlayFocusNonce, setOverlayFocusNonce] = (0, import_react3.useState)(0);
-  const [sheetMenuOpen, setSheetMenuOpen] = (0, import_react3.useState)(false);
-  const [insertPickerAnchor, setInsertPickerAnchor] = (0, import_react3.useState)(null);
+  const [zoom, setZoom] = (0, import_react4.useState)("fit");
+  const [renamingSheet, setRenamingSheet] = (0, import_react4.useState)(false);
+  const [sheetTitleDraft, setSheetTitleDraft] = (0, import_react4.useState)("");
+  const [hoveredBlockId, setHoveredBlockId] = (0, import_react4.useState)(null);
+  const [hoveredGapKey, setHoveredGapKey] = (0, import_react4.useState)(null);
+  const [overlayBlockId, setOverlayBlockId] = (0, import_react4.useState)(null);
+  const [overlayFocusNonce, setOverlayFocusNonce] = (0, import_react4.useState)(0);
+  const [sheetMenuOpen, setSheetMenuOpen] = (0, import_react4.useState)(false);
+  const [insertPickerAnchor, setInsertPickerAnchor] = (0, import_react4.useState)(null);
+  const [spotlightMode, setSpotlightMode] = (0, import_react4.useState)(false);
+  const [fundusAvailable, setFundusAvailable] = (0, import_react4.useState)(false);
+  (0, import_react4.useEffect)(() => {
+    if (!insertPickerAnchor) {
+      setSpotlightMode(false);
+      return;
+    }
+    let cancelled = false;
+    void probeFundusAvailable().then((ok) => {
+      if (!cancelled) setFundusAvailable(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [insertPickerAnchor]);
   const activeSheet = sheets.find((s) => s.id === selectedSheetId) ?? sheets[0];
   const activeProof = proofs.find((p) => p.sheetId === activeSheet?.id);
-  (0, import_react3.useEffect)(() => {
+  (0, import_react4.useEffect)(() => {
     if (!overlayBlockId) return;
     const exists = activeSheet?.blocks.some((b) => b.id === overlayBlockId);
     if (!exists) setOverlayBlockId(null);
   }, [activeSheet, overlayBlockId]);
-  (0, import_react3.useEffect)(() => {
+  (0, import_react4.useEffect)(() => {
     if (!overlayBlockId || typeof window === "undefined") return;
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
@@ -2521,14 +3122,14 @@ function ProofView(props) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [overlayBlockId]);
-  const openAnnotatedBlockIds = (0, import_react3.useMemo)(() => {
+  const openAnnotatedBlockIds = (0, import_react4.useMemo)(() => {
     const ids = /* @__PURE__ */ new Set();
     for (const ann of activeSheet?.annotations ?? []) {
       if (!ann.resolved) ids.add(ann.blockId);
     }
     return ids;
   }, [activeSheet]);
-  const pendingProposalsByBlock = (0, import_react3.useMemo)(() => {
+  const pendingProposalsByBlock = (0, import_react4.useMemo)(() => {
     const map = /* @__PURE__ */ new Map();
     for (const prop of proposals ?? []) {
       if (prop.status !== "pending") continue;
@@ -2538,7 +3139,7 @@ function ProofView(props) {
     }
     return map;
   }, [proposals]);
-  const decodedPages = (0, import_react3.useMemo)(() => {
+  const decodedPages = (0, import_react4.useMemo)(() => {
     if (!activeProof?.svgPages) return [];
     return activeProof.svgPages.map((uri) => decodeSvgDataUri(uri));
   }, [activeProof]);
@@ -2549,11 +3150,11 @@ function ProofView(props) {
   const overlayBlockIndex = overlayBlock ? activeSheet?.blocks.findIndex((b) => b.id === overlayBlock.id) ?? -1 : -1;
   const overlayProposals = overlayBlock ? pendingProposalsByBlock.get(overlayBlock.id) ?? [] : [];
   const overlayAnnotations = overlayBlock ? (activeSheet?.annotations ?? []).filter((a) => a.blockId === overlayBlock.id) : [];
-  const allSheetBlockIds = (0, import_react3.useMemo)(
+  const allSheetBlockIds = (0, import_react4.useMemo)(
     () => (activeSheet?.blocks ?? []).map((b) => b.id),
     [activeSheet]
   );
-  const onPaperWheel = (0, import_react3.useCallback)((e) => {
+  const onPaperWheel = (0, import_react4.useCallback)((e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY));
@@ -2596,9 +3197,9 @@ function ProofView(props) {
     { type: "answer", icon: "\u2713" },
     { type: "header", icon: "\u25A4" }
   ];
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { position: "relative", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { ...sheetStripStyle, position: "relative" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { position: "relative", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { ...sheetStripStyle, position: "relative" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "div",
         {
           style: {
@@ -2612,7 +3213,7 @@ function ProofView(props) {
             const pr = proofs.find((p) => p.sheetId === sh.id);
             const hasOverflow = (pr?.overflowLinesOnLastPage ?? 0) > 0;
             const active = sh.id === activeSheet?.id;
-            return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
               "button",
               {
                 type: "button",
@@ -2633,19 +3234,19 @@ function ProofView(props) {
                 children: [
                   sh.title,
                   " ",
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { opacity: 0.62, fontWeight: 400 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.62, fontWeight: 400 }, children: [
                     "(",
                     pr?.pages ?? 0,
                     isDe ? " S." : "p",
                     ")"
                   ] }),
-                  hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { color: "#d97706", marginLeft: 4 }, children: "\u26A0" }) : null
+                  hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { color: "#d97706", marginLeft: 4 }, children: "\u26A0" }) : null
                 ]
               },
               sh.id
             );
-          }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "button",
               {
                 type: "button",
@@ -2663,7 +3264,7 @@ function ProofView(props) {
                 children: "\u2039"
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
               "button",
               {
                 type: "button",
@@ -2677,8 +3278,8 @@ function ProofView(props) {
                   maxWidth: 340
                 },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: activeSheet?.title ?? ui.sheet }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { opacity: 0.65, fontWeight: 400, fontSize: 10 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: activeSheet?.title ?? ui.sheet }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.65, fontWeight: 400, fontSize: 10 }, children: [
                     activeSheetIndex + 1,
                     "/",
                     sheets.length,
@@ -2686,11 +3287,11 @@ function ProofView(props) {
                     activeProof?.pages ?? 0,
                     isDe ? " S." : "p"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { opacity: 0.7 }, children: sheetMenuOpen ? "\u25B4" : "\u25BE" })
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { opacity: 0.7 }, children: sheetMenuOpen ? "\u25B4" : "\u25BE" })
                 ]
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "button",
               {
                 type: "button",
@@ -2715,7 +3316,7 @@ function ProofView(props) {
           ] })
         }
       ),
-      sheetMenuOpen && sheets.length > 3 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      sheetMenuOpen && sheets.length > 3 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         "div",
         {
           "data-testid": "galley-sheet-dropdown-menu",
@@ -2741,7 +3342,7 @@ function ProofView(props) {
             const pr = proofs.find((p) => p.sheetId === sh.id);
             const hasOverflow = (pr?.overflowLinesOnLastPage ?? 0) > 0;
             const active = sh.id === activeSheet?.id;
-            return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
               "button",
               {
                 type: "button",
@@ -2769,18 +3370,18 @@ function ProofView(props) {
                   cursor: "pointer"
                 },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { opacity: 0.55, marginRight: 6 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.55, marginRight: 6 }, children: [
                       i + 1,
                       "."
                     ] }),
                     sh.title
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { fontSize: 11, opacity: 0.7, flexShrink: 0 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { fontSize: 11, opacity: 0.7, flexShrink: 0 }, children: [
                     pr?.pages ?? 0,
                     " ",
                     isDe ? "S." : "p",
-                    hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { color: "#d97706", marginLeft: 4 }, children: "\u26A0" }) : null
+                    hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { color: "#d97706", marginLeft: 4 }, children: "\u26A0" }) : null
                   ] })
                 ]
               },
@@ -2789,8 +3390,8 @@ function ProofView(props) {
           })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }, children: activeSheet && renamingSheet ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }, children: activeSheet && renamingSheet ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "input",
           {
             "aria-label": ui.renameSheet,
@@ -2816,7 +3417,7 @@ function ProofView(props) {
             }
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
             type: "button",
@@ -2830,8 +3431,8 @@ function ProofView(props) {
             children: "\u2713"
           }
         )
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
             type: "button",
@@ -2843,7 +3444,7 @@ function ProofView(props) {
             children: ui.addSheet
           }
         ),
-        activeSheet && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        activeSheet && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
             type: "button",
@@ -2856,7 +3457,7 @@ function ProofView(props) {
             children: "\u270E"
           }
         ),
-        activeSheet && sheets.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+        activeSheet && sheets.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "button",
           {
             type: "button",
@@ -2870,7 +3471,7 @@ function ProofView(props) {
         )
       ] }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
       "div",
       {
         "data-testid": "galley-proof-scroll",
@@ -2893,7 +3494,7 @@ function ProofView(props) {
           scrollBehavior: "smooth"
         },
         children: [
-          activeProof?.compileError && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          activeProof?.compileError && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
             "div",
             {
               "data-testid": "galley-compile-error",
@@ -2908,12 +3509,12 @@ function ProofView(props) {
                 fontSize: 12
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { fontWeight: 700, color: "#B3402A", marginBottom: 4 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontWeight: 700, color: "#B3402A", marginBottom: 4 }, children: [
                   "Typst compile error \xB7 ",
                   activeSheet?.title ?? selectedSheetId
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("code", { style: { display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 11 }, children: activeProof.compileError.message }),
-                activeProof.compileError.blockId && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("code", { style: { display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 11 }, children: activeProof.compileError.message }),
+                activeProof.compileError.blockId && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
@@ -2925,7 +3526,7 @@ function ProofView(props) {
               ]
             }
           ),
-          !activeProof?.compileError && decodedPages.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { opacity: 0.65, fontSize: 12, padding: 28 }, children: isDe ? "Noch kein Fahnenabzug vorhanden." : "No galley proof available." }),
+          !activeProof?.compileError && decodedPages.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { opacity: 0.65, fontSize: 12, padding: 28 }, children: isDe ? "Noch kein Fahnenabzug vorhanden." : "No galley proof available." }),
           decodedPages.map((svgMarkup, idx) => {
             const total = activeProof?.pages ?? decodedPages.length;
             const dims = activeProof?.perPage?.[idx] ?? { wPt: 595, hPt: 842 };
@@ -2936,7 +3537,7 @@ function ProofView(props) {
             const isFocusedPage = selectedBlockPage === idx;
             const pageHitBands = (activeProof?.hitBands ?? []).filter((b) => b.pageIndex === idx);
             const widthStyle = paperPageWidthStyle(zoom, baseMaxWidth);
-            return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
               "div",
               {
                 "data-testid": `galley-proof-page-${idx + 1}`,
@@ -2947,7 +3548,7 @@ function ProofView(props) {
                   gap: 5
                 },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                     "div",
                     {
                       style: {
@@ -2960,7 +3561,7 @@ function ProofView(props) {
                         border: overflowText ? "1.5px solid #d97706" : "1px solid rgba(28,25,23,0.08)"
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { dangerouslySetInnerHTML: { __html: svgMarkup } }),
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { dangerouslySetInnerHTML: { __html: svgMarkup } }),
                         pageHitBands.map((band) => {
                           const { topPct, heightPct } = hitBandToPercentRect(band, dims.hPt);
                           const isHovered = hoveredBlockId === band.blockId;
@@ -2968,7 +3569,7 @@ function ProofView(props) {
                           const hasOpenNote = openAnnotatedBlockIds.has(band.blockId);
                           const blockProposals = pendingProposalsByBlock.get(band.blockId) ?? [];
                           const hasProposal = blockProposals.length > 0;
-                          return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                          return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                             "button",
                             {
                               type: "button",
@@ -2994,7 +3595,7 @@ function ProofView(props) {
                                 transition: "background 110ms ease, border-color 110ms ease"
                               },
                               children: [
-                                hasOpenNote && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                                hasOpenNote && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                                   "span",
                                   {
                                     "data-testid": `galley-hitband-pin-${band.blockId}`,
@@ -3017,7 +3618,7 @@ function ProofView(props) {
                                     ]
                                   }
                                 ),
-                                hasProposal && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                                hasProposal && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                                   "span",
                                   {
                                     style: {
@@ -3040,7 +3641,7 @@ function ProofView(props) {
                                     ]
                                   }
                                 ),
-                                !hasProposal && (isHovered || isSelected) && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                                !hasProposal && (isHovered || isSelected) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                                   "span",
                                   {
                                     style: {
@@ -3069,7 +3670,7 @@ function ProofView(props) {
                         }),
                         onInsertBlock && computeInsertGaps(pageHitBands, dims.hPt, idx === 0).map((gap) => {
                           const isGapActive = insertPickerAnchor?.kind === gap.kind && insertPickerAnchor.blockId === gap.blockId || hoveredGapKey === gap.key;
-                          return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                          return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                             "button",
                             {
                               type: "button",
@@ -3105,7 +3706,7 @@ function ProofView(props) {
                                 transition: "opacity 120ms ease"
                               },
                               children: [
-                                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                                   "span",
                                   {
                                     "aria-hidden": "true",
@@ -3119,7 +3720,7 @@ function ProofView(props) {
                                     }
                                   }
                                 ),
-                                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                                   "span",
                                   {
                                     "aria-hidden": "true",
@@ -3150,7 +3751,7 @@ function ProofView(props) {
                       ]
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "div",
                     {
                       style: {
@@ -3164,7 +3765,7 @@ function ProofView(props) {
                       children: isDe ? `Seite ${idx + 1} von ${total}` : `Page ${idx + 1} of ${total}`
                     }
                   ),
-                  overflowText && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                  overflowText && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                     "div",
                     {
                       "data-testid": "galley-overflow-strip",
@@ -3182,11 +3783,11 @@ function ProofView(props) {
                         gap: 8
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
                           "\u26A0 ",
                           overflowText
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontSize: 11, fontWeight: 400, opacity: 0.9 }, children: ui.overflowHint })
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { fontSize: 11, fontWeight: 400, opacity: 0.9 }, children: ui.overflowHint })
                       ]
                     }
                   )
@@ -3198,7 +3799,7 @@ function ProofView(props) {
         ]
       }
     ),
-    insertPickerAnchor && onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    insertPickerAnchor && onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
       "div",
       {
         "data-testid": "galley-paper-insert-picker",
@@ -3209,19 +3810,37 @@ function ProofView(props) {
           transform: "translateX(-50%)",
           zIndex: 35,
           display: "flex",
-          flexWrap: "wrap",
+          flexWrap: spotlightMode ? "nowrap" : "wrap",
           justifyContent: "center",
           gap: 5,
-          padding: "8px 10px",
+          padding: spotlightMode ? "10px 10px 8px" : "8px 10px",
           borderRadius: 10,
           background: "var(--ivory-paper, #FAF7F2)",
           color: "var(--ivory-ink, #1C1917)",
           border: "1px solid var(--ivory-line-strong, #CFC6B8)",
           boxShadow: "0 10px 28px rgba(28, 25, 23, 0.18)",
-          maxWidth: "min(440px, calc(100% - 24px))"
+          maxWidth: "min(450px, calc(100% - 24px))"
         },
-        children: [
-          QUICK_BLOCK_TYPES.map((bt) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+        children: spotlightMode && activeSheet ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          FundusSpotlight,
+          {
+            isDe,
+            cwd,
+            sessionId,
+            packetId,
+            sheetId: activeSheet.id,
+            onBack: () => setSpotlightMode(false),
+            onClose: () => {
+              setSpotlightMode(false);
+              setInsertPickerAnchor(null);
+            },
+            onOpenFundus,
+            onInserted: async (bid) => {
+              await onAfterExternalInsert?.(bid);
+            }
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+          QUICK_BLOCK_TYPES.map((bt) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
             "button",
             {
               type: "button",
@@ -3244,7 +3863,28 @@ function ProofView(props) {
             },
             bt.type
           )),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          fundusAvailable && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "button",
+            {
+              type: "button",
+              "data-testid": "galley-paper-from-fundus-btn",
+              disabled: busy,
+              onClick: () => setSpotlightMode(true),
+              style: {
+                ...overlayIconBtn,
+                background: "rgba(61, 107, 79, 0.12)",
+                borderColor: "#3D6B4F",
+                color: "#3D6B4F",
+                fontWeight: 600,
+                padding: "4px 9px"
+              },
+              children: [
+                "\u{1F3DB} ",
+                isDe ? "Aus Fundus\u2026" : "From Library\u2026"
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
             "button",
             {
               type: "button",
@@ -3253,10 +3893,10 @@ function ProofView(props) {
               children: "\u2715"
             }
           )
-        ]
+        ] })
       }
     ),
-    !overlayBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    !overlayBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
       "div",
       {
         "data-testid": "galley-floating-controls",
@@ -3280,8 +3920,8 @@ function ProofView(props) {
           maxWidth: "calc(100% - 24px)"
         },
         children: [
-          activeSheet && onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          activeSheet && onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "button",
               {
                 type: "button",
@@ -3299,10 +3939,10 @@ function ProofView(props) {
                 children: ui.addBlock
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } })
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } })
           ] }),
-          activeSheet && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          activeSheet && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "button",
               {
                 type: "button",
@@ -3317,17 +3957,17 @@ function ProofView(props) {
                 children: orientation === "landscape" ? `\u25AD ${ui.landscape}` : `\u25AF ${ui.portrait}`
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } }),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
               "label",
               {
                 style: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--ivory-ink-muted, #57534E)" },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
                     ui.targetLabel,
                     ":"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                     "select",
                     {
                       "aria-label": ui.targetLabel,
@@ -3346,20 +3986,20 @@ function ProofView(props) {
                         padding: "1px 2px"
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.targetUnbounded }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "1", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(1) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "2", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(2) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "3", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(3) }),
-                        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "4", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(4) })
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.targetUnbounded }),
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "1", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(1) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "2", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(2) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "3", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(3) }),
+                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "4", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: ui.pageUnit(4) })
                       ]
                     }
                   )
                 ]
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } })
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { width: 1, height: 14, background: "var(--ivory-line, #E3DCD0)" } })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
             "div",
             {
               "data-testid": "galley-paper-zoom",
@@ -3367,7 +4007,7 @@ function ProofView(props) {
               "aria-label": "Paper zoom",
               style: { display: "inline-flex", gap: 2, alignItems: "center" },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3377,7 +4017,7 @@ function ProofView(props) {
                     children: ui.zoomOut
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3387,7 +4027,7 @@ function ProofView(props) {
                     children: paperZoomLabel(zoom, ui.zoomFit)
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3397,7 +4037,7 @@ function ProofView(props) {
                     children: ui.zoomIn
                   }
                 ),
-                zoom !== "fit" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                zoom !== "fit" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
@@ -3413,7 +4053,7 @@ function ProofView(props) {
         ]
       }
     ),
-    overlayBlock && onCommitPatch && onUploadAsset && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    overlayBlock && onCommitPatch && onUploadAsset && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
       "div",
       {
         "data-testid": "galley-paper-overlay",
@@ -3434,7 +4074,7 @@ function ProofView(props) {
           overflow: "hidden"
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
             "div",
             {
               style: {
@@ -3448,8 +4088,8 @@ function ProofView(props) {
                 fontSize: 12
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "span",
                     {
                       style: {
@@ -3459,7 +4099,7 @@ function ProofView(props) {
                       children: blockTypeLabel(overlayBlock.type, isDe)
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "span",
                     {
                       style: {
@@ -3474,8 +4114,8 @@ function ProofView(props) {
                     }
                   )
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4 }, children: [
-                  onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4 }, children: [
+                  onInsertBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
                       type: "button",
@@ -3488,8 +4128,8 @@ function ProofView(props) {
                       children: "+"
                     }
                   ),
-                  onMoveBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  onMoveBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                       "button",
                       {
                         type: "button",
@@ -3502,7 +4142,7 @@ function ProofView(props) {
                         children: "\u2191"
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                       "button",
                       {
                         type: "button",
@@ -3519,7 +4159,7 @@ function ProofView(props) {
                       }
                     )
                   ] }),
-                  onReferenceInChat && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  onReferenceInChat && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
                       type: "button",
@@ -3529,7 +4169,7 @@ function ProofView(props) {
                       children: "\u{1F4AC}"
                     }
                   ),
-                  onRemoveBlock && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  onRemoveBlock && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
                       type: "button",
@@ -3543,7 +4183,7 @@ function ProofView(props) {
                       children: "\u2715"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                     "button",
                     {
                       type: "button",
@@ -3563,7 +4203,7 @@ function ProofView(props) {
               ]
             }
           ),
-          overlayProposals.length > 0 && onDecideProposal && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          overlayProposals.length > 0 && onDecideProposal && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
             "div",
             {
               style: {
@@ -3575,14 +4215,14 @@ function ProofView(props) {
                 gap: 5,
                 fontSize: 11
               },
-              children: overlayProposals.map((prop) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              children: overlayProposals.map((prop) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                 "div",
                 {
                   style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { fontWeight: 600, color: "#3D6B4F" }, children: isDe ? "KI-\xC4nderungsvorschlag liegt vor" : "Pending AI proposal" }),
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 5 }, children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { fontWeight: 600, color: "#3D6B4F" }, children: isDe ? "KI-\xC4nderungsvorschlag liegt vor" : "Pending AI proposal" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 5 }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                         "button",
                         {
                           type: "button",
@@ -3594,7 +4234,7 @@ function ProofView(props) {
                           children: ui.accept
                         }
                       ),
-                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                         "button",
                         {
                           type: "button",
@@ -3606,7 +4246,7 @@ function ProofView(props) {
                           children: ui.acceptAndPdf
                         }
                       ),
-                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                         "button",
                         {
                           type: "button",
@@ -3625,7 +4265,7 @@ function ProofView(props) {
               ))
             }
           ),
-          overlayAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          overlayAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
             "div",
             {
               "data-testid": "galley-paper-overlay-notes",
@@ -3638,7 +4278,7 @@ function ProofView(props) {
                 gap: 6,
                 fontSize: 11.5
               },
-              children: overlayAnnotations.map((ann) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+              children: overlayAnnotations.map((ann) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                 "div",
                 {
                   style: {
@@ -3649,8 +4289,8 @@ function ProofView(props) {
                     opacity: ann.resolved ? 0.62 : 1
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { minWidth: 0, flex: 1, lineHeight: 1.4 }, children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { minWidth: 0, flex: 1, lineHeight: 1.4 }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
                         "span",
                         {
                           style: {
@@ -3666,10 +4306,10 @@ function ProofView(props) {
                           ]
                         }
                       ),
-                      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { style: { color: "var(--ivory-ink, #1C1917)" }, children: serializeInlines(ann.body) })
+                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { color: "var(--ivory-ink, #1C1917)" }, children: serializeInlines(ann.body) })
                     ] }),
-                    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { style: { display: "flex", gap: 4, flexShrink: 0 }, children: [
-                      !ann.resolved && onResolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, flexShrink: 0 }, children: [
+                      !ann.resolved && onResolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                         "button",
                         {
                           type: "button",
@@ -3681,7 +4321,7 @@ function ProofView(props) {
                           children: isDe ? "\u2713 Erledigt" : "\u2713 Resolve"
                         }
                       ),
-                      ann.resolved && onUnresolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                      ann.resolved && onUnresolveAnnotation && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                         "button",
                         {
                           type: "button",
@@ -3700,7 +4340,7 @@ function ProofView(props) {
               ))
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { overflowY: "auto", padding: "10px 12px" }, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { overflowY: "auto", padding: "10px 12px" }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
             BlockEditor,
             {
               block: overlayBlock,
@@ -3725,7 +4365,7 @@ function ProofView(props) {
 }
 
 // src/client/GalleyBody.tsx
-var import_jsx_runtime4 = require("react/jsx-runtime");
+var import_jsx_runtime5 = require("react/jsx-runtime");
 function useNoopSessions(selector) {
   return selector({ byId: {} });
 }
@@ -3752,7 +4392,7 @@ var headerBtn = {
   transition: "background 120ms ease, border-color 120ms ease"
 };
 function GalleyBody(props = {}) {
-  const { sessionId, useSessions = useNoopSessions } = props;
+  const { sessionId, useSessions = useNoopSessions, onOpenFundus } = props;
   const cleanSessionId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : null;
   const sessionCwd = useSessions((sessions) => {
     if (!cleanSessionId) return null;
@@ -3764,41 +4404,41 @@ function GalleyBody(props = {}) {
     const title = sessions.byId[cleanSessionId]?.title;
     return typeof title === "string" && title.trim() ? title.trim() : null;
   });
-  const rootRef = (0, import_react4.useRef)(null);
-  const [paneWidth, setPaneWidth] = (0, import_react4.useState)(520);
-  const [layoutOverride, setLayoutOverride] = (0, import_react4.useState)(() => readStoredOverride());
-  const [narrowTab, setNarrowTab] = (0, import_react4.useState)("proof");
-  const [health, setHealth] = (0, import_react4.useState)(null);
-  const [payload, setPayload] = (0, import_react4.useState)(null);
-  const [reconnecting, setReconnecting] = (0, import_react4.useState)(false);
-  const [actionError, setActionError] = (0, import_react4.useState)(null);
-  const [statusToast, setStatusToast] = (0, import_react4.useState)(null);
-  const [busy, setBusy] = (0, import_react4.useState)(false);
-  const [selectedSheetId, setSelectedSheetId] = (0, import_react4.useState)("s1");
-  const [selectedBlockId, setSelectedBlockId] = (0, import_react4.useState)(null);
-  const [focusRequest, setFocusRequest] = (0, import_react4.useState)(null);
-  const [colophonDraft, setColophonDraft] = (0, import_react4.useState)("");
-  const [editingCustomColophon, setEditingCustomColophon] = (0, import_react4.useState)(false);
-  const [showMappenDrawer, setShowMappenDrawer] = (0, import_react4.useState)(false);
-  const [renamingPacket, setRenamingPacket] = (0, import_react4.useState)(false);
-  const [packetTitleDraft, setPacketTitleDraft] = (0, import_react4.useState)("");
-  const [newTitleDraft, setNewTitleDraft] = (0, import_react4.useState)("");
-  const [templateSaveDraft, setTemplateSaveDraft] = (0, import_react4.useState)("");
-  const [showTemplateSaveInput, setShowTemplateSaveInput] = (0, import_react4.useState)(false);
-  const [showExportMenu, setShowExportMenu] = (0, import_react4.useState)(false);
-  const [exportedFiles, setExportedFiles] = (0, import_react4.useState)(null);
-  const [showPreflightDetails, setShowPreflightDetails] = (0, import_react4.useState)(false);
-  const [showStructureDrawer, setShowStructureDrawer] = (0, import_react4.useState)(false);
-  const localRevRef = (0, import_react4.useRef)(null);
-  const localPacketIdRef = (0, import_react4.useRef)(null);
-  const postMutationFlagRef = (0, import_react4.useRef)(false);
-  const pollTimerRef = (0, import_react4.useRef)(null);
-  const healthOkRef = (0, import_react4.useRef)(false);
-  (0, import_react4.useEffect)(() => {
+  const rootRef = (0, import_react5.useRef)(null);
+  const [paneWidth, setPaneWidth] = (0, import_react5.useState)(520);
+  const [layoutOverride, setLayoutOverride] = (0, import_react5.useState)(() => readStoredOverride());
+  const [narrowTab, setNarrowTab] = (0, import_react5.useState)("proof");
+  const [health, setHealth] = (0, import_react5.useState)(null);
+  const [payload, setPayload] = (0, import_react5.useState)(null);
+  const [reconnecting, setReconnecting] = (0, import_react5.useState)(false);
+  const [actionError, setActionError] = (0, import_react5.useState)(null);
+  const [statusToast, setStatusToast] = (0, import_react5.useState)(null);
+  const [busy, setBusy] = (0, import_react5.useState)(false);
+  const [selectedSheetId, setSelectedSheetId] = (0, import_react5.useState)("s1");
+  const [selectedBlockId, setSelectedBlockId] = (0, import_react5.useState)(null);
+  const [focusRequest, setFocusRequest] = (0, import_react5.useState)(null);
+  const [colophonDraft, setColophonDraft] = (0, import_react5.useState)("");
+  const [editingCustomColophon, setEditingCustomColophon] = (0, import_react5.useState)(false);
+  const [showMappenDrawer, setShowMappenDrawer] = (0, import_react5.useState)(false);
+  const [renamingPacket, setRenamingPacket] = (0, import_react5.useState)(false);
+  const [packetTitleDraft, setPacketTitleDraft] = (0, import_react5.useState)("");
+  const [newTitleDraft, setNewTitleDraft] = (0, import_react5.useState)("");
+  const [templateSaveDraft, setTemplateSaveDraft] = (0, import_react5.useState)("");
+  const [showTemplateSaveInput, setShowTemplateSaveInput] = (0, import_react5.useState)(false);
+  const [showExportMenu, setShowExportMenu] = (0, import_react5.useState)(false);
+  const [exportedFiles, setExportedFiles] = (0, import_react5.useState)(null);
+  const [showPreflightDetails, setShowPreflightDetails] = (0, import_react5.useState)(false);
+  const [showStructureDrawer, setShowStructureDrawer] = (0, import_react5.useState)(false);
+  const localRevRef = (0, import_react5.useRef)(null);
+  const localPacketIdRef = (0, import_react5.useRef)(null);
+  const postMutationFlagRef = (0, import_react5.useRef)(false);
+  const pollTimerRef = (0, import_react5.useRef)(null);
+  const healthOkRef = (0, import_react5.useRef)(false);
+  (0, import_react5.useEffect)(() => {
     localRevRef.current = null;
     localPacketIdRef.current = null;
   }, [sessionCwd, cleanSessionId]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let rafId = null;
@@ -3827,7 +4467,7 @@ function GalleyBody(props = {}) {
       }
     };
   }, []);
-  const pollOnce = (0, import_react4.useCallback)(async (forceFull = false) => {
+  const pollOnce = (0, import_react5.useCallback)(async (forceFull = false) => {
     try {
       let url = withCwdQuery(STATE_ROUTE, sessionCwd, cleanSessionId);
       if (!cleanSessionId) {
@@ -3865,12 +4505,12 @@ function GalleyBody(props = {}) {
       return { hadError: true, revAdvanced: false };
     }
   }, [sessionCwd, cleanSessionId]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     localRevRef.current = null;
     localPacketIdRef.current = null;
     setPayload(null);
   }, [sessionCwd, cleanSessionId]);
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     let disposed = false;
     const probeHealth = async () => {
       try {
@@ -3931,7 +4571,7 @@ function GalleyBody(props = {}) {
       }
     };
   }, [pollOnce]);
-  const postJsonDetailed = (0, import_react4.useCallback)(
+  const postJsonDetailed = (0, import_react5.useCallback)(
     async (path, body, refreshFull = false) => {
       setBusy(true);
       setActionError(null);
@@ -3968,7 +4608,7 @@ function GalleyBody(props = {}) {
     },
     [pollOnce, sessionCwd, cleanSessionId]
   );
-  const postJson = (0, import_react4.useCallback)(
+  const postJson = (0, import_react5.useCallback)(
     async (path, body, refreshFull = false) => {
       const out = await postJsonDetailed(path, body, refreshFull);
       return out.ok ? out.data : null;
@@ -4003,11 +4643,11 @@ function GalleyBody(props = {}) {
     await postJson(EDIT_ROUTE, { op: "packet-delete", packetId }, true);
   };
   const activeData = payload && payload.activePacket ? payload : null;
-  const activeSheet = (0, import_react4.useMemo)(() => {
+  const activeSheet = (0, import_react5.useMemo)(() => {
     if (!activeData) return null;
     return activeData.sheets.find((s) => s.id === selectedSheetId) ?? activeData.sheets[0] ?? null;
   }, [activeData, selectedSheetId]);
-  const allBlockIds = (0, import_react4.useMemo)(() => {
+  const allBlockIds = (0, import_react5.useMemo)(() => {
     if (!activeData) return [];
     const ids = [];
     for (const s of activeData.sheets) {
@@ -4015,7 +4655,7 @@ function GalleyBody(props = {}) {
     }
     return ids;
   }, [activeData]);
-  const pendingProposalCount = (0, import_react4.useMemo)(() => {
+  const pendingProposalCount = (0, import_react5.useMemo)(() => {
     if (!activeData) return 0;
     let n = 0;
     for (const s of activeData.sheets) {
@@ -4025,10 +4665,10 @@ function GalleyBody(props = {}) {
     }
     return n;
   }, [activeData]);
-  const openSheetAnnotations = (0, import_react4.useMemo)(() => {
+  const openSheetAnnotations = (0, import_react5.useMemo)(() => {
     return (activeSheet?.annotations ?? []).filter((a) => !a.resolved);
   }, [activeSheet]);
-  const activeFooterMode = (0, import_react4.useMemo)(() => {
+  const activeFooterMode = (0, import_react5.useMemo)(() => {
     if (editingCustomColophon) return "custom";
     const c = activeData?.colophon;
     if (!c) return "off";
@@ -4073,7 +4713,7 @@ function GalleyBody(props = {}) {
     return q;
   };
   const activePacketIdForCollapse = activeData?.packetId ?? null;
-  (0, import_react4.useEffect)(() => {
+  (0, import_react5.useEffect)(() => {
     if (!activePacketIdForCollapse) return;
     if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
       try {
@@ -4112,7 +4752,7 @@ function GalleyBody(props = {}) {
     }
   };
   const availableTemplates = payload?.templates ?? [];
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
     "div",
     {
       ref: rootRef,
@@ -4130,7 +4770,7 @@ function GalleyBody(props = {}) {
         boxSizing: "border-box"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             style: {
@@ -4145,9 +4785,9 @@ function GalleyBody(props = {}) {
               fontSize: 12
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
-                activeData && !renamingPacket && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
+                activeData && !renamingPacket && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "span",
                     {
                       title: ui.renamePacketHint,
@@ -4168,7 +4808,7 @@ function GalleyBody(props = {}) {
                       children: activeData.title
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                     "span",
                     {
                       title: `${activeData.packetId} \xB7 ${health?.ok ? health.arm ?? "native" : "offline"}${payload?.cwd ? ` \xB7 ${shortCwdLabel(payload.cwd)}` : ""}`,
@@ -4189,9 +4829,9 @@ function GalleyBody(props = {}) {
                     }
                   )
                 ] }),
-                !activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { style: { fontSize: 13, color: "var(--ivory-ink, inherit)" }, children: isDeUi ? "Setzerei" : "Galley" }),
-                activeData && renamingPacket && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                !activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { style: { fontSize: 13, color: "var(--ivory-ink, inherit)" }, children: isDeUi ? "Setzerei" : "Galley" }),
+                activeData && renamingPacket && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "input",
                     {
                       "aria-label": ui.renamePacketHint,
@@ -4217,7 +4857,7 @@ function GalleyBody(props = {}) {
                       }
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4233,9 +4873,9 @@ function GalleyBody(props = {}) {
                   )
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }, children: [
-                activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }, children: [
+                activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4256,8 +4896,8 @@ function GalleyBody(props = {}) {
                       children: activeData.reviewMode === "review" ? ui.reviewLocked : ui.autoUnlocked
                     }
                   ),
-                  pendingProposalCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  pendingProposalCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                       "button",
                       {
                         type: "button",
@@ -4275,7 +4915,7 @@ function GalleyBody(props = {}) {
                         children: ui.acceptAll(pendingProposalCount)
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                       "button",
                       {
                         type: "button",
@@ -4306,7 +4946,7 @@ function GalleyBody(props = {}) {
                       }
                     )
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4319,7 +4959,7 @@ function GalleyBody(props = {}) {
                       children: "\u21B6"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4333,7 +4973,7 @@ function GalleyBody(props = {}) {
                     }
                   )
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                   "button",
                   {
                     type: "button",
@@ -4348,7 +4988,7 @@ function GalleyBody(props = {}) {
                     ]
                   }
                 ),
-                activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                   "select",
                   {
                     "aria-label": ui.footerLabel,
@@ -4386,15 +5026,15 @@ function GalleyBody(props = {}) {
                       cursor: "pointer"
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "off", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Fu\xDFzeile: Aus" : "Footer: Off" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-reviewed", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "\u2713 KI-gest\xFCtzt & gepr\xFCft" : "\u2713 AI-assisted & reviewed" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "eu-ai-draft", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "KI-Entwurf (Pr\xFCfung offen)" : "AI Draft (unreviewed)" }),
-                      activeFooterMode === "default" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "default", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "dsh-galley" }),
-                      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "custom", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Eigener Text\u2026" : "Custom\u2026" })
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "off", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Fu\xDFzeile: Aus" : "Footer: Off" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "eu-ai-reviewed", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "\u2713 KI-gest\xFCtzt & gepr\xFCft" : "\u2713 AI-assisted & reviewed" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "eu-ai-draft", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "KI-Entwurf (Pr\xFCfung offen)" : "AI Draft (unreviewed)" }),
+                      activeFooterMode === "default" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "default", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: "dsh-galley" }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("option", { value: "custom", style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: isDeUi ? "Eigener Text\u2026" : "Custom\u2026" })
                     ]
                   }
                 ),
-                activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                   "button",
                   {
                     type: "button",
@@ -4413,7 +5053,7 @@ function GalleyBody(props = {}) {
                     ]
                   }
                 ),
-                activeData && activeSheet && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                activeData && activeSheet && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                   "button",
                   {
                     type: "button",
@@ -4439,7 +5079,7 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        reconnecting && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        reconnecting && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "div",
           {
             "data-testid": "galley-reconnecting-strip",
@@ -4454,7 +5094,7 @@ function GalleyBody(props = {}) {
             children: "\u27F3 Reconnecting to host\u2026 (local edits are preserved)"
           }
         ),
-        actionError && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        actionError && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-error-strip",
@@ -4470,12 +5110,12 @@ function GalleyBody(props = {}) {
               gap: 8
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: actionError }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setActionError(null), style: headerBtn, children: "\u2715" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: actionError }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", onClick: () => setActionError(null), style: headerBtn, children: "\u2715" })
             ]
           }
         ),
-        statusToast && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        statusToast && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             style: {
@@ -4489,12 +5129,12 @@ function GalleyBody(props = {}) {
               alignItems: "center"
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: statusToast }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setStatusToast(null), style: headerBtn, children: "\u2715" })
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: statusToast }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", onClick: () => setStatusToast(null), style: headerBtn, children: "\u2715" })
             ]
           }
         ),
-        activeData && activeFooterMode === "custom" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        activeData && activeFooterMode === "custom" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-custom-footer-bar",
@@ -4508,8 +5148,8 @@ function GalleyBody(props = {}) {
               fontSize: 11
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "Custom footer:" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Custom footer:" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                 "input",
                 {
                   "aria-label": "Custom footer disclosure",
@@ -4527,7 +5167,7 @@ function GalleyBody(props = {}) {
                   }
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                 "button",
                 {
                   type: "button",
@@ -4545,7 +5185,7 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        activeData && activeSheet && openSheetAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        activeData && activeSheet && openSheetAnnotations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
           "div",
           {
             style: {
@@ -4558,7 +5198,7 @@ function GalleyBody(props = {}) {
               gap: 8,
               fontSize: 11
             },
-            children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
               "button",
               {
                 type: "button",
@@ -4596,7 +5236,7 @@ function GalleyBody(props = {}) {
             )
           }
         ),
-        activeData && activeData.preflight.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        activeData && activeData.preflight.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-preflight-strip",
@@ -4610,12 +5250,12 @@ function GalleyBody(props = {}) {
               gap: 3
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { fontWeight: 600, color: "#d97706" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { fontWeight: 600, color: "#d97706" }, children: [
                   "\u2691 ",
                   ui.preflightLabel(activeData.preflight.length)
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                   "button",
                   {
                     type: "button",
@@ -4625,16 +5265,16 @@ function GalleyBody(props = {}) {
                   }
                 )
               ] }),
-              showPreflightDetails && activeData.preflight.map((w, idx) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              showPreflightDetails && activeData.preflight.map((w, idx) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                 "div",
                 {
                   style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
                       w.severity === "warn" || w.severity === "error" ? "\u26A0 " : "\u2139 ",
                       w.message
                     ] }),
-                    (w.blockId || w.sheetId) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    (w.blockId || w.sheetId) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                       "button",
                       {
                         type: "button",
@@ -4653,7 +5293,7 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        showMappenDrawer && payload && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        showMappenDrawer && payload && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-mappen-drawer",
@@ -4669,13 +5309,13 @@ function GalleyBody(props = {}) {
               overflowY: "auto"
             },
             children: [
-              activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { fontWeight: 600, fontSize: 11, opacity: 0.8 }, children: [
+              activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { fontWeight: 600, fontSize: 11, opacity: 0.8 }, children: [
                   "Active packet: ",
                   activeData.title
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "inline-flex", gap: 4, flexWrap: "wrap" }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "inline-flex", gap: 4, flexWrap: "wrap" }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4689,7 +5329,7 @@ function GalleyBody(props = {}) {
                       children: "\u270E Rename"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4703,7 +5343,7 @@ function GalleyBody(props = {}) {
                       children: "\u29C9 Duplicate"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4716,7 +5356,7 @@ function GalleyBody(props = {}) {
                       children: "\u2605 Save as Template"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4731,9 +5371,9 @@ function GalleyBody(props = {}) {
                   )
                 ] })
               ] }),
-              activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "input",
                     {
                       type: "checkbox",
@@ -4754,10 +5394,10 @@ function GalleyBody(props = {}) {
                       }
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "Footer colophon" })
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Footer colophon" })
                 ] }),
-                Boolean(activeData.colophon) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                Boolean(activeData.colophon) && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "input",
                     {
                       "aria-label": "Custom colophon text",
@@ -4777,7 +5417,7 @@ function GalleyBody(props = {}) {
                       }
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4796,8 +5436,8 @@ function GalleyBody(props = {}) {
                   )
                 ] })
               ] }),
-              showTemplateSaveInput && activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              showTemplateSaveInput && activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 4 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                   "input",
                   {
                     "aria-label": "Template name",
@@ -4815,7 +5455,7 @@ function GalleyBody(props = {}) {
                     }
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                   "button",
                   {
                     type: "button",
@@ -4837,15 +5477,15 @@ function GalleyBody(props = {}) {
                   }
                 )
               ] }),
-              payload.packets.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 3 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { fontSize: 11, opacity: 0.72 }, children: [
+              payload.packets.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 3 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { fontSize: 11, opacity: 0.72 }, children: [
                   "Packets in workspace (",
                   payload.packets.length,
                   "):"
                 ] }),
                 payload.packets.map((p) => {
                   const isCurrent = activeData?.packetId === p.id;
-                  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                     "div",
                     {
                       style: {
@@ -4858,7 +5498,7 @@ function GalleyBody(props = {}) {
                         background: isCurrent ? "rgba(59,130,246,0.12)" : "transparent"
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                           "button",
                           {
                             type: "button",
@@ -4880,7 +5520,7 @@ function GalleyBody(props = {}) {
                               isCurrent ? "\u25CF " : "\u25CB ",
                               p.title,
                               " ",
-                              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.6, fontSize: 11 }, children: [
+                              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { opacity: 0.6, fontSize: 11 }, children: [
                                 "(",
                                 p.id,
                                 " \xB7 rev ",
@@ -4890,7 +5530,7 @@ function GalleyBody(props = {}) {
                             ]
                           }
                         ),
-                        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                           "button",
                           {
                             type: "button",
@@ -4909,9 +5549,9 @@ function GalleyBody(props = {}) {
                   );
                 })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 5, paddingTop: 4, borderTop: "1px solid rgba(128,128,128,0.18)" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 11, opacity: 0.72 }, children: "Create new packet from template:" }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 5, paddingTop: 4, borderTop: "1px solid rgba(128,128,128,0.18)" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 11, opacity: 0.72 }, children: "Create new packet from template:" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                   "input",
                   {
                     "aria-label": "New packet title",
@@ -4928,8 +5568,8 @@ function GalleyBody(props = {}) {
                     }
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { display: "flex", gap: 5, flexWrap: "wrap" }, children: availableTemplates.map((tpl) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 2 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", gap: 5, flexWrap: "wrap" }, children: availableTemplates.map((tpl) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 2 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -4944,7 +5584,7 @@ function GalleyBody(props = {}) {
                       ]
                     }
                   ),
-                  tpl.source === "workspace" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  tpl.source === "workspace" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -4961,7 +5601,7 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        showExportMenu && activeData && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        showExportMenu && activeData && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             style: {
@@ -4975,8 +5615,8 @@ function GalleyBody(props = {}) {
               fontSize: 11
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "Export format:" }),
-              ["pdf", "docx", "typ", "md", "tex"].map((fmt) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { type: "button", style: headerBtn, onClick: () => {
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "Export format:" }),
+              ["pdf", "docx", "typ", "md", "tex"].map((fmt) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", style: headerBtn, onClick: () => {
                 void handleExport(fmt);
               }, children: [
                 ".",
@@ -4985,7 +5625,7 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        exportedFiles && exportedFiles.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        exportedFiles && exportedFiles.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-export-receipt",
@@ -4999,10 +5639,10 @@ function GalleyBody(props = {}) {
               gap: 4
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { style: { color: "#16a34a" }, children: isDeUi ? "\u2713 Im Kurs-Ordner gespeichert" : "\u2713 Saved in course folder" }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { style: { color: "#16a34a" }, children: isDeUi ? "\u2713 Im Kurs-Ordner gespeichert" : "\u2713 Saved in course folder" }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -5019,18 +5659,18 @@ function GalleyBody(props = {}) {
                       children: isDeUi ? "\u{1F4C2} Im Ordner zeigen" : "\u{1F4C2} Open folder"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", onClick: () => setExportedFiles(null), style: headerBtn, children: "\u2715" })
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", onClick: () => setExportedFiles(null), style: headerBtn, children: "\u2715" })
                 ] })
               ] }),
-              exportedFiles.map((f, idx) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("code", { children: [
+              exportedFiles.map((f, idx) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("code", { children: [
                   f.path,
                   " (",
                   (f.sizeBytes / 1024).toFixed(1),
                   " KB)"
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { display: "inline-flex", gap: 4 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { display: "inline-flex", gap: 4 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -5041,7 +5681,7 @@ function GalleyBody(props = {}) {
                       children: isDeUi ? "Pfad kopieren" : "Copy path"
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "a",
                     {
                       "data-testid": `galley-download-link-${idx}`,
@@ -5061,12 +5701,12 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        !payload && !reconnecting && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { padding: 24, opacity: 0.7, fontSize: 12 }, children: "Loading Galley state\u2026" }),
-        !payload && reconnecting && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { padding: 24, opacity: 0.85, fontSize: 12 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontWeight: 600, marginBottom: 4 }, children: "Galley host unreachable" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { opacity: 0.75 }, children: "Retrying automatically every 2 seconds\u2026" })
+        !payload && !reconnecting && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { padding: 24, opacity: 0.7, fontSize: 12 }, children: "Loading Galley state\u2026" }),
+        !payload && reconnecting && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { padding: 24, opacity: 0.85, fontSize: 12 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontWeight: 600, marginBottom: 4 }, children: "Galley host unreachable" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { opacity: 0.75 }, children: "Retrying automatically every 2 seconds\u2026" })
         ] }),
-        payload && !payload.activePacket && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        payload && !payload.activePacket && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
           "div",
           {
             "data-testid": "galley-empty-state",
@@ -5082,9 +5722,9 @@ function GalleyBody(props = {}) {
               overflowY: "auto"
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontWeight: 700, fontSize: 15 }, children: "Open Packet \xB7 Galley Workbench" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { fontSize: 12, opacity: 0.76, maxWidth: 340 }, children: "Choose a template for block-addressed co-authoring with instant Typst page proofs:" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontWeight: 700, fontSize: 15 }, children: "Open Packet \xB7 Galley Workbench" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { fontSize: 12, opacity: 0.76, maxWidth: 340 }, children: "Choose a template for block-addressed co-authoring with instant Typst page proofs:" }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                 "input",
                 {
                   "aria-label": "Packet title",
@@ -5104,7 +5744,7 @@ function GalleyBody(props = {}) {
                   }
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 6, width: "100%", maxWidth: 320 }, children: availableTemplates.map((tpl) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 6, width: "100%", maxWidth: 320 }, children: availableTemplates.map((tpl) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                 "button",
                 {
                   type: "button",
@@ -5124,10 +5764,10 @@ function GalleyBody(props = {}) {
                 },
                 tpl.id
               )) }),
-              payload.packets.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { marginTop: 8, width: "100%", maxWidth: 320, textAlign: "left", fontSize: 12 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { opacity: 0.7, marginBottom: 4 }, children: "Existing packets in workspace:" }),
-                payload.packets.map((p) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "flex", gap: 4, marginBottom: 4 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              payload.packets.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { marginTop: 8, width: "100%", maxWidth: 320, textAlign: "left", fontSize: 12 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { opacity: 0.7, marginBottom: 4 }, children: "Existing packets in workspace:" }),
+                payload.packets.map((p) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 4, marginBottom: 4 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -5138,7 +5778,7 @@ function GalleyBody(props = {}) {
                       children: [
                         p.title,
                         " ",
-                        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.65 }, children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { style: { opacity: 0.65 }, children: [
                           "(",
                           p.id,
                           " \xB7 rev ",
@@ -5148,7 +5788,7 @@ function GalleyBody(props = {}) {
                       ]
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                     "button",
                     {
                       type: "button",
@@ -5165,8 +5805,8 @@ function GalleyBody(props = {}) {
             ]
           }
         ),
-        activeData && activeSheet && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        activeData && activeSheet && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
             "div",
             {
               style: {
@@ -5174,7 +5814,7 @@ function GalleyBody(props = {}) {
                 minHeight: 0,
                 borderBottom: showStructureDrawer ? "1px solid var(--ivory-line, #E3DCD0)" : void 0
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
                 ProofView,
                 {
                   sheets: activeData.sheets,
@@ -5248,6 +5888,15 @@ function GalleyBody(props = {}) {
                     }
                     return null;
                   },
+                  cwd: sessionCwd || activeData.cwd,
+                  sessionId: cleanSessionId,
+                  packetId: activeData.packetId,
+                  onOpenFundus,
+                  onAfterExternalInsert: async (bid) => {
+                    postMutationFlagRef.current = true;
+                    await pollOnce(true);
+                    if (bid) setSelectedBlockId(bid);
+                  },
                   onDecideProposal: async (proposalId, action, opts) => {
                     const res = await postJson(
                       `${PROPOSAL_ROUTE_PREFIX}/${encodeURIComponent(proposalId)}/decide`,
@@ -5272,7 +5921,7 @@ function GalleyBody(props = {}) {
               )
             }
           ),
-          showStructureDrawer && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { style: { flex: "1 1 42%", minHeight: 0 }, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          showStructureDrawer && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { style: { flex: "1 1 42%", minHeight: 0 }, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
             BlockTray,
             {
               sheet: activeSheet,
@@ -5345,9 +5994,9 @@ function GalleyBody(props = {}) {
 }
 
 // src/client/GalleyIcon.tsx
-var import_jsx_runtime5 = require("react/jsx-runtime");
+var import_jsx_runtime6 = require("react/jsx-runtime");
 function GalleyIcon({ size = 16, className, style }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
     "svg",
     {
       width: size,
@@ -5358,21 +6007,30 @@ function GalleyIcon({ size = 16, className, style }) {
       className,
       style,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("rect", { x: "3.5", y: "2", width: "9", height: "12", rx: "1", stroke: "currentColor" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M5.2 4.5H6", stroke: "currentColor", strokeLinecap: "round" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M5.2 6.8H6", stroke: "currentColor", strokeLinecap: "round" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M5.2 9.1H6", stroke: "currentColor", strokeLinecap: "round" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M7 4.5H11", stroke: "currentColor", strokeLinecap: "round" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M7 6.8H11", stroke: "currentColor", strokeLinecap: "round" }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M7 9.1H10", stroke: "currentColor", strokeLinecap: "round" })
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("rect", { x: "3.5", y: "2", width: "9", height: "12", rx: "1", stroke: "currentColor" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M5.2 4.5H6", stroke: "currentColor", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M5.2 6.8H6", stroke: "currentColor", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M5.2 9.1H6", stroke: "currentColor", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M7 4.5H11", stroke: "currentColor", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M7 6.8H11", stroke: "currentColor", strokeLinecap: "round" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("path", { d: "M7 9.1H10", stroke: "currentColor", strokeLinecap: "round" })
       ]
     }
   );
 }
 
 // src/client/index.tsx
+var import_jsx_runtime7 = require("react/jsx-runtime");
 var name = PLUGIN;
 var inject = ["slots", "sidebarRightTabs"];
+function openFundusTabSafe(ctx) {
+  try {
+    const maybeCtx = ctx;
+    const right = typeof maybeCtx.get === "function" ? maybeCtx.get("sidebarRight") : void 0;
+    right?.openTab?.("fundus", { destination: "sidebar" });
+  } catch {
+  }
+}
 function apply(ctx) {
   const definition = {
     id: TAB_ID,
@@ -5389,9 +6047,10 @@ function apply(ctx) {
     ]
   };
   const disposeType = ctx.sidebarRightTabs.register(definition);
+  const ConnectedGalleyBody = (slotProps = {}) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(GalleyBody, { ...slotProps, onOpenFundus: () => openFundusTabSafe(ctx) });
   const disposeBody = ctx.slots.inject(
     "sidebar.right.pane.tab",
-    () => ctx.slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID }, GalleyBody)
+    () => ctx.slots.register({ name: "sidebar.right.pane.tab", key: TAB_ID }, ConnectedGalleyBody)
   );
   ctx.effect(() => () => {
     disposeBody();

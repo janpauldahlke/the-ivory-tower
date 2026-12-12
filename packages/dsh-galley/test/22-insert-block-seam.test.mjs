@@ -176,4 +176,18 @@ describe('ctx.galley.insertBlock seam (Slice D.2)', () => {
     assert.equal(badProv.ok, false)
     assert.equal(badProv.code, 'INVALID_BLOCK')
   })
+
+  it('ships inline Fundus Spotlight quick-picker + Open full Library link inside client bundle', async () => {
+    const { readFileSync, existsSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const { fileURLToPath } = await import('node:url')
+    const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+    const clientJs = readFileSync(join(pkgRoot, 'lib', 'client.js'), 'utf8')
+    assert.equal(existsSync(join(pkgRoot, 'lib', 'client.css')), false)
+    assert.ok(clientJs.includes('galley-paper-from-fundus-btn'))
+    assert.ok(clientJs.includes('galley-fundus-spotlight'))
+    assert.ok(clientJs.includes('galley-spotlight-open-fundus'))
+    assert.ok(clientJs.includes('/api/fundus/library'))
+    assert.ok(clientJs.includes('insert_passage'))
+  })
 })

@@ -19,6 +19,21 @@ import { GalleyIcon } from './GalleyIcon.tsx'
 export const name = PLUGIN
 export const inject = ['slots', 'sidebarRightTabs']
 
+function openFundusTabSafe(ctx: Context): void {
+  try {
+    const maybeCtx = ctx as unknown as { get?: (k: string) => unknown }
+    const right =
+      typeof maybeCtx.get === 'function'
+        ? (maybeCtx.get('sidebarRight') as {
+            openTab?: (kind: string, opts?: { destination?: string }) => void
+          } | undefined)
+        : undefined
+    right?.openTab?.('fundus', { destination: 'sidebar' })
+  } catch {
+    /* fail-open when Fundus tab is not mounted */
+  }
+}
+
 export function apply(ctx: Context): void {
   const definition: SidebarRightTabDefinition = {
     id: TAB_ID,
@@ -35,8 +50,11 @@ export function apply(ctx: Context): void {
     ],
   }
   const disposeType = ctx.sidebarRightTabs.register(definition)
+  const ConnectedGalleyBody = (slotProps: Record<string, unknown> = {}) => (
+    <GalleyBody {...slotProps} onOpenFundus={() => openFundusTabSafe(ctx)} />
+  )
   const disposeBody = ctx.slots.inject('sidebar.right.pane.tab', () =>
-    ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, GalleyBody),
+    ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, ConnectedGalleyBody),
   )
   ctx.effect(() => () => {
     disposeBody()

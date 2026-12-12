@@ -82,8 +82,9 @@ const headerBtn: CSSProperties = {
 export function GalleyBody(props: {
   sessionId?: string
   useSessions?: UseSessions
+  onOpenFundus?: () => void
 } = {}): ReactNode {
-  const { sessionId, useSessions = useNoopSessions } = props
+  const { sessionId, useSessions = useNoopSessions, onOpenFundus } = props
   const cleanSessionId = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null
   const sessionCwd = useSessions((sessions) => {
     if (!cleanSessionId) return null
@@ -1578,6 +1579,15 @@ export function GalleyBody(props: {
                   return created.id
                 }
                 return null
+              }}
+              cwd={sessionCwd || activeData.cwd}
+              sessionId={cleanSessionId}
+              packetId={activeData.packetId}
+              onOpenFundus={onOpenFundus}
+              onAfterExternalInsert={async (bid) => {
+                postMutationFlagRef.current = true
+                await pollOnce(true)
+                if (bid) setSelectedBlockId(bid)
               }}
               onDecideProposal={async (proposalId, action, opts) => {
                 const res = await postJson(
