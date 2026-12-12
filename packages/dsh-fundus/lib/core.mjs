@@ -3598,7 +3598,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     const isSearch = !isBrowseQuery(rawQuery);
     const type = input.type === "documents" || input.type === "web" || input.type === "images" ? input.type : "all";
     const tagMode = input.tagMode === "or" ? "or" : "and";
-    const cleanTags = normalizeTags(input.tags ?? []);
+    const cleanTags = normalizeTags(input.tags ?? []).slice(0, 32);
     const limit = Math.min(200, Math.max(1, Number(input.limit ?? 50) || 50));
     const offset = Math.max(0, Number(input.offset ?? 0) || 0);
     const requestedSort = input.sort;
@@ -3979,12 +3979,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     };
     const explicitPacketId = typeof args.packetId === "string" && args.packetId.trim() ? args.packetId.trim() : void 0;
     const sheetId = typeof args.sheetId === "string" && args.sheetId.trim() ? args.sheetId.trim() : void 0;
+    const beforeId = typeof args.beforeId === "string" && args.beforeId.trim() ? args.beforeId.trim() : void 0;
+    const afterId = typeof args.afterId === "string" && args.afterId.trim() ? args.afterId.trim() : void 0;
     try {
       const receipt = await this.galleyAdapter.insertBlock({
         cwd: exec?.cwd,
         sessionId: exec?.sessionId,
         packetId: explicitPacketId,
         sheetId,
+        ...beforeId ? { beforeId } : {},
+        ...afterId ? { afterId } : {},
         actor: args.actor === "agent" ? "agent" : "human",
         block
       });
@@ -4057,6 +4061,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     };
     const explicitPacketId = typeof args.packetId === "string" && args.packetId.trim() ? args.packetId.trim() : void 0;
     const sheetId = typeof args.sheetId === "string" && args.sheetId.trim() ? args.sheetId.trim() : void 0;
+    const beforeId = typeof args.beforeId === "string" && args.beforeId.trim() ? args.beforeId.trim() : void 0;
+    const afterId = typeof args.afterId === "string" && args.afterId.trim() ? args.afterId.trim() : void 0;
     const insertBlock = Boolean(args.insertBlock);
     if (typeof this.galleyAdapter.stageMedia === "function") {
       try {
@@ -4072,6 +4078,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
           provenance,
           insertBlock,
           sheetId,
+          ...beforeId ? { beforeId } : {},
+          ...afterId ? { afterId } : {},
           ...args.actor ? { actor: args.actor } : {}
         });
         return {

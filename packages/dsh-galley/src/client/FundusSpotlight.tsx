@@ -45,6 +45,8 @@ export interface FundusSpotlightProps {
   sessionId?: string | null
   packetId?: PacketId | null
   sheetId: SheetId
+  beforeBlockId?: BlockId
+  afterBlockId?: BlockId
   onBack: () => void
   onClose: () => void
   onOpenFundus?: () => void
@@ -55,21 +57,20 @@ type SpotlightType = 'all' | 'documents' | 'images'
 
 const SPOTLIGHT_LIMIT = 6
 
-let cachedFundusAvailable: boolean | null = null
+let cachedFundusAvailable = false
 
 export async function probeFundusAvailable(): Promise<boolean> {
-  if (cachedFundusAvailable !== null) return cachedFundusAvailable
+  if (cachedFundusAvailable) return true
   try {
     const res = await fetch('/api/fundus/health')
-    if (!res.ok) {
-      cachedFundusAvailable = false
-      return false
-    }
+    if (!res.ok) return false
     const json = (await res.json().catch(() => null)) as { ok?: boolean } | null
-    cachedFundusAvailable = Boolean(json?.ok)
-    return cachedFundusAvailable
+    if (json?.ok) {
+      cachedFundusAvailable = true
+      return true
+    }
+    return false
   } catch {
-    cachedFundusAvailable = false
     return false
   }
 }
@@ -129,6 +130,8 @@ export function FundusSpotlight(props: FundusSpotlightProps): ReactNode {
     sessionId,
     packetId,
     sheetId,
+    beforeBlockId,
+    afterBlockId,
     onBack,
     onClose,
     onOpenFundus,
@@ -227,6 +230,8 @@ export function FundusSpotlight(props: FundusSpotlightProps): ReactNode {
           op: 'insert_passage',
           passageId,
           sheetId,
+          ...(beforeBlockId ? { beforeId: beforeBlockId } : {}),
+          ...(afterBlockId ? { afterId: afterBlockId } : {}),
           ...(packetId ? { packetId } : {}),
           ...(cwd ? { cwd } : {}),
           ...(sessionId ? { sessionId } : {}),
@@ -262,6 +267,8 @@ export function FundusSpotlight(props: FundusSpotlightProps): ReactNode {
           sourceId,
           insertBlock: true,
           sheetId,
+          ...(beforeBlockId ? { beforeId: beforeBlockId } : {}),
+          ...(afterBlockId ? { afterId: afterBlockId } : {}),
           ...(packetId ? { packetId } : {}),
           ...(cwd ? { cwd } : {}),
           ...(sessionId ? { sessionId } : {}),

@@ -9,7 +9,15 @@
  * correct aspect ratio (CR-001).
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { crc32 as nodeCrc32, deflateRawSync, inflateRawSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
@@ -183,8 +191,12 @@ export function resolveHostSharpDir(): string | null {
   ]
   for (const start of starts) {
     let dir = start
-    // If start looks like a file (has extension or exists and isn't a dir), step to parent
-    if (/\.[a-z0-9]+$/i.test(dir)) dir = dirname(dir)
+    // Step to parent only when start is an actual file (never misclassify dotted directory names like `jane.doe` or `Ivory Tower.app`)
+    try {
+      if (existsSync(dir) && statSync(dir).isFile()) dir = dirname(dir)
+    } catch {
+      /* ignore stat errors */
+    }
     for (let depth = 0; depth < 8; depth += 1) {
       for (const rel of relCandidates) {
         const candidate = join(dir, rel)
@@ -232,7 +244,15 @@ export function normalizeWebpAsset(
   // 1. Primary decoder: host-bundled `sharp` (real VP8/VP8L/VP8X WebP -> PNG)
   try {
     const sharpDir = resolveHostSharpDir()
-    const anchor = process.argv[1] || process.cwd()
+    const rawAnchor = process.argv[1] || process.cwd()
+    let anchor = rawAnchor
+    try {
+      if (existsSync(rawAnchor) && statSync(rawAnchor).isDirectory()) {
+        anchor = join(rawAnchor, 'package.json')
+      }
+    } catch {
+      /* keep rawAnchor */
+    }
     const script = `
       const { createRequire } = require("node:module");
       const fs = require("node:fs");
@@ -306,15 +326,18 @@ export function normalizeWebpAsset(
         stdio: 'ignore',
       })
       if (existsSync(outPath)) {
-        const decoded = readFileSync(outPath)
-        if (decoded.length > 0 && decoded[0] === 0x89 && decoded[1] === 0x50) {
-          const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h }
-          return {
-            bytes: decoded,
-            mimeType: 'image/png',
-            widthPx: pngDims.widthPx,
-            heightPx: pngDims.heightPx,
-            converted: true,
+        const outSize = statSync(outPath).size
+        if (outSize > 0 && outSize <= 32 * 1024 * 1024) {
+          const decoded = readFileSync(outPath)
+          if (decoded.length > 0 && decoded[0] === 0x89 && decoded[1] === 0x50) {
+            const pngDims = probeImageDimensionsOrNull(decoded) ?? { widthPx: w, heightPx: h }
+            return {
+              bytes: decoded,
+              mimeType: 'image/png',
+              widthPx: pngDims.widthPx,
+              heightPx: pngDims.heightPx,
+              converted: true,
+            }
           }
         }
       }

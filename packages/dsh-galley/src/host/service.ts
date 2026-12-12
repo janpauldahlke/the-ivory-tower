@@ -125,8 +125,143 @@ export interface GalleyStageMediaInput {
   readonly provenance?: SourceProvenance
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  readonly beforeId?: BlockId
+  readonly afterId?: BlockId
   /** Ownership actor when `insertBlock: true` (`'agent'` default for tools; `'human'` for UI routes). */
   readonly actor?: 'agent' | 'human'
+}
+
+/**
+ * Paper-budget guard for `source_text` blocks: prevents dumping an entire multi-page
+ * PDF/DOCX into a single worksheet block (whether from Fundus, paste, or an agent turn),
+ * while still allowing legitimate 1–2 page historical primary sources.
+ */
+export const SOURCE_TEXT_MAX_CHARS = 8000
+export const SOURCE_TEXT_MAX_LINES = 150
+
+export function measureInlinesPlainSize(inlines: readonly Inline[]): { chars: number; lines: number } {
+  const parts: string[] = []
+  const walk = (nodes: readonly Inline[]): void => {
+    for (const node of nodes) {
+      if (node.t === 'text' || node.t === 'code' || node.t === 'math') {
+        parts.push(node.v)
+      } else if (node.t === 'newline') {
+        parts.push('\n')
+      } else if (node.t === 'cloze') {
+        parts.push(node.hint ?? '___')
+      } else if (node.t === 'strong' || node.t === 'emph') {
+        walk(node.c)
+      }
+    }
+  }
+  walk(inlines)
+  const text = parts.join('')
+  const trimmed = text.trim()
+  if (!trimmed) return { chars: 0, lines: 0 }
+  return {
+    chars: trimmed.length,
+    lines: trimmed.split(/\r?\n/).length,
+  }
+}
+
+export function validateSourceTextSize(
+  inlines: readonly Inline[],
+): { ok: true; chars: number; lines: number } | { ok: false; chars: number; lines: number; message: string } {
+  const { chars, lines } = measureInlinesPlainSize(inlines)
+  if (chars > SOURCE_TEXT_MAX_CHARS || lines > SOURCE_TEXT_MAX_LINES) {
+    return {
+      ok: false,
+      chars,
+      lines,
+      message:
+        `source_text block exceeds worksheet size budget (${chars} chars, ${lines} lines; max ${SOURCE_TEXT_MAX_CHARS} chars / ${SOURCE_TEXT_MAX_LINES} lines). ` +
+        'Select a specific Fundus pas-* passage or excerpt/adapt the text instead of inserting a full document.',
+    }
+  }
+  return { ok: true, chars, lines }
+}
+
+const VALID_SLOT_MODES = new Set([
+  'full',
+  'two-column',
+  'card-grid',
+  'media-right',
+  'media-left',
+  'media-below',
+])
+
+function isValidInlineNode(node: unknown, depth = 0): node is Inline {
+  if (depth > 8 || !node || typeof node !== 'object' || Array.isArray(node)) return false
+  const n = node as Record<string, unknown>
+  switch (n.t) {
+    case 'text':
+    case 'code':
+    case 'math':
+      return typeof n.v === 'string'
+    case 'newline':
+      return true
+    case 'cloze':
+      return (
+        (n.hint === undefined || typeof n.hint === 'string') &&
+        (n.widthMm === undefined || (typeof n.widthMm === 'number' && Number.isFinite(n.widthMm)))
+      )
+    case 'strong':
+    case 'emph':
+      return Array.isArray(n.c) && n.c.every((child) => isValidInlineNode(child, depth + 1))
+    default:
+      return false
+  }
+}
+
+function validateLayoutSlotInput(rawSlot: unknown): LayoutSlot | null {
+  if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) return null
+  const s = rawSlot as Record<string, unknown>
+  if (typeof s.mode !== 'string' || !VALID_SLOT_MODES.has(s.mode)) return null
+  const mode = s.mode as LayoutSlot['mode']
+  if (s.asset !== undefined) {
+    if (!s.asset || typeof s.asset !== 'object' || Array.isArray(s.asset)) return null
+    const a = s.asset as Record<string, unknown>
+    if (typeof a.id !== 'string' || !a.id.trim() || typeof a.path !== 'string' || !a.path.trim()) {
+      return null
+    }
+    const widthCm =
+      typeof a.widthCm === 'number' && Number.isFinite(a.widthCm) && a.widthCm > 0
+        ? a.widthCm
+        : undefined
+    return {
+      mode,
+      asset: {
+        id: a.id.trim(),
+        path: a.path.trim(),
+        alt: typeof a.alt === 'string' ? a.alt : a.id.trim(),
+        ...(widthCm !== undefined ? { widthCm } : {}),
+      },
+    }
+  }
+  return { mode }
+}
+
+function insertBlockAtPosition(
+  blocks: Block[],
+  block: Block,
+  beforeId?: BlockId,
+  afterId?: BlockId,
+): void {
+  if (beforeId) {
+    const idx = blocks.findIndex((b) => b.id === beforeId)
+    if (idx >= 0) {
+      blocks.splice(idx, 0, block)
+      return
+    }
+  }
+  if (afterId) {
+    const idx = blocks.findIndex((b) => b.id === afterId)
+    if (idx >= 0) {
+      blocks.splice(idx + 1, 0, block)
+      return
+    }
+  }
+  blocks.push(block)
 }
 
 /**
@@ -200,6 +335,8 @@ export interface GalleyInsertBlockInput {
   readonly sessionId?: string
   readonly packetId?: string
   readonly sheetId?: string
+  readonly beforeId?: BlockId
+  readonly afterId?: BlockId
   /** Ownership actor (`'agent'` default; `'human'` for UI routes). */
   readonly actor?: 'agent' | 'human'
   readonly block: Readonly<Record<string, unknown>> & { readonly type: string }
@@ -703,7 +840,7 @@ export class GalleyServiceRegistry {
             body: parseInlines(bodyText),
           }
           block.hash = hashBlock(block)
-          sh.blocks.push(block)
+          insertBlockAtPosition(sh.blocks, block, input.beforeId, input.afterId)
           p.nextBlockSeq += 1
           insertedBlockId = id
           committedSheetId = targetSheetId
@@ -817,16 +954,43 @@ export class GalleyServiceRegistry {
       prov = provRes.provenance
     }
 
-    const bodyInlines: Inline[] =
-      typeof raw.body === 'string'
-        ? parseInlines(raw.body)
-        : Array.isArray(raw.body)
-          ? (raw.body as Inline[])
-          : []
-    const slot: LayoutSlot =
-      raw.slot && typeof raw.slot === 'object' && !Array.isArray(raw.slot) && 'mode' in raw.slot
-        ? (raw.slot as LayoutSlot)
-        : { mode: 'full' }
+    let bodyInlines: Inline[] = []
+    if (typeof raw.body === 'string') {
+      bodyInlines = parseInlines(raw.body)
+    } else if (Array.isArray(raw.body)) {
+      if (!raw.body.every((node) => isValidInlineNode(node))) {
+        return {
+          ok: false,
+          code: 'INVALID_BLOCK',
+          message: 'insertBlock received malformed Inline[] node(s) in block.body',
+        }
+      }
+      bodyInlines = raw.body as Inline[]
+    }
+
+    if (type === 'source_text') {
+      const sizeCheck = validateSourceTextSize(bodyInlines)
+      if (!sizeCheck.ok) {
+        return {
+          ok: false,
+          code: 'INVALID_BLOCK',
+          message: sizeCheck.message,
+        }
+      }
+    }
+
+    let slot: LayoutSlot = { mode: 'full' }
+    if (raw.slot !== undefined && raw.slot !== null) {
+      const validatedSlot = validateLayoutSlotInput(raw.slot)
+      if (!validatedSlot) {
+        return {
+          ok: false,
+          code: 'INVALID_BLOCK',
+          message: 'insertBlock received invalid block.slot',
+        }
+      }
+      slot = validatedSlot
+    }
     const effectiveActor: 'agent' | 'human' = input.actor === 'human' ? 'human' : 'agent'
 
     let insertedBlockId: BlockId = ''
@@ -903,7 +1067,7 @@ export class GalleyServiceRegistry {
         }
         const block = base as unknown as Block
         block.hash = hashBlock(block)
-        sh.blocks.push(block)
+        insertBlockAtPosition(sh.blocks, block, input.beforeId, input.afterId)
         p.nextBlockSeq += 1
         insertedBlockId = id
         committedSheetId = targetSheetId

@@ -137,6 +137,8 @@ export interface GalleyStageMediaInputLike {
   readonly provenance?: SourceProvenanceLike
   readonly insertBlock?: boolean
   readonly sheetId?: string
+  readonly beforeId?: string
+  readonly afterId?: string
   readonly actor?: 'agent' | 'human'
 }
 
@@ -179,6 +181,8 @@ export interface GalleyInsertBlockInputLike {
   readonly sessionId?: string
   readonly packetId?: string
   readonly sheetId?: string
+  readonly beforeId?: string
+  readonly afterId?: string
   readonly actor?: 'agent' | 'human'
   readonly block: Readonly<Record<string, unknown>> & { readonly type: string }
 }

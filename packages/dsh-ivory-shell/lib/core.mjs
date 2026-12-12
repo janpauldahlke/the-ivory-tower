@@ -2633,18 +2633,21 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
 function isPlainRecord(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+function isSafeRelativeApiEndpoint(endpoint) {
+  if (typeof endpoint !== "string") return false;
+  const trimmed = endpoint.trim();
+  return trimmed.startsWith("/api/") && !trimmed.startsWith("//") && !/\s/.test(trimmed);
+}
 function mergeStudioLeaves(registered = [], base = DEFAULT_STUDIO_LEAVES) {
   const merged = /* @__PURE__ */ new Map();
-  for (const desc of base) {
-    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
-      merged.set(desc.id, desc);
-    }
-  }
-  for (const desc of registered) {
-    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
-      merged.set(desc.id, desc);
-    }
-  }
+  const addValid = (desc) => {
+    if (!desc || typeof desc.id !== "string" || desc.id.trim().length === 0) return;
+    if (!isSafeRelativeApiEndpoint(desc.healthEndpoint)) return;
+    if (desc.control && !isSafeRelativeApiEndpoint(desc.control.endpoint)) return;
+    merged.set(desc.id, desc);
+  };
+  for (const desc of base) addValid(desc);
+  for (const desc of registered) addValid(desc);
   return [...merged.values()];
 }
 function resolveLeafLabel(locale, item, translateKey, fallback) {
@@ -3076,6 +3079,7 @@ export {
   createThrottledFn,
   deriveLeafStatus,
   formatMessage,
+  isSafeRelativeApiEndpoint,
   isValidPngBase64,
   mergeStudioLeaves,
   normalizeLocale,

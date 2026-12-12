@@ -24,7 +24,7 @@ var DEFAULT_ECHO_PARAMS = Object.freeze({
 
 // src/core/vault.ts
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -885,7 +885,37 @@ var EchoVault = class {
   constructor(rawConfig) {
     this.config = resolveEchoConfig(rawConfig);
     mkdirSync(this.config.vaultDir, { recursive: true });
+    const persistedMode = this.readPersistedMode();
+    if (persistedMode) {
+      this.config = { ...this.config, mode: persistedMode };
+    }
     this.openAndRebuild();
+  }
+  get modePath() {
+    return join(this.config.vaultDir, "mode.json");
+  }
+  readPersistedMode() {
+    try {
+      if (!existsSync(this.modePath)) return null;
+      const parsed = JSON.parse(readFileSync(this.modePath, "utf8"));
+      if (parsed?.mode === "off" || parsed?.mode === "course-only" || parsed?.mode === "full") {
+        return parsed.mode;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  writePersistedMode(mode) {
+    try {
+      writeFileSync(
+        this.modePath,
+        `${JSON.stringify({ mode, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2)}
+`,
+        "utf8"
+      );
+    } catch {
+    }
   }
   get tracesPath() {
     return join(this.config.vaultDir, "traces.jsonl");
@@ -904,6 +934,7 @@ var EchoVault = class {
   }
   setMode(mode) {
     if (mode === "off" || mode === "course-only" || mode === "full") {
+      this.writePersistedMode(mode);
       if (mode === this.config.mode) return this.config.mode;
       this.config = { ...this.config, mode };
       this.lastTipBySession.clear();
@@ -962,6 +993,18 @@ var EchoVault = class {
     this.tracesById = folded.tracesById;
     this.hotBySession = folded.hotBySession;
     this.lastSeq = folded.lastSeq;
+    this.lastTipBySession.clear();
+    for (const [sid, seats] of this.hotBySession.entries()) {
+      const hotTraces = [];
+      for (const seat of seats) {
+        const t = this.tracesById.get(seat.traceId);
+        if (t && !t.forgotten) hotTraces.push(t);
+      }
+      if (hotTraces.length > 0) {
+        const rendered = renderTransientTip(hotTraces, this.config.maxHotTokens);
+        if (rendered.text) this.lastTipBySession.set(sid, rendered.text);
+      }
+    }
     const db = this.ensureDb();
     db.exec("DELETE FROM traces; DELETE FROM traces_fts;");
     const insertTrace = db.prepare(`

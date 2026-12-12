@@ -9,14 +9,26 @@
  * - `ivory:galley-action` (`{ global: true }`): captures human-approved review notes
  *   as `approved_principle`; routes proposal rejections strictly to `stethoscope.jsonl`.
  */
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   createObserverErrorTracker,
   type ObserverErrorTracker,
 } from 'the-ivory-tower/host-kit'
 import { PLUGIN, sanitizeCourseSlug, type EchoServiceLike } from '../core/index.ts'
+
+const SAFE_PACKET_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/
+
+function resolveSafeGalleyFile(cwd: string, packetId: string, filename: string): string | null {
+  const cleanId = packetId.trim()
+  if (!SAFE_PACKET_ID_RE.test(cleanId)) return null
+  const galleyRoot = resolve(cwd, '.dsh', 'galley')
+  const target = resolve(galleyRoot, cleanId, filename)
+  if (!target.startsWith(`${galleyRoot}${sep}`)) return null
+  return target
+}
 
 function flattenInlineBody(body: unknown): string {
   if (typeof body === 'string') return body.trim()
@@ -39,8 +51,8 @@ function readGalleyAnnotationText(
   observerErrors?: ObserverErrorTracker,
 ): string {
   try {
-    const file = join(cwd, '.dsh', 'galley', packetId, 'annotations.json')
-    if (!existsSync(file)) return ''
+    const file = resolveSafeGalleyFile(cwd, packetId, 'annotations.json')
+    if (!file || !existsSync(file)) return ''
     const arr = JSON.parse(readFileSync(file, 'utf8'))
     if (!Array.isArray(arr)) return ''
     const match = arr.find((a: unknown) => a && typeof a === 'object' && (a as { id?: string }).id === annotationId)
@@ -57,8 +69,8 @@ function readGalleyPacketTitle(
   observerErrors?: ObserverErrorTracker,
 ): string {
   try {
-    const file = join(cwd, '.dsh', 'galley', packetId, 'packet.json')
-    if (!existsSync(file)) return ''
+    const file = resolveSafeGalleyFile(cwd, packetId, 'packet.json')
+    if (!file || !existsSync(file)) return ''
     const pkt = JSON.parse(readFileSync(file, 'utf8')) as { title?: unknown }
     return typeof pkt?.title === 'string' ? pkt.title.trim() : ''
   } catch (err) {
@@ -103,12 +115,16 @@ function extractSessionAndCourse(agent?: AgentLike): {
   return { sessionId, course }
 }
 
-function extractLatestUserText(messages?: readonly unknown[]): string {
-  if (!Array.isArray(messages) || messages.length === 0) return ''
-  for (let i = messages.length - 1; i >= 0; i--) {
+function extractLatestUserPrompt(messages?: readonly unknown[]): { text: string; key: string } {
+  if (!Array.isArray(messages) || messages.length === 0) return { text: '', key: '' }
+  let userCount = 0
+  let latestText = ''
+  let latestId = ''
+  for (let i = 0; i < messages.length; i++) {
     const m = messages[i]
     if (!m || typeof m !== 'object') continue
     const obj = m as {
+      id?: unknown
       role?: string
       source?: { kind?: string }
       content?: unknown
@@ -116,8 +132,10 @@ function extractLatestUserText(messages?: readonly unknown[]): string {
     if (obj.role !== 'user') continue
     // Ignore ALL synthetic harness/plugin delta messages (dsh-galley, dsh-regisseur, dsh-echo, runtime-context, time-context)
     if (obj.source?.kind && obj.source.kind !== 'user') continue
-    if (typeof obj.content === 'string' && obj.content.trim()) return obj.content.trim()
-    if (Array.isArray(obj.content)) {
+    let extracted = ''
+    if (typeof obj.content === 'string' && obj.content.trim()) {
+      extracted = obj.content.trim()
+    } else if (Array.isArray(obj.content)) {
       const texts: string[] = []
       for (const part of obj.content) {
         if (
@@ -129,23 +147,30 @@ function extractLatestUserText(messages?: readonly unknown[]): string {
           texts.push((part as { text: string }).text)
         }
       }
-      const joined = texts.join('\n').trim()
-      if (joined) return joined
+      extracted = texts.join('\n').trim()
+    }
+    if (extracted) {
+      userCount += 1
+      latestText = extracted
+      latestId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : ''
     }
   }
-  return ''
+  const key = latestId ? `id:${latestId}` : `n:${userCount}:${latestText.slice(0, 120)}`
+  return { text: latestText, key }
 }
 
 function buildEchoTipMessage(text: string, course: string, turn: number) {
-  return {
+  return Object.freeze({
+    id: randomUUID(),
     role: 'user' as const,
-    content: [{ type: 'text' as const, text }],
-    source: {
+    timestamp: Date.now(),
+    content: Object.freeze([Object.freeze({ type: 'text' as const, text })]),
+    source: Object.freeze({
       kind: 'dsh-echo' as const,
       course,
       turn,
-    },
-  }
+    }),
+  })
 }
 
 export function installEchoHooks(
@@ -153,10 +178,10 @@ export function installEchoHooks(
   service: EchoServiceLike,
   observerErrors: ObserverErrorTracker = createObserverErrorTracker(ctx, PLUGIN),
 ): void {
-  // Track last evaluated turn per session so multi-step tool loops within the same
+  // Track last evaluated turn/prompt per session so multi-step tool loops within the same
   // human turn NEVER falsely increment Pin-4 sticky `missStreak` (even if a tool call
-  // adds a trace mid-turn).
-  const lastEvalTurnBySession = new Map<string, number>()
+  // adds a trace mid-turn), while never stalling if `turn` is omitted by a caller.
+  const lastEvalBySession = new Map<string, { turnKey: string; fallbackTurn: number }>()
 
   // 1. KV-Cache-Safe `agent/pre-step` tail-delta injector (MUST delegate via `await next()`)
   const disposePreStep = ctx.on(
@@ -173,27 +198,30 @@ export function installEchoHooks(
         const { sessionId, course } = extractSessionAndCourse(payload?.agent)
         if (!sessionId || !course) return decision
 
-        const turn =
-          typeof payload?.turn === 'number'
+        const explicitTurn =
+          typeof payload?.turn === 'number' && Number.isFinite(payload.turn)
             ? payload.turn
-            : typeof payload?.agent?.turn === 'number'
+            : typeof payload?.agent?.turn === 'number' && Number.isFinite(payload.agent.turn)
               ? payload.agent.turn
-              : 1
-        const prevTurn = lastEvalTurnBySession.get(sessionId)
-        if (prevTurn === turn) {
+              : null
+
+        const latestPrompt = extractLatestUserPrompt(payload?.messages ?? decision.messages)
+        const prev = lastEvalBySession.get(sessionId)
+        const turnKey = explicitTurn !== null ? `t:${explicitTurn}` : `p:${latestPrompt.key}`
+        if (prev && prev.turnKey === turnKey) {
           return decision
         }
-        lastEvalTurnBySession.set(sessionId, turn)
-        if (lastEvalTurnBySession.size > 128) {
-          const oldest = lastEvalTurnBySession.keys().next().value
-          if (oldest !== undefined) lastEvalTurnBySession.delete(oldest)
+        const turn = explicitTurn !== null ? explicitTurn : (prev?.fallbackTurn ?? 0) + 1
+        lastEvalBySession.set(sessionId, { turnKey, fallbackTurn: turn })
+        if (lastEvalBySession.size > 128) {
+          const oldest = lastEvalBySession.keys().next().value
+          if (oldest !== undefined) lastEvalBySession.delete(oldest)
         }
 
-        const queryText = extractLatestUserText(payload?.messages ?? decision.messages)
         const stepRes = service.evaluateTurn({
           sessionId,
           course,
-          queryText,
+          queryText: latestPrompt.text,
           turn,
         })
 

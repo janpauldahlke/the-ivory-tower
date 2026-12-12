@@ -562,3 +562,107 @@ test('Review regressions: re-remember after FORGET rebuild parity, global standi
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('Audit regression: id/timestamp on injected tips, packetId traversal guard, turn-less pre-step, mode persistence & resume dedupe', async () => {
+  const dir = makeTempVaultDir()
+  const listeners = new Map()
+  const disposers = []
+  let providedEcho = null
+
+  const ctx = {
+    provide: (key, svc) => {
+      if (key === 'echo') providedEcho = svc
+      return () => {}
+    },
+    inject: () => {},
+    effect: (fn) => {
+      const d = fn()
+      if (typeof d === 'function') disposers.push(d)
+    },
+    on: (ev, fn) => {
+      const arr = listeners.get(ev) ?? []
+      arr.push(fn)
+      listeners.set(ev, arr)
+      return () => {}
+    },
+    logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
+  }
+
+  try {
+    applyHost(ctx, { vaultDir: dir, mode: 'course-only' })
+    assert.ok(providedEcho)
+
+    providedEcho.remember({
+      rule: 'Immer eine kurze Checkliste am Ende des Arbeitsblatts einbauen.',
+      course: 'biologie-9',
+      sessionId: 's-init',
+    })
+
+    const preStep = listeners.get('agent/pre-step')[0]
+    // Turn 1 WITHOUT explicit turn number: must inject tip with UUID id + numeric timestamp
+    const res1 = await preStep(
+      {
+        agent: { sessionId: 'sess-noturn', session: { header: { cwd: '/courses/biologie-9' } } },
+        messages: [{ id: 'u1', role: 'user', content: 'Erstelle ein Arbeitsblatt zur Zellteilung.' }],
+      },
+      async () => ({ kind: 'enter', messages: [{ id: 'u1', role: 'user', content: 'Erstelle ein Arbeitsblatt zur Zellteilung.' }] }),
+    )
+    assert.equal(res1.messages.length, 2)
+    const tipMsg = res1.messages[1]
+    assert.equal(typeof tipMsg.id, 'string')
+    assert.ok(tipMsg.id.length >= 16, 'injected tip must carry a UUID id')
+    assert.equal(typeof tipMsg.timestamp, 'number')
+    assert.ok(tipMsg.timestamp > 0, 'injected tip must carry a numeric timestamp')
+    assert.equal(Object.isFrozen(tipMsg), true)
+
+    // Turn 2 WITHOUT explicit turn number + new topical preference added -> MUST NOT stall on turn=1
+    providedEcho.remember({
+      rule: 'Bei Genetik und Mitose immer ein beschriftetes Phasenschema verlangen.',
+      course: 'biologie-9',
+      sessionId: 's-init',
+      act: 'approved_principle',
+    })
+    const res2 = await preStep(
+      {
+        agent: { sessionId: 'sess-noturn', session: { header: { cwd: '/courses/biologie-9' } } },
+        messages: [
+          { id: 'u1', role: 'user', content: 'Erstelle ein Arbeitsblatt zur Zellteilung.' },
+          { id: 'u2', role: 'user', content: 'Vertiefe jetzt Genetik und Mitose mit Phasenschema.' },
+        ],
+      },
+      async () => ({ kind: 'enter', messages: [] }),
+    )
+    assert.equal(res2.messages.length, 1, 'turn-less pre-step must still evaluate new user prompts')
+    assert.match(res2.messages[0].content[0].text, /Phasenschema/)
+
+    // Path traversal in packetId on ivory:galley-action must be silently ignored (no file escape)
+    const galleyAction = listeners.get('ivory:galley-action')[0]
+    galleyAction({
+      kind: 'annotation-approved',
+      cwd: dir,
+      packetId: '../../etc',
+      annotationId: 'a1',
+    })
+    assert.equal(providedEcho.list({ course: 'biologie-9' }).length, 2)
+
+    // Mode persistence across restart + resume dedupe (tipChanged === false on unchanged HOT desk)
+    providedEcho.setMode('full')
+    for (const d of disposers.reverse()) d()
+
+    const vRestarted = new EchoVault({ vaultDir: dir, mode: 'course-only' })
+    try {
+      assert.equal(vRestarted.getMode(), 'full', 'persisted mode.json must survive restart')
+      const resumed = vRestarted.evaluateTurn({
+        sessionId: 'sess-noturn',
+        course: 'biologie-9',
+        queryText: 'Vertiefe Genetik und Mitose mit Phasenschema weiter.',
+        turn: 3,
+      })
+      assert.equal(resumed.tipChanged, false, 'resumed session with unchanged HOT desk must not re-inject duplicate tip')
+    } finally {
+      vRestarted.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

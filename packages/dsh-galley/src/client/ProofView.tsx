@@ -1042,6 +1042,12 @@ export function ProofView(props: ProofViewProps): ReactNode {
               sessionId={sessionId}
               packetId={packetId}
               sheetId={activeSheet.id}
+              beforeBlockId={
+                insertPickerAnchor.kind === 'before' ? insertPickerAnchor.blockId : undefined
+              }
+              afterBlockId={
+                insertPickerAnchor.kind === 'after' ? insertPickerAnchor.blockId : undefined
+              }
               onBack={() => setSpotlightMode(false)}
               onClose={() => {
                 setSpotlightMode(false)

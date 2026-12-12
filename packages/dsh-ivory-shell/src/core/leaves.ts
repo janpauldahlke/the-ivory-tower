@@ -253,25 +253,34 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Validate that a leaf health or control endpoint is a same-origin relative `/api/...` path
+ * (blocks protocol-relative `//evil.example`, `http(s)://`, `javascript:`, or whitespace).
+ */
+export function isSafeRelativeApiEndpoint(endpoint: unknown): endpoint is string {
+  if (typeof endpoint !== 'string') return false
+  const trimmed = endpoint.trim()
+  return trimmed.startsWith('/api/') && !trimmed.startsWith('//') && !/\s/.test(trimmed)
+}
+
+/**
  * Merge built-in `DEFAULT_STUDIO_LEAVES` with dynamically registered leaves.
  * Deduped by `id`; dynamic registrations override built-in descriptors in-place
  * while new dynamic leaves append in registration order.
+ * Rejects descriptors with non-local / non-`/api/` endpoints.
  */
 export function mergeStudioLeaves(
   registered: readonly StudioLeafDescriptor[] = [],
   base: readonly StudioLeafDescriptor[] = DEFAULT_STUDIO_LEAVES,
 ): StudioLeafDescriptor[] {
   const merged = new Map<string, StudioLeafDescriptor>()
-  for (const desc of base) {
-    if (desc && typeof desc.id === 'string' && desc.id.trim().length > 0) {
-      merged.set(desc.id, desc)
-    }
+  const addValid = (desc: StudioLeafDescriptor) => {
+    if (!desc || typeof desc.id !== 'string' || desc.id.trim().length === 0) return
+    if (!isSafeRelativeApiEndpoint(desc.healthEndpoint)) return
+    if (desc.control && !isSafeRelativeApiEndpoint(desc.control.endpoint)) return
+    merged.set(desc.id, desc)
   }
-  for (const desc of registered) {
-    if (desc && typeof desc.id === 'string' && desc.id.trim().length > 0) {
-      merged.set(desc.id, desc)
-    }
-  }
+  for (const desc of base) addValid(desc)
+  for (const desc of registered) addValid(desc)
   return [...merged.values()]
 }
 
