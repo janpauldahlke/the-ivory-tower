@@ -1849,8 +1849,17 @@ var CALLOUT_TONES = {
 function mediaImage(assets, assetId, widthCm) {
   const meta = assets?.[assetId];
   if (!meta?.path) return "";
-  const w = widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0 ? `${widthCm}cm` : "100%";
-  return `#image(${JSON.stringify(meta.path)}, width: ${w})`;
+  const p = JSON.stringify(meta.path);
+  if (widthCm !== void 0 && Number.isFinite(widthCm) && widthCm > 0) {
+    return `#image(${p}, width: ${widthCm}cm)`;
+  }
+  const isSvg = meta.mimeType === "image/svg+xml" || meta.path.toLowerCase().endsWith(".svg");
+  const wPx = typeof meta.widthPx === "number" ? meta.widthPx : 0;
+  const hPx = typeof meta.heightPx === "number" ? meta.heightPx : 0;
+  if (!isSvg && wPx > 0 && hPx > 0 && hPx / wPx > 0.85) {
+    return `#block(breakable: false)[#layout(sz => { let img = image(${p}, width: sz.width); if measure(img).height > 11cm { image(${p}, width: sz.width, height: 11cm, fit: "contain") } else { img } })]`;
+  }
+  return `#image(${p}, width: 100%)`;
 }
 function sideSlotMediaImage(assets, assetId, widthCm) {
   const meta = assets?.[assetId];
@@ -3701,6 +3710,18 @@ var BUILTIN_TEMPLATES = [
     ]
   }
 ];
+function computeDefaultImageWidthCm(widthPx, heightPx, mimeType, slotMode = "media-below") {
+  if (slotMode !== "media-below") return void 0;
+  if (mimeType === "image/svg+xml") return void 0;
+  if (typeof widthPx !== "number" || typeof heightPx !== "number" || !Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0) {
+    return void 0;
+  }
+  const aspect = widthPx / heightPx;
+  if (aspect < 0.85) return 6.5;
+  if (aspect < 1.25) return 8.5;
+  if (aspect < 1.65) return 11.5;
+  return void 0;
+}
 function extForStageMime(mimeType) {
   switch (mimeType.toLowerCase()) {
     case "image/png":
@@ -4014,9 +4035,12 @@ var GalleyServiceRegistry = class {
     const slotMode = input.slotMode === "media-right" || input.slotMode === "media-left" ? input.slotMode : "media-below";
     const alt = (input.title || assetId).trim() || assetId;
     const bodyText = (input.caption ?? input.title ?? "").trim();
+    const explicitWidthCm = typeof input.widthCm === "number" && Number.isFinite(input.widthCm) && input.widthCm > 0 ? input.widthCm : void 0;
+    const resolvedWidthCm = explicitWidthCm ?? computeDefaultImageWidthCm(dims.widthPx, dims.heightPx, normalized.mimeType, slotMode);
+    const assetRef = resolvedWidthCm !== void 0 ? { id: assetId, path: relPath, alt, widthCm: resolvedWidthCm } : { id: assetId, path: relPath, alt };
     const recommendedSlot = {
       mode: slotMode,
-      asset: { id: assetId, path: relPath, alt }
+      asset: assetRef
     };
     const recommendedBlock = {
       type: "prose",
@@ -4044,7 +4068,7 @@ var GalleyServiceRegistry = class {
             dependsOn: [],
             slot: {
               mode: slotMode,
-              asset: { id: assetId, path: relPath, alt }
+              asset: { ...assetRef }
             },
             ...prov ? { provenance: prov } : {},
             origin: effectiveActor,
@@ -5012,10 +5036,11 @@ function createGalleyHttpDispatcher(hostDeps) {
         if (targetBlockId) {
           const slotMode = body.slotMode === "media-left" ? "media-left" : body.slotMode === "media-below" ? "media-below" : "media-right";
           const alt = typeof body.alt === "string" && body.alt.trim() ? body.alt.trim() : assetId;
-          const widthCm = typeof body.widthCm === "number" && body.widthCm > 0 ? body.widthCm : void 0;
+          const explicitWidthCm = typeof body.widthCm === "number" && Number.isFinite(body.widthCm) && body.widthCm > 0 ? body.widthCm : void 0;
+          const widthCm = explicitWidthCm ?? computeDefaultImageWidthCm(meta.widthPx, meta.heightPx, finalMime, slotMode);
           const slot = {
             mode: slotMode,
-            asset: { id: assetId, path: relPath, alt, widthCm }
+            asset: widthCm !== void 0 ? { id: assetId, path: relPath, alt, widthCm } : { id: assetId, path: relPath, alt }
           };
           const found = findBlock(store.load(pid), targetBlockId);
           if (!found) {
@@ -5048,6 +5073,7 @@ function createGalleyHttpDispatcher(hostDeps) {
             title: typeof body.alt === "string" && body.alt.trim() ? body.alt.trim() : assetId,
             ...typeof body.caption === "string" ? { caption: body.caption } : {},
             slotMode: body.slotMode === "media-left" ? "media-left" : body.slotMode === "media-right" ? "media-right" : "media-below",
+            ...typeof body.widthCm === "number" && Number.isFinite(body.widthCm) && body.widthCm > 0 ? { widthCm: body.widthCm } : {},
             insertBlock: true,
             ...typeof body.sheetId === "string" ? { sheetId: body.sheetId } : {},
             actor: source
@@ -6187,6 +6213,10 @@ function buildBlock(packet, raw, origin, opts) {
       base.body = bodyInlines;
       break;
     case "source_text": {
+      const sizeCheck = validateSourceTextSize(bodyInlines);
+      if (!sizeCheck.ok) {
+        return { block: null, error: Err.INVALID_PARAMS, message: sizeCheck.message };
+      }
       if (typeof raw.title === "string" && raw.title.trim()) {
         base.title = raw.title.trim();
       }
@@ -6224,6 +6254,44 @@ function buildBlock(packet, raw, origin, opts) {
   const block = base;
   block.hash = hashBlock(block);
   return { block, error: null };
+}
+var SOURCE_TEXT_MAX_CHARS = 8e3;
+var SOURCE_TEXT_MAX_LINES = 150;
+function measureInlinesPlainSize(inlines) {
+  const parts = [];
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.t === "text" || node.t === "code" || node.t === "math") {
+        parts.push(node.v);
+      } else if (node.t === "newline") {
+        parts.push("\n");
+      } else if (node.t === "cloze") {
+        parts.push(node.hint ?? "___");
+      } else if (node.t === "strong" || node.t === "emph") {
+        walk(node.c);
+      }
+    }
+  };
+  walk(inlines);
+  const text = parts.join("");
+  const trimmed = text.trim();
+  if (!trimmed) return { chars: 0, lines: 0 };
+  return {
+    chars: trimmed.length,
+    lines: trimmed.split(/\r?\n/).length
+  };
+}
+function validateSourceTextSize(inlines) {
+  const { chars, lines } = measureInlinesPlainSize(inlines);
+  if (chars > SOURCE_TEXT_MAX_CHARS || lines > SOURCE_TEXT_MAX_LINES) {
+    return {
+      ok: false,
+      chars,
+      lines,
+      message: `source_text block exceeds worksheet size budget (${chars} chars, ${lines} lines; max ${SOURCE_TEXT_MAX_CHARS} chars / ${SOURCE_TEXT_MAX_LINES} lines). Select a specific Fundus pas-* passage or excerpt/adapt the text instead of inserting a full document.`
+    };
+  }
+  return { ok: true, chars, lines };
 }
 function buildSheetsMeta(packet) {
   const out = {};
@@ -6795,6 +6863,15 @@ function extractAndValidatePatchInput(sub, targetType) {
         `patch object is empty; supply at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`
       )
     };
+  }
+  if (targetType === "source_text" && rawObj.body !== void 0) {
+    const sizeCheck = validateSourceTextSize(toInline(rawObj.body));
+    if (!sizeCheck.ok) {
+      return {
+        patchInput: {},
+        failure: fail(Err.INVALID_PARAMS, sizeCheck.message)
+      };
+    }
   }
   const isHeader = targetType === "header";
   const unknownKeys = keys.filter(
@@ -8090,6 +8167,8 @@ export {
   MAX_BATCH_OPS,
   MAX_INLINE_DEPTH,
   MAX_INLINE_NODES,
+  SOURCE_TEXT_MAX_CHARS,
+  SOURCE_TEXT_MAX_LINES,
   StoreError,
   UNDO_DEPTH,
   _resetGalleyWorkspaceForTests,
@@ -8103,6 +8182,7 @@ export {
   clearSessionActivePacket,
   coerceAgentColophonValue,
   coerceHeadingTitleToBody,
+  computeDefaultImageWidthCm,
   computeStale,
   createGalleyHttpDispatcher,
   createsCycle,
@@ -8131,6 +8211,7 @@ export {
   makeDepEdge,
   mapError,
   mapStoreCode,
+  measureInlinesPlainSize,
   normalizeColophonInput,
   normalizeHeaderFields,
   normalizeMathForTypst,
@@ -8156,6 +8237,7 @@ export {
   unpackDocxEntries,
   validateInline,
   validateProvenance,
-  validateSlot
+  validateSlot,
+  validateSourceTextSize
 };
 //# sourceMappingURL=galley-core.mjs.map

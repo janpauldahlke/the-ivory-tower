@@ -26,6 +26,7 @@ import { getGalleyStrings } from '../shared/i18n.ts'
 import { serializeInlines } from '../shared/inlineMarkup.ts'
 import { BlockEditor } from './BlockEditor.tsx'
 import {
+  computeInsertGaps,
   createStarterBlockPayload,
   decodeSvgDataUri,
   formatOverflowBanner,
@@ -70,6 +71,7 @@ export interface ProofViewProps {
     sheetId: SheetId,
     block: Record<string, unknown>,
     afterBlockId?: BlockId,
+    beforeBlockId?: BlockId,
   ) => Promise<BlockId | null | void>
   onDecideProposal?: (
     proposalId: string,
@@ -197,10 +199,13 @@ export function ProofView(props: ProofViewProps): ReactNode {
   const [renamingSheet, setRenamingSheet] = useState(false)
   const [sheetTitleDraft, setSheetTitleDraft] = useState('')
   const [hoveredBlockId, setHoveredBlockId] = useState<BlockId | null>(null)
+  const [hoveredGapKey, setHoveredGapKey] = useState<string | null>(null)
   const [overlayBlockId, setOverlayBlockId] = useState<BlockId | null>(null)
   const [overlayFocusNonce, setOverlayFocusNonce] = useState(0)
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
-  const [insertPickerAnchor, setInsertPickerAnchor] = useState<'end' | BlockId | null>(null)
+  const [insertPickerAnchor, setInsertPickerAnchor] = useState<
+    { kind: 'end' } | { kind: 'after'; blockId: BlockId } | { kind: 'before'; blockId: BlockId } | null
+  >(null)
 
   const activeSheet = sheets.find((s) => s.id === selectedSheetId) ?? sheets[0]
   const activeProof = proofs.find((p) => p.sheetId === activeSheet?.id)
@@ -299,10 +304,11 @@ export function ProofView(props: ProofViewProps): ReactNode {
 
   const handleInsertNewBlock = async (type: BlockType) => {
     if (!activeSheet || !onInsertBlock) return
-    const afterId = insertPickerAnchor && insertPickerAnchor !== 'end' ? insertPickerAnchor : undefined
+    const afterId = insertPickerAnchor?.kind === 'after' ? insertPickerAnchor.blockId : undefined
+    const beforeId = insertPickerAnchor?.kind === 'before' ? insertPickerAnchor.blockId : undefined
     setInsertPickerAnchor(null)
     const starter = createStarterBlockPayload(type)
-    const createdId = await onInsertBlock(activeSheet.id, starter, afterId)
+    const createdId = await onInsertBlock(activeSheet.id, starter, afterId, beforeId)
     if (createdId) {
       handlePaperBlockClick(createdId)
     }
@@ -795,6 +801,105 @@ export function ProofView(props: ProofViewProps): ReactNode {
                     </button>
                   )
                 })}
+
+                {/* Quiet hover-only between-block '+' insertion hairlines */}
+                {onInsertBlock &&
+                  computeInsertGaps(pageHitBands, dims.hPt, idx === 0).map((gap) => {
+                    const isGapActive =
+                      (insertPickerAnchor?.kind === gap.kind &&
+                        insertPickerAnchor.blockId === gap.blockId) ||
+                      hoveredGapKey === gap.key
+                    return (
+                      <button
+                        key={gap.key}
+                        type="button"
+                        data-testid={`galley-insert-gap-${gap.key}`}
+                        aria-label={
+                          gap.kind === 'before'
+                            ? isDe
+                              ? `Block vor ${gap.blockId} einfügen`
+                              : `Insert block before ${gap.blockId}`
+                            : isDe
+                              ? `Block nach ${gap.blockId} einfügen`
+                              : `Insert block after ${gap.blockId}`
+                        }
+                        title={
+                          gap.kind === 'before'
+                            ? isDe
+                              ? 'Neuen Block hier oben einfügen'
+                              : 'Insert block above'
+                            : isDe
+                              ? 'Neuen Block hier einfügen'
+                              : 'Insert block here'
+                        }
+                        disabled={busy}
+                        onMouseEnter={() => setHoveredGapKey(gap.key)}
+                        onMouseLeave={() =>
+                          setHoveredGapKey((cur) => (cur === gap.key ? null : cur))
+                        }
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          setInsertPickerAnchor((cur) =>
+                            cur && cur.kind === gap.kind && cur.blockId === gap.blockId
+                              ? null
+                              : { kind: gap.kind, blockId: gap.blockId },
+                          )
+                        }}
+                        style={{
+                          position: 'absolute',
+                          left: '2.5%',
+                          right: '2.5%',
+                          top: `${gap.topPct}%`,
+                          height: 12,
+                          transform: 'translateY(-50%)',
+                          zIndex: 6,
+                          padding: 0,
+                          margin: 0,
+                          border: 'none',
+                          background: 'transparent',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: isGapActive ? 1 : 0,
+                          transition: 'opacity 120ms ease',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            height: 1.5,
+                            background: 'rgba(61, 107, 79, 0.72)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'relative',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: 18,
+                            height: 18,
+                            borderRadius: 999,
+                            background: '#3D6B4F',
+                            color: '#FAF7F2',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            lineHeight: 1,
+                            boxShadow: '0 1px 4px rgba(28, 25, 23, 0.22)',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          +
+                        </span>
+                      </button>
+                    )
+                  })}
               </div>
 
               {/* Subtle page caption */}
@@ -920,9 +1025,11 @@ export function ProofView(props: ProofViewProps): ReactNode {
                 type="button"
                 data-testid="galley-paper-add-block-btn"
                 disabled={busy}
-                onClick={() => setInsertPickerAnchor((cur) => (cur === 'end' ? null : 'end'))}
+                onClick={() =>
+                  setInsertPickerAnchor((cur) => (cur?.kind === 'end' ? null : { kind: 'end' }))
+                }
                 style={{
-                  ...floatingPillBtn(insertPickerAnchor === 'end'),
+                  ...floatingPillBtn(insertPickerAnchor?.kind === 'end'),
                   background: '#3D6B4F',
                   color: '#FAF7F2',
                   fontWeight: 600,
@@ -1103,7 +1210,11 @@ export function ProofView(props: ProofViewProps): ReactNode {
                   disabled={busy}
                   title={isDe ? 'Neuen Block darunter einfügen' : 'Insert new block below'}
                   onClick={() =>
-                    setInsertPickerAnchor((cur) => (cur === overlayBlock.id ? null : overlayBlock.id))
+                    setInsertPickerAnchor((cur) =>
+                      cur?.kind === 'after' && cur.blockId === overlayBlock.id
+                        ? null
+                        : { kind: 'after', blockId: overlayBlock.id },
+                    )
                   }
                   style={{ ...overlayIconBtn, borderColor: '#3D6B4F', color: '#3D6B4F', fontWeight: 600 }}
                 >

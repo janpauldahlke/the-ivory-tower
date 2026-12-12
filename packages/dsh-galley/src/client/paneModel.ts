@@ -467,3 +467,98 @@ export function paperPageWidthStyle(
 export function paperZoomLabel(zoom: PaperZoomLevel, fitLabel = 'Fit'): string {
   return zoom === 'fit' ? fitLabel : `${zoom}%`
 }
+
+/** Max pixel edge for client-side drag-drop/paste raster downscaling (~300 DPI at 13 cm). */
+export const MAX_UPLOAD_IMAGE_EDGE_PX = 1600
+
+export function computeDownscaledDimensions(
+  width: number,
+  height: number,
+  maxEdge: number = MAX_UPLOAD_IMAGE_EDGE_PX,
+): { width: number; height: number; scaled: boolean } {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { width: 0, height: 0, scaled: false }
+  }
+  const longest = Math.max(width, height)
+  if (longest <= maxEdge) {
+    return { width: Math.round(width), height: Math.round(height), scaled: false }
+  }
+  const ratio = maxEdge / longest
+  return {
+    width: Math.max(1, Math.round(width * ratio)),
+    height: Math.max(1, Math.round(height * ratio)),
+    scaled: true,
+  }
+}
+
+export interface ImageWidthPreset {
+  readonly id: 's' | 'm' | 'l' | 'full'
+  readonly labelEn: string
+  readonly labelDe: string
+  /** `undefined` clears explicit `widthCm` (100% for media-below, 35% column for side slots). */
+  readonly widthCm: number | undefined
+}
+
+export const IMAGE_WIDTH_PRESETS_BELOW: readonly ImageWidthPreset[] = Object.freeze([
+  Object.freeze({ id: 's', labelEn: 'S', labelDe: 'S', widthCm: 5 }),
+  Object.freeze({ id: 'm', labelEn: 'M', labelDe: 'M', widthCm: 8.5 }),
+  Object.freeze({ id: 'l', labelEn: 'L', labelDe: 'L', widthCm: 12 }),
+  Object.freeze({ id: 'full', labelEn: 'Full', labelDe: 'Voll', widthCm: undefined }),
+])
+
+export const IMAGE_WIDTH_PRESETS_SIDE: readonly ImageWidthPreset[] = Object.freeze([
+  Object.freeze({ id: 's', labelEn: 'S', labelDe: 'S', widthCm: 4 }),
+  Object.freeze({ id: 'm', labelEn: 'M', labelDe: 'M', widthCm: 5.5 }),
+  Object.freeze({ id: 'l', labelEn: 'L', labelDe: 'L', widthCm: 7 }),
+  Object.freeze({ id: 'full', labelEn: 'Auto', labelDe: 'Auto', widthCm: undefined }),
+])
+
+export interface ProofInsertGap {
+  readonly key: string
+  readonly kind: 'before' | 'after'
+  readonly blockId: BlockId
+  readonly topPct: number
+}
+
+/**
+ * Compute hoverable between-block insertion gaps on a single proof page.
+ * Emits a top gap (`before` first block) on page 1 and a midpoint gap (`after` block[i])
+ * between each consecutive pair of distinct blocks.
+ */
+export function computeInsertGaps(
+  hitBands: readonly ProofHitBand[],
+  pageHeightPt: number,
+  isFirstPage: boolean,
+): ProofInsertGap[] {
+  if (!hitBands || hitBands.length === 0) return []
+  const rects = hitBands
+    .map((band) => {
+      const r = hitBandToPercentRect(band, pageHeightPt)
+      return { blockId: band.blockId, topPct: r.topPct, bottomPct: r.topPct + r.heightPct }
+    })
+    .sort((a, b) => a.topPct - b.topPct)
+
+  const gaps: ProofInsertGap[] = []
+  if (isFirstPage && rects.length > 0) {
+    const first = rects[0]
+    gaps.push({
+      key: `before-${first.blockId}`,
+      kind: 'before',
+      blockId: first.blockId,
+      topPct: Math.round(Math.max(1.2, first.topPct - 0.8) * 100) / 100,
+    })
+  }
+  for (let i = 0; i < rects.length - 1; i++) {
+    const cur = rects[i]
+    const next = rects[i + 1]
+    if (cur.blockId === next.blockId) continue
+    const mid = (cur.bottomPct + next.topPct) / 2
+    gaps.push({
+      key: `after-${cur.blockId}`,
+      kind: 'after',
+      blockId: cur.blockId,
+      topPct: Math.round(Math.max(0, Math.min(99, mid)) * 100) / 100,
+    })
+  }
+  return gaps
+}

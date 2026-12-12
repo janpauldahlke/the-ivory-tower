@@ -23,8 +23,12 @@ import type {
   LayoutSlot,
 } from '../shared/types.ts'
 import {
+  IMAGE_WIDTH_PRESETS_BELOW,
+  IMAGE_WIDTH_PRESETS_SIDE,
+  MAX_UPLOAD_IMAGE_EDGE_PX,
   applyCommitOutcome,
   blockToDraftBuffer,
+  computeDownscaledDimensions,
   draftBufferToPatch,
   reconcileDraftBuffer,
   type BlockDraftBuffer,
@@ -74,21 +78,70 @@ const smallBtn: CSSProperties = {
   lineHeight: 1.4,
 }
 
-function readFileAsBase64(file: File): Promise<{ mimeType: string; dataBase64: string; name: string }> {
+function readRawFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : ''
-      const stripped = result.replace(/^data:[^;]+;base64,/, '')
-      resolve({
-        mimeType: file.type || 'image/png',
-        dataBase64: stripped,
-        name: file.name || 'image.png',
-      })
-    }
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.onerror = () => reject(new Error('Failed to read image file'))
     reader.readAsDataURL(file)
   })
+}
+
+async function readFileAsBase64(
+  file: File,
+): Promise<{ mimeType: string; dataBase64: string; name: string }> {
+  const mimeType = file.type || 'image/png'
+  const name = file.name || 'image.png'
+  const dataUrl = await readRawFileAsDataUrl(file)
+  const fallback = {
+    mimeType,
+    dataBase64: dataUrl.replace(/^data:[^;]+;base64,/, ''),
+    name,
+  }
+
+  // Smoothly downscale oversized raster photos (PNG/JPEG/WebP) to <= 1600px on the
+  // longest edge before upload; never touch SVG or animated GIF. Fail-open on error.
+  const canDownscale =
+    (mimeType === 'image/png' || mimeType === 'image/jpeg' || mimeType === 'image/webp') &&
+    typeof document !== 'undefined' &&
+    typeof Image !== 'undefined'
+  if (!canDownscale || !dataUrl) return fallback
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Image decode failed'))
+      el.src = dataUrl
+    })
+    const dims = computeDownscaledDimensions(
+      img.naturalWidth || img.width,
+      img.naturalHeight || img.height,
+      MAX_UPLOAD_IMAGE_EDGE_PX,
+    )
+    if (!dims.scaled) return fallback
+    const canvas = document.createElement('canvas')
+    canvas.width = dims.width
+    canvas.height = dims.height
+    const ctx2d = canvas.getContext('2d')
+    if (!ctx2d) return fallback
+    ctx2d.imageSmoothingEnabled = true
+    ctx2d.imageSmoothingQuality = 'high'
+    ctx2d.drawImage(img, 0, 0, dims.width, dims.height)
+    const outMime = mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png'
+    const outUrl =
+      outMime === 'image/jpeg'
+        ? canvas.toDataURL('image/jpeg', 0.88)
+        : canvas.toDataURL('image/png')
+    if (!outUrl || !outUrl.startsWith('data:')) return fallback
+    return {
+      mimeType: outMime,
+      dataBase64: outUrl.replace(/^data:[^;]+;base64,/, ''),
+      name,
+    }
+  } catch {
+    return fallback
+  }
 }
 
 export function BlockEditor(props: BlockEditorProps): ReactNode {
@@ -728,45 +781,149 @@ export function BlockEditor(props: BlockEditorProps): ReactNode {
           {(draft.slot.mode === 'media-right' ||
             draft.slot.mode === 'media-left' ||
             draft.slot.mode === 'media-below') && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {assetList.length > 0 ? (
-                <>
-                  <span>Asset:</span>
-                  <select
-                    aria-label="Media asset"
-                    value={draft.slot.asset?.id ?? ''}
-                    onChange={(e) => {
-                      const meta = assets[e.target.value]
-                      if (meta) {
-                        updateDraft((p) => ({
-                          ...p,
-                          slot: {
-                            ...p.slot,
-                            asset: { id: meta.id, path: meta.path, alt: p.slot.asset?.alt || meta.id },
-                          },
-                        }))
-                      }
-                    }}
-                    style={{
-                      color: 'inherit',
-                      background: 'transparent',
-                      border: '1px solid rgba(128,128,128,0.32)',
-                      borderRadius: 4,
-                      fontSize: 11,
-                      padding: '1px 5px',
-                    }}
-                  >
-                    {assetList.map((a) => (
-                      <option key={a.id} value={a.id} style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
-                        {a.id} ({a.path})
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : (
-                <span style={{ color: '#d97706' }}>
-                  Drop, paste (Ctrl+V), or click "Upload / Drop Image" to populate this media slot.
-                </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {assetList.length > 0 ? (
+                  <>
+                    <span>Asset:</span>
+                    <select
+                      aria-label="Media asset"
+                      value={draft.slot.asset?.id ?? ''}
+                      onChange={(e) => {
+                        const meta = assets[e.target.value]
+                        if (meta) {
+                          updateDraft((p) => ({
+                            ...p,
+                            slot: {
+                              ...p.slot,
+                              asset: {
+                                id: meta.id,
+                                path: meta.path,
+                                alt: p.slot.asset?.alt || meta.id,
+                                ...(p.slot.asset?.widthCm !== undefined
+                                  ? { widthCm: p.slot.asset.widthCm }
+                                  : {}),
+                              },
+                            },
+                          }))
+                        }
+                      }}
+                      style={{
+                        color: 'inherit',
+                        background: 'transparent',
+                        border: '1px solid rgba(128,128,128,0.32)',
+                        borderRadius: 4,
+                        fontSize: 11,
+                        padding: '1px 5px',
+                      }}
+                    >
+                      {assetList.map((a) => (
+                        <option key={a.id} value={a.id} style={{ background: 'var(--ivory-paper, #FAF7F2)', color: 'var(--ivory-ink, #1C1917)' }}>
+                          {a.id} ({a.path})
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <span style={{ color: '#d97706' }}>
+                    Drop, paste (Ctrl+V), or click "Upload / Drop Image" to populate this media slot.
+                  </span>
+                )}
+              </div>
+
+              {draft.slot.asset && (
+                <div
+                  data-testid="galley-image-presets"
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <span style={{ opacity: 0.72 }}>{isDe ? 'Position:' : 'Position:'}</span>
+                    {(
+                      [
+                        { mode: 'media-left' as const, label: isDe ? 'Links' : 'Left' },
+                        { mode: 'media-below' as const, label: isDe ? 'Unten' : 'Below' },
+                        { mode: 'media-right' as const, label: isDe ? 'Rechts' : 'Right' },
+                      ] as const
+                    ).map((pos) => {
+                      const active = draft.slot.mode === pos.mode
+                      return (
+                        <button
+                          key={pos.mode}
+                          type="button"
+                          data-testid={`galley-image-pos-${pos.mode}`}
+                          data-active={active ? 'true' : 'false'}
+                          onClick={() => handleSlotModeChange(pos.mode)}
+                          style={{
+                            ...smallBtn,
+                            padding: '1px 6px',
+                            background: active ? 'var(--ivory-ink, #1C1917)' : 'transparent',
+                            color: active ? 'var(--ivory-paper, #FAF7F2)' : 'inherit',
+                            borderColor: active
+                              ? 'var(--ivory-ink, #1C1917)'
+                              : 'rgba(128,128,128,0.32)',
+                          }}
+                        >
+                          {pos.label}
+                        </button>
+                      )
+                    })}
+                  </span>
+
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <span style={{ opacity: 0.72 }}>{isDe ? 'Größe:' : 'Size:'}</span>
+                    {(draft.slot.mode === 'media-below'
+                      ? IMAGE_WIDTH_PRESETS_BELOW
+                      : IMAGE_WIDTH_PRESETS_SIDE
+                    ).map((preset) => {
+                      const curW = draft.slot.asset?.widthCm
+                      const active =
+                        preset.widthCm === undefined
+                          ? curW === undefined
+                          : curW !== undefined && Math.abs(curW - preset.widthCm) < 0.25
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          data-testid={`galley-image-size-${preset.id}`}
+                          data-active={active ? 'true' : 'false'}
+                          title={
+                            preset.widthCm !== undefined
+                              ? `${preset.widthCm} cm`
+                              : draft.slot.mode === 'media-below'
+                                ? '100%'
+                                : '35%'
+                          }
+                          onClick={() =>
+                            updateDraft((p) => {
+                              if (!p.slot.asset) return p
+                              const nextAsset = {
+                                id: p.slot.asset.id,
+                                path: p.slot.asset.path,
+                                alt: p.slot.asset.alt,
+                                ...(preset.widthCm !== undefined ? { widthCm: preset.widthCm } : {}),
+                              }
+                              return {
+                                ...p,
+                                slot: { ...p.slot, asset: nextAsset },
+                              }
+                            })
+                          }
+                          style={{
+                            ...smallBtn,
+                            padding: '1px 6px',
+                            background: active ? 'var(--ivory-ink, #1C1917)' : 'transparent',
+                            color: active ? 'var(--ivory-paper, #FAF7F2)' : 'inherit',
+                            borderColor: active
+                              ? 'var(--ivory-ink, #1C1917)'
+                              : 'rgba(128,128,128,0.32)',
+                          }}
+                        >
+                          {isDe ? preset.labelDe : preset.labelEn}
+                        </button>
+                      )
+                    })}
+                  </span>
+                </div>
               )}
             </div>
           )}

@@ -1564,12 +1564,13 @@ export function GalleyBody(props: {
                 if (selectedBlockId === blockId) setSelectedBlockId(null)
                 await postJson(EDIT_ROUTE, { op: 'remove', sheetId: activeSheet.id, blockId })
               }}
-              onInsertBlock={async (sid, block, afterBlockId) => {
+              onInsertBlock={async (sid, block, afterBlockId, beforeBlockId) => {
                 const res = await postJson(EDIT_ROUTE, {
                   op: 'insert',
                   sheetId: sid,
                   block,
-                  afterBlockId,
+                  ...(afterBlockId ? { afterBlockId } : {}),
+                  ...(beforeBlockId ? { beforeId: beforeBlockId } : {}),
                 })
                 const created = res?.block as { id?: string } | undefined
                 if (created?.id) {

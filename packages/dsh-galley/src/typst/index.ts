@@ -592,10 +592,23 @@ function mediaImage(
   assetId: string,
   widthCm?: number,
 ): string {
-  const meta = assets?.[assetId] as { path?: string } | undefined
+  const meta = assets?.[assetId] as
+    | { path?: string; mimeType?: string; widthPx?: number; heightPx?: number }
+    | undefined
   if (!meta?.path) return ''
-  const w = widthCm !== undefined && Number.isFinite(widthCm) && widthCm > 0 ? `${widthCm}cm` : '100%'
-  return `#image(${JSON.stringify(meta.path)}, width: ${w})`
+  const p = JSON.stringify(meta.path)
+  if (widthCm !== undefined && Number.isFinite(widthCm) && widthCm > 0) {
+    return `#image(${p}, width: ${widthCm}cm)`
+  }
+  // Safety height clamp for un-sized portrait / tall raster images in `media-below`
+  // so dropping a tall photo never blows past an A4 page. Wide landscapes & SVGs stay 100%.
+  const isSvg = meta.mimeType === 'image/svg+xml' || meta.path.toLowerCase().endsWith('.svg')
+  const wPx = typeof meta.widthPx === 'number' ? meta.widthPx : 0
+  const hPx = typeof meta.heightPx === 'number' ? meta.heightPx : 0
+  if (!isSvg && wPx > 0 && hPx > 0 && hPx / wPx > 0.85) {
+    return `#block(breakable: false)[#layout(sz => { let img = image(${p}, width: sz.width); if measure(img).height > 11cm { image(${p}, width: sz.width, height: 11cm, fit: "contain") } else { img } })]`
+  }
+  return `#image(${p}, width: 100%)`
 }
 
 /**
