@@ -151,13 +151,14 @@ pnpm start             # pack fresh tarballs into ~/.dsh-ivory (zero symlinks) &
 
 ### Run or Package the Standalone Desktop App (`apps/ivory-desktop`)
 
-[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.2.9`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
+[`apps/ivory-desktop`](./apps/ivory-desktop) (`0.3.0`) packages `@deepseek-ai/dsh@0.2.2-rc.5` + all `11` Studio runtime modules (plus headless MIT `dsh-cache-pilot@0.1.1`) into a self-contained zero-fork Electron desktop app (`.dmg` on Apple Silicon macOS, static-FUSE3 `.AppImage` & `.deb` on Linux, and `.exe` NSIS installer on Windows — built across all 3 OSes via [`.github/workflows/build-desktop.yml`](./.github/workflows/build-desktop.yml)):
 
 ```sh
 pnpm run desktop:stage         # stage hoisted dsh runtime + 11 Studio module tarballs
 pnpm run desktop:dev           # launch standalone Electron window directly (~2s)
-pnpm run desktop:smoke         # headless 6-module live boot & HTTP verification
+pnpm run desktop:smoke         # headless 8-module live boot & HTTP verification
 pnpm run desktop:e2e           # 5-gate Playwright Electron E2E smoke (<20s; mandatory pre-release gate)
+pnpm run desktop:e2e:extended  # 4-journey Sprint 3 & Track C Playwright UI suite (pre-release)
 pnpm run desktop:package:linux # build static-FUSE3 IvoryTower-*.AppImage & .deb
 ```
 
@@ -192,7 +193,7 @@ dsh plugin --profile web add \
 
 ---
 
-## TypeScript Seam Contracts (`the-ivory-tower@0.2.9`)
+## TypeScript Seam Contracts (`the-ivory-tower@0.3.0`)
 
 The root npm package `the-ivory-tower` publishes the canonical cross-module Cordis TypeScript contracts (`ctx.galley`, `ctx.fundus`, `ctx.echo`, `ctx.plates`, `ctx.regisseur`, `ctx.ivoryShell`, `ctx.morgue`, `StudioTailToolProvider`), the shared zero-dependency host helpers (`the-ivory-tower/host-kit`), and the frozen `11`-module Studio manifest:
 
