@@ -79,8 +79,13 @@ var EN_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Attach screenshot",
   reportIssueSubmit: "Send report",
   reportIssueCancel: "Cancel",
+  reportIssueClose: "Close",
   reportIssueWorking: "Writing\u2026",
   reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
+  reportIssueBundleLabel: "Saved folder",
+  reportIssueOpenGithub: "Open GitHub Issue",
+  reportIssueSendEmail: "Send via Email",
+  reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
   paperFocusLabel: "Full",
@@ -129,7 +134,12 @@ var EN_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
   leafControlHeadless: "Headless",
-  leafControlPill: "Pill"
+  leafControlPill: "Pill",
+  leavesCheckUpdatesAction: "Check for updates",
+  leavesUpdateChecking: "Checking\u2026",
+  leavesUpdateUpToDate: "Up to date",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update check failed"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -194,8 +204,13 @@ var DE_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Bildschirmfoto anh\xE4ngen",
   reportIssueSubmit: "Bericht senden",
   reportIssueCancel: "Abbrechen",
+  reportIssueClose: "Schlie\xDFen",
   reportIssueWorking: "Schreibt\u2026",
   reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
+  reportIssueBundleLabel: "Gespeicherter Ordner",
+  reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
+  reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
   paperFocusLabel: "Vollbild",
@@ -244,7 +259,12 @@ var DE_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
   leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt"
+  leafControlPill: "Kompakt",
+  leavesCheckUpdatesAction: "Nach Updates suchen",
+  leavesUpdateChecking: "Pr\xFCft\u2026",
+  leavesUpdateUpToDate: "Aktuell",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update-Pr\xFCfung fehlgeschlagen"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,

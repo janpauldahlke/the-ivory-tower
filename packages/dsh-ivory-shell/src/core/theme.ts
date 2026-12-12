@@ -659,10 +659,33 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
 }
 
 .ivory-report-done {
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ivory-ink);
+}
+
+.ivory-report-bundle-path {
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
+  word-break: break-all;
+}
+
+.ivory-report-bundle-path code {
+  color: var(--ivory-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.ivory-report-optin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 /* ── 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) — Zero-Fork CSS Grid Swap ── */
@@ -1195,6 +1218,52 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.ivory-leaves-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-update-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ivory-leaves-update-status[data-status="error"] {
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-update-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+
+.ivory-leaves-update-pill:hover:not(:disabled) {
+  opacity: 0.88;
 }
 `.trim()
 }

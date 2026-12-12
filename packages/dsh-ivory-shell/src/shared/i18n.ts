@@ -75,8 +75,13 @@ export const EN_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: 'Attach screenshot',
   reportIssueSubmit: 'Send report',
   reportIssueCancel: 'Cancel',
+  reportIssueClose: 'Close',
   reportIssueWorking: 'Writing…',
   reportIssueDone: 'Diagnostic bundle saved under Courses/_diagnostics.',
+  reportIssueBundleLabel: 'Saved folder',
+  reportIssueOpenGithub: 'Open GitHub Issue',
+  reportIssueSendEmail: 'Send via Email',
+  reportIssueOpenFolder: 'Open Report Folder',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Interface scale',
   paperFocusLabel: 'Full',
@@ -127,6 +132,11 @@ export const EN_MESSAGES = Object.freeze({
   leafControlFull: 'Full',
   leafControlHeadless: 'Headless',
   leafControlPill: 'Pill',
+  leavesCheckUpdatesAction: 'Check for updates',
+  leavesUpdateChecking: 'Checking…',
+  leavesUpdateUpToDate: 'Up to date',
+  leavesUpdateAvailablePill: 'Update v{version}',
+  leavesUpdateError: 'Update check failed',
 } as const)
 
 export type IvoryMessageKey = keyof typeof EN_MESSAGES
@@ -202,8 +212,13 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   reportIssueAttachScreenshot: 'Bildschirmfoto anhängen',
   reportIssueSubmit: 'Bericht senden',
   reportIssueCancel: 'Abbrechen',
+  reportIssueClose: 'Schließen',
   reportIssueWorking: 'Schreibt…',
   reportIssueDone: 'Diagnostik-Paket unter Courses/_diagnostics gespeichert.',
+  reportIssueBundleLabel: 'Gespeicherter Ordner',
+  reportIssueOpenGithub: 'GitHub Issue öffnen',
+  reportIssueSendEmail: 'Per E-Mail senden',
+  reportIssueOpenFolder: 'Bericht-Ordner öffnen',
   uiScaleLabel: 'Aa',
   uiScaleTooltip: 'Oberflächengröße',
   paperFocusLabel: 'Vollbild',
@@ -254,6 +269,11 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   leafControlFull: 'Voll',
   leafControlHeadless: 'Kopflos',
   leafControlPill: 'Kompakt',
+  leavesCheckUpdatesAction: 'Nach Updates suchen',
+  leavesUpdateChecking: 'Prüft…',
+  leavesUpdateUpToDate: 'Aktuell',
+  leavesUpdateAvailablePill: 'Update v{version}',
+  leavesUpdateError: 'Update-Prüfung fehlgeschlagen',
 })
 
 export const IVORY_MESSAGES: Readonly<Record<IvoryLocale, IvoryDictionary>> = Object.freeze({
