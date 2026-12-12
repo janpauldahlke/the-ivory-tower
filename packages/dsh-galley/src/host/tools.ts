@@ -974,6 +974,10 @@ export function buildBlock(
       base.body = bodyInlines
       break
     case 'source_text': {
+      const sizeCheck = validateSourceTextSize(bodyInlines)
+      if (!sizeCheck.ok) {
+        return { block: null as unknown as Block, error: Err.INVALID_PARAMS, message: sizeCheck.message }
+      }
       if (typeof raw.title === 'string' && raw.title.trim()) {
         base.title = raw.title.trim()
       }
@@ -1012,6 +1016,60 @@ export function buildBlock(
   block.hash = hashBlock(block)
   return { block, error: null }
 }
+
+// ── Paper-Budget Guard for `source_text` & Image Width Defaults ─────────────
+
+/**
+ * Paper-budget guard for `source_text` blocks: prevents dumping an entire multi-page
+ * PDF/DOCX into a single worksheet block (whether from Fundus, paste, or an agent turn),
+ * while still allowing legitimate 1–2 page historical primary sources.
+ */
+export const SOURCE_TEXT_MAX_CHARS = 8000
+export const SOURCE_TEXT_MAX_LINES = 150
+
+export function measureInlinesPlainSize(inlines: readonly Inline[]): { chars: number; lines: number } {
+  const parts: string[] = []
+  const walk = (nodes: readonly Inline[]): void => {
+    for (const node of nodes) {
+      if (node.t === 'text' || node.t === 'code' || node.t === 'math') {
+        parts.push(node.v)
+      } else if (node.t === 'newline') {
+        parts.push('\n')
+      } else if (node.t === 'cloze') {
+        parts.push(node.hint ?? '___')
+      } else if (node.t === 'strong' || node.t === 'emph') {
+        walk(node.c)
+      }
+    }
+  }
+  walk(inlines)
+  const text = parts.join('')
+  const trimmed = text.trim()
+  if (!trimmed) return { chars: 0, lines: 0 }
+  return {
+    chars: trimmed.length,
+    lines: trimmed.split(/\r?\n/).length,
+  }
+}
+
+export function validateSourceTextSize(
+  inlines: readonly Inline[],
+): { ok: true; chars: number; lines: number } | { ok: false; chars: number; lines: number; message: string } {
+  const { chars, lines } = measureInlinesPlainSize(inlines)
+  if (chars > SOURCE_TEXT_MAX_CHARS || lines > SOURCE_TEXT_MAX_LINES) {
+    return {
+      ok: false,
+      chars,
+      lines,
+      message:
+        `source_text block exceeds worksheet size budget (${chars} chars, ${lines} lines; max ${SOURCE_TEXT_MAX_CHARS} chars / ${SOURCE_TEXT_MAX_LINES} lines). ` +
+        'Select a specific Fundus pas-* passage or excerpt/adapt the text instead of inserting a full document.',
+    }
+  }
+  return { ok: true, chars, lines }
+}
+
+export { computeDefaultImageWidthCm } from './service.ts'
 
 // ── Proofs ──────────────────────────────────────────────────────────────────
 
@@ -1888,6 +1946,16 @@ function extractAndValidatePatchInput(
         Err.INVALID_PARAMS,
         `patch object is empty; supply at least one allowed field (${ALLOWED_PATCH_KEYS_LIST})`,
       ),
+    }
+  }
+
+  if (targetType === 'source_text' && rawObj.body !== undefined) {
+    const sizeCheck = validateSourceTextSize(toInline(rawObj.body))
+    if (!sizeCheck.ok) {
+      return {
+        patchInput: {},
+        failure: fail(Err.INVALID_PARAMS, sizeCheck.message),
+      }
     }
   }
 

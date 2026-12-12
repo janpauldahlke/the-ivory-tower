@@ -118,11 +118,44 @@ export interface GalleyStageMediaInput {
   readonly title: string
   readonly caption?: string
   readonly slotMode?: 'media-below' | 'media-right' | 'media-left'
+  readonly widthCm?: number
   readonly provenance?: SourceProvenance
   readonly insertBlock?: boolean
   readonly sheetId?: string
   /** Ownership actor when `insertBlock: true` (`'agent'` default for tools; `'human'` for UI routes). */
   readonly actor?: 'agent' | 'human'
+}
+
+/**
+ * Aspect-aware default print width (`cm`) for dropped/staged raster images in `media-below`.
+ * Portrait photos (e.g. portraits, book pages) default to 6.5 cm instead of 100% A4 width;
+ * square images default to 8.5 cm; moderate landscapes to 11.5 cm; wide landscapes & SVGs
+ * stay full-width (`undefined` -> `100%`). Side slots (`media-left`/`media-right`) keep
+ * their 35% column width + 9.5 cm vertical clamp (`undefined`).
+ */
+export function computeDefaultImageWidthCm(
+  widthPx: number | undefined,
+  heightPx: number | undefined,
+  mimeType: string | undefined,
+  slotMode: 'media-below' | 'media-right' | 'media-left' = 'media-below',
+): number | undefined {
+  if (slotMode !== 'media-below') return undefined
+  if (mimeType === 'image/svg+xml') return undefined
+  if (
+    typeof widthPx !== 'number' ||
+    typeof heightPx !== 'number' ||
+    !Number.isFinite(widthPx) ||
+    !Number.isFinite(heightPx) ||
+    widthPx <= 0 ||
+    heightPx <= 0
+  ) {
+    return undefined
+  }
+  const aspect = widthPx / heightPx
+  if (aspect < 0.85) return 6.5
+  if (aspect < 1.25) return 8.5
+  if (aspect < 1.65) return 11.5
+  return undefined
 }
 
 export type GalleyAssetResolverFn = (
@@ -141,7 +174,12 @@ export interface GalleyStagedMediaReceipt {
   readonly insertedBlockId?: string | null
   readonly recommendedSlot: {
     readonly mode: 'media-below' | 'media-right' | 'media-left'
-    readonly asset: { readonly id: string; readonly path: string; readonly alt: string }
+    readonly asset: {
+      readonly id: string
+      readonly path: string
+      readonly alt: string
+      readonly widthCm?: number
+    }
   }
   readonly recommendedBlock: {
     readonly type: 'prose'
@@ -579,10 +617,21 @@ export class GalleyServiceRegistry {
       input.slotMode === 'media-right' || input.slotMode === 'media-left' ? input.slotMode : 'media-below'
     const alt = (input.title || assetId).trim() || assetId
     const bodyText = (input.caption ?? input.title ?? '').trim()
+    const explicitWidthCm =
+      typeof input.widthCm === 'number' && Number.isFinite(input.widthCm) && input.widthCm > 0
+        ? input.widthCm
+        : undefined
+    const resolvedWidthCm =
+      explicitWidthCm ??
+      computeDefaultImageWidthCm(dims.widthPx, dims.heightPx, normalized.mimeType, slotMode)
+    const assetRef =
+      resolvedWidthCm !== undefined
+        ? { id: assetId, path: relPath, alt, widthCm: resolvedWidthCm }
+        : { id: assetId, path: relPath, alt }
 
     const recommendedSlot = {
       mode: slotMode,
-      asset: { id: assetId, path: relPath, alt },
+      asset: assetRef,
     } as const
     const recommendedBlock = {
       type: 'prose' as const,
@@ -611,7 +660,7 @@ export class GalleyServiceRegistry {
             dependsOn: [],
             slot: {
               mode: slotMode,
-              asset: { id: assetId, path: relPath, alt },
+              asset: { ...assetRef },
             },
             ...(prov ? { provenance: prov } : {}),
             origin: effectiveActor,

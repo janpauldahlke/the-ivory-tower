@@ -34,7 +34,11 @@ import {
   type StateSheetView,
 } from '../shared/types.ts'
 import { compileSheet, mapDiagnosticsToBlocks } from '../typst/index.ts'
-import { defaultGalleyRegistry, type GalleyServiceRegistry } from './service.ts'
+import {
+  computeDefaultImageWidthCm,
+  defaultGalleyRegistry,
+  type GalleyServiceRegistry,
+} from './service.ts'
 import { normalizeWebpAsset, probeImageDimensionsOrNull } from './docx.ts'
 import { StoreError, findBlock } from './store.ts'
 import {
@@ -867,10 +871,16 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
                 ? 'media-below'
                 : 'media-right'
           const alt = typeof body.alt === 'string' && body.alt.trim() ? body.alt.trim() : assetId
-          const widthCm = typeof body.widthCm === 'number' && body.widthCm > 0 ? body.widthCm : undefined
+          const explicitWidthCm =
+            typeof body.widthCm === 'number' && Number.isFinite(body.widthCm) && body.widthCm > 0
+              ? body.widthCm
+              : undefined
+          const widthCm =
+            explicitWidthCm ??
+            computeDefaultImageWidthCm(meta.widthPx, meta.heightPx, finalMime, slotMode)
           const slot: LayoutSlot = {
             mode: slotMode,
-            asset: { id: assetId, path: relPath, alt, widthCm },
+            asset: widthCm !== undefined ? { id: assetId, path: relPath, alt, widthCm } : { id: assetId, path: relPath, alt },
           }
           const found = findBlock(store.load(pid)!, targetBlockId)
           if (!found) {
@@ -909,6 +919,9 @@ export function createGalleyHttpDispatcher(hostDeps: GalleyHttpDispatcherDeps) {
                 : body.slotMode === 'media-right'
                   ? 'media-right'
                   : 'media-below',
+            ...(typeof body.widthCm === 'number' && Number.isFinite(body.widthCm) && body.widthCm > 0
+              ? { widthCm: body.widthCm }
+              : {}),
             insertBlock: true,
             ...(typeof body.sheetId === 'string' ? { sheetId: body.sheetId } : {}),
             actor: source,

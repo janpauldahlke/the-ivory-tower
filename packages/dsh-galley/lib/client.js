@@ -676,6 +676,64 @@ function paperPageWidthStyle(zoom, baseMaxWidth) {
 function paperZoomLabel(zoom, fitLabel = "Fit") {
   return zoom === "fit" ? fitLabel : `${zoom}%`;
 }
+var MAX_UPLOAD_IMAGE_EDGE_PX = 1600;
+function computeDownscaledDimensions(width, height, maxEdge = MAX_UPLOAD_IMAGE_EDGE_PX) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { width: 0, height: 0, scaled: false };
+  }
+  const longest = Math.max(width, height);
+  if (longest <= maxEdge) {
+    return { width: Math.round(width), height: Math.round(height), scaled: false };
+  }
+  const ratio = maxEdge / longest;
+  return {
+    width: Math.max(1, Math.round(width * ratio)),
+    height: Math.max(1, Math.round(height * ratio)),
+    scaled: true
+  };
+}
+var IMAGE_WIDTH_PRESETS_BELOW = Object.freeze([
+  Object.freeze({ id: "s", labelEn: "S", labelDe: "S", widthCm: 5 }),
+  Object.freeze({ id: "m", labelEn: "M", labelDe: "M", widthCm: 8.5 }),
+  Object.freeze({ id: "l", labelEn: "L", labelDe: "L", widthCm: 12 }),
+  Object.freeze({ id: "full", labelEn: "Full", labelDe: "Voll", widthCm: void 0 })
+]);
+var IMAGE_WIDTH_PRESETS_SIDE = Object.freeze([
+  Object.freeze({ id: "s", labelEn: "S", labelDe: "S", widthCm: 4 }),
+  Object.freeze({ id: "m", labelEn: "M", labelDe: "M", widthCm: 5.5 }),
+  Object.freeze({ id: "l", labelEn: "L", labelDe: "L", widthCm: 7 }),
+  Object.freeze({ id: "full", labelEn: "Auto", labelDe: "Auto", widthCm: void 0 })
+]);
+function computeInsertGaps(hitBands, pageHeightPt, isFirstPage) {
+  if (!hitBands || hitBands.length === 0) return [];
+  const rects = hitBands.map((band) => {
+    const r = hitBandToPercentRect(band, pageHeightPt);
+    return { blockId: band.blockId, topPct: r.topPct, bottomPct: r.topPct + r.heightPct };
+  }).sort((a, b) => a.topPct - b.topPct);
+  const gaps = [];
+  if (isFirstPage && rects.length > 0) {
+    const first = rects[0];
+    gaps.push({
+      key: `before-${first.blockId}`,
+      kind: "before",
+      blockId: first.blockId,
+      topPct: Math.round(Math.max(1.2, first.topPct - 0.8) * 100) / 100
+    });
+  }
+  for (let i = 0; i < rects.length - 1; i++) {
+    const cur = rects[i];
+    const next = rects[i + 1];
+    if (cur.blockId === next.blockId) continue;
+    const mid = (cur.bottomPct + next.topPct) / 2;
+    gaps.push({
+      key: `after-${cur.blockId}`,
+      kind: "after",
+      blockId: cur.blockId,
+      topPct: Math.round(Math.max(0, Math.min(99, mid)) * 100) / 100
+    });
+  }
+  return gaps;
+}
 
 // src/client/BlockEditor.tsx
 var import_jsx_runtime = require("react/jsx-runtime");
@@ -700,21 +758,57 @@ var smallBtn = {
   cursor: "pointer",
   lineHeight: 1.4
 };
-function readFileAsBase64(file) {
+function readRawFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const stripped = result.replace(/^data:[^;]+;base64,/, "");
-      resolve({
-        mimeType: file.type || "image/png",
-        dataBase64: stripped,
-        name: file.name || "image.png"
-      });
-    };
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
     reader.onerror = () => reject(new Error("Failed to read image file"));
     reader.readAsDataURL(file);
   });
+}
+async function readFileAsBase64(file) {
+  const mimeType = file.type || "image/png";
+  const name2 = file.name || "image.png";
+  const dataUrl = await readRawFileAsDataUrl(file);
+  const fallback = {
+    mimeType,
+    dataBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
+    name: name2
+  };
+  const canDownscale = (mimeType === "image/png" || mimeType === "image/jpeg" || mimeType === "image/webp") && typeof document !== "undefined" && typeof Image !== "undefined";
+  if (!canDownscale || !dataUrl) return fallback;
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image decode failed"));
+      el.src = dataUrl;
+    });
+    const dims = computeDownscaledDimensions(
+      img.naturalWidth || img.width,
+      img.naturalHeight || img.height,
+      MAX_UPLOAD_IMAGE_EDGE_PX
+    );
+    if (!dims.scaled) return fallback;
+    const canvas = document.createElement("canvas");
+    canvas.width = dims.width;
+    canvas.height = dims.height;
+    const ctx2d = canvas.getContext("2d");
+    if (!ctx2d) return fallback;
+    ctx2d.imageSmoothingEnabled = true;
+    ctx2d.imageSmoothingQuality = "high";
+    ctx2d.drawImage(img, 0, 0, dims.width, dims.height);
+    const outMime = mimeType === "image/jpeg" ? "image/jpeg" : "image/png";
+    const outUrl = outMime === "image/jpeg" ? canvas.toDataURL("image/jpeg", 0.88) : canvas.toDataURL("image/png");
+    if (!outUrl || !outUrl.startsWith("data:")) return fallback;
+    return {
+      mimeType: outMime,
+      dataBase64: outUrl.replace(/^data:[^;]+;base64,/, ""),
+      name: name2
+    };
+  } catch {
+    return fallback;
+  }
 }
 function BlockEditor(props) {
   const { block, allBlockIds, assets, busy, locale, focusNonce, onCommitPatch, onUploadAsset, onDirtyChange } = props;
@@ -1314,42 +1408,124 @@ function BlockEditor(props) {
                   }
                 )
               ] }),
-              (draft.slot.mode === "media-right" || draft.slot.mode === "media-left" || draft.slot.mode === "media-below") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: assetList.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Asset:" }),
-                /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                  "select",
+              (draft.slot.mode === "media-right" || draft.slot.mode === "media-left" || draft.slot.mode === "media-below") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: assetList.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Asset:" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                    "select",
+                    {
+                      "aria-label": "Media asset",
+                      value: draft.slot.asset?.id ?? "",
+                      onChange: (e) => {
+                        const meta = assets[e.target.value];
+                        if (meta) {
+                          updateDraft((p) => ({
+                            ...p,
+                            slot: {
+                              ...p.slot,
+                              asset: {
+                                id: meta.id,
+                                path: meta.path,
+                                alt: p.slot.asset?.alt || meta.id,
+                                ...p.slot.asset?.widthCm !== void 0 ? { widthCm: p.slot.asset.widthCm } : {}
+                              }
+                            }
+                          }));
+                        }
+                      },
+                      style: {
+                        color: "inherit",
+                        background: "transparent",
+                        border: "1px solid rgba(128,128,128,0.32)",
+                        borderRadius: 4,
+                        fontSize: 11,
+                        padding: "1px 5px"
+                      },
+                      children: assetList.map((a) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: a.id, style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: [
+                        a.id,
+                        " (",
+                        a.path,
+                        ")"
+                      ] }, a.id))
+                    }
+                  )
+                ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { color: "#d97706" }, children: 'Drop, paste (Ctrl+V), or click "Upload / Drop Image" to populate this media slot.' }) }),
+                draft.slot.asset && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                  "div",
                   {
-                    "aria-label": "Media asset",
-                    value: draft.slot.asset?.id ?? "",
-                    onChange: (e) => {
-                      const meta = assets[e.target.value];
-                      if (meta) {
-                        updateDraft((p) => ({
-                          ...p,
-                          slot: {
-                            ...p.slot,
-                            asset: { id: meta.id, path: meta.path, alt: p.slot.asset?.alt || meta.id }
-                          }
-                        }));
-                      }
-                    },
-                    style: {
-                      color: "inherit",
-                      background: "transparent",
-                      border: "1px solid rgba(128,128,128,0.32)",
-                      borderRadius: 4,
-                      fontSize: 11,
-                      padding: "1px 5px"
-                    },
-                    children: assetList.map((a) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: a.id, style: { background: "var(--ivory-paper, #FAF7F2)", color: "var(--ivory-ink, #1C1917)" }, children: [
-                      a.id,
-                      " (",
-                      a.path,
-                      ")"
-                    ] }, a.id))
+                    "data-testid": "galley-image-presets",
+                    style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.72 }, children: isDe ? "Position:" : "Position:" }),
+                        [
+                          { mode: "media-left", label: isDe ? "Links" : "Left" },
+                          { mode: "media-below", label: isDe ? "Unten" : "Below" },
+                          { mode: "media-right", label: isDe ? "Rechts" : "Right" }
+                        ].map((pos) => {
+                          const active = draft.slot.mode === pos.mode;
+                          return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              "data-testid": `galley-image-pos-${pos.mode}`,
+                              "data-active": active ? "true" : "false",
+                              onClick: () => handleSlotModeChange(pos.mode),
+                              style: {
+                                ...smallBtn,
+                                padding: "1px 6px",
+                                background: active ? "var(--ivory-ink, #1C1917)" : "transparent",
+                                color: active ? "var(--ivory-paper, #FAF7F2)" : "inherit",
+                                borderColor: active ? "var(--ivory-ink, #1C1917)" : "rgba(128,128,128,0.32)"
+                              },
+                              children: pos.label
+                            },
+                            pos.mode
+                          );
+                        })
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 3 }, children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { opacity: 0.72 }, children: isDe ? "Gr\xF6\xDFe:" : "Size:" }),
+                        (draft.slot.mode === "media-below" ? IMAGE_WIDTH_PRESETS_BELOW : IMAGE_WIDTH_PRESETS_SIDE).map((preset) => {
+                          const curW = draft.slot.asset?.widthCm;
+                          const active = preset.widthCm === void 0 ? curW === void 0 : curW !== void 0 && Math.abs(curW - preset.widthCm) < 0.25;
+                          return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              "data-testid": `galley-image-size-${preset.id}`,
+                              "data-active": active ? "true" : "false",
+                              title: preset.widthCm !== void 0 ? `${preset.widthCm} cm` : draft.slot.mode === "media-below" ? "100%" : "35%",
+                              onClick: () => updateDraft((p) => {
+                                if (!p.slot.asset) return p;
+                                const nextAsset = {
+                                  id: p.slot.asset.id,
+                                  path: p.slot.asset.path,
+                                  alt: p.slot.asset.alt,
+                                  ...preset.widthCm !== void 0 ? { widthCm: preset.widthCm } : {}
+                                };
+                                return {
+                                  ...p,
+                                  slot: { ...p.slot, asset: nextAsset }
+                                };
+                              }),
+                              style: {
+                                ...smallBtn,
+                                padding: "1px 6px",
+                                background: active ? "var(--ivory-ink, #1C1917)" : "transparent",
+                                color: active ? "var(--ivory-paper, #FAF7F2)" : "inherit",
+                                borderColor: active ? "var(--ivory-ink, #1C1917)" : "rgba(128,128,128,0.32)"
+                              },
+                              children: isDe ? preset.labelDe : preset.labelEn
+                            },
+                            preset.id
+                          );
+                        })
+                      ] })
+                    ]
                   }
                 )
-              ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { color: "#d97706" }, children: 'Drop, paste (Ctrl+V), or click "Upload / Drop Image" to populate this media slot.' }) })
+              ] })
             ]
           }
         ),
@@ -2323,6 +2499,7 @@ function ProofView(props) {
   const [renamingSheet, setRenamingSheet] = (0, import_react3.useState)(false);
   const [sheetTitleDraft, setSheetTitleDraft] = (0, import_react3.useState)("");
   const [hoveredBlockId, setHoveredBlockId] = (0, import_react3.useState)(null);
+  const [hoveredGapKey, setHoveredGapKey] = (0, import_react3.useState)(null);
   const [overlayBlockId, setOverlayBlockId] = (0, import_react3.useState)(null);
   const [overlayFocusNonce, setOverlayFocusNonce] = (0, import_react3.useState)(0);
   const [sheetMenuOpen, setSheetMenuOpen] = (0, import_react3.useState)(false);
@@ -2400,10 +2577,11 @@ function ProofView(props) {
   );
   const handleInsertNewBlock = async (type) => {
     if (!activeSheet || !onInsertBlock) return;
-    const afterId = insertPickerAnchor && insertPickerAnchor !== "end" ? insertPickerAnchor : void 0;
+    const afterId = insertPickerAnchor?.kind === "after" ? insertPickerAnchor.blockId : void 0;
+    const beforeId = insertPickerAnchor?.kind === "before" ? insertPickerAnchor.blockId : void 0;
     setInsertPickerAnchor(null);
     const starter = createStarterBlockPayload(type);
-    const createdId = await onInsertBlock(activeSheet.id, starter, afterId);
+    const createdId = await onInsertBlock(activeSheet.id, starter, afterId, beforeId);
     if (createdId) {
       handlePaperBlockClick(createdId);
     }
@@ -2888,6 +3066,86 @@ function ProofView(props) {
                             },
                             `${idx}-${band.blockId}`
                           );
+                        }),
+                        onInsertBlock && computeInsertGaps(pageHitBands, dims.hPt, idx === 0).map((gap) => {
+                          const isGapActive = insertPickerAnchor?.kind === gap.kind && insertPickerAnchor.blockId === gap.blockId || hoveredGapKey === gap.key;
+                          return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                            "button",
+                            {
+                              type: "button",
+                              "data-testid": `galley-insert-gap-${gap.key}`,
+                              "aria-label": gap.kind === "before" ? isDe ? `Block vor ${gap.blockId} einf\xFCgen` : `Insert block before ${gap.blockId}` : isDe ? `Block nach ${gap.blockId} einf\xFCgen` : `Insert block after ${gap.blockId}`,
+                              title: gap.kind === "before" ? isDe ? "Neuen Block hier oben einf\xFCgen" : "Insert block above" : isDe ? "Neuen Block hier einf\xFCgen" : "Insert block here",
+                              disabled: busy,
+                              onMouseEnter: () => setHoveredGapKey(gap.key),
+                              onMouseLeave: () => setHoveredGapKey((cur) => cur === gap.key ? null : cur),
+                              onClick: (ev) => {
+                                ev.stopPropagation();
+                                setInsertPickerAnchor(
+                                  (cur) => cur && cur.kind === gap.kind && cur.blockId === gap.blockId ? null : { kind: gap.kind, blockId: gap.blockId }
+                                );
+                              },
+                              style: {
+                                position: "absolute",
+                                left: "2.5%",
+                                right: "2.5%",
+                                top: `${gap.topPct}%`,
+                                height: 12,
+                                transform: "translateY(-50%)",
+                                zIndex: 6,
+                                padding: 0,
+                                margin: 0,
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                opacity: isGapActive ? 1 : 0,
+                                transition: "opacity 120ms ease"
+                              },
+                              children: [
+                                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                  "span",
+                                  {
+                                    "aria-hidden": "true",
+                                    style: {
+                                      position: "absolute",
+                                      left: 0,
+                                      right: 0,
+                                      height: 1.5,
+                                      background: "rgba(61, 107, 79, 0.72)",
+                                      pointerEvents: "none"
+                                    }
+                                  }
+                                ),
+                                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                                  "span",
+                                  {
+                                    "aria-hidden": "true",
+                                    style: {
+                                      position: "relative",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      width: 18,
+                                      height: 18,
+                                      borderRadius: 999,
+                                      background: "#3D6B4F",
+                                      color: "#FAF7F2",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      lineHeight: 1,
+                                      boxShadow: "0 1px 4px rgba(28, 25, 23, 0.22)",
+                                      pointerEvents: "none"
+                                    },
+                                    children: "+"
+                                  }
+                                )
+                              ]
+                            },
+                            gap.key
+                          );
                         })
                       ]
                     }
@@ -3029,9 +3287,9 @@ function ProofView(props) {
                 type: "button",
                 "data-testid": "galley-paper-add-block-btn",
                 disabled: busy,
-                onClick: () => setInsertPickerAnchor((cur) => cur === "end" ? null : "end"),
+                onClick: () => setInsertPickerAnchor((cur) => cur?.kind === "end" ? null : { kind: "end" }),
                 style: {
-                  ...floatingPillBtn(insertPickerAnchor === "end"),
+                  ...floatingPillBtn(insertPickerAnchor?.kind === "end"),
                   background: "#3D6B4F",
                   color: "#FAF7F2",
                   fontWeight: 600,
@@ -3223,7 +3481,9 @@ function ProofView(props) {
                       type: "button",
                       disabled: busy,
                       title: isDe ? "Neuen Block darunter einf\xFCgen" : "Insert new block below",
-                      onClick: () => setInsertPickerAnchor((cur) => cur === overlayBlock.id ? null : overlayBlock.id),
+                      onClick: () => setInsertPickerAnchor(
+                        (cur) => cur?.kind === "after" && cur.blockId === overlayBlock.id ? null : { kind: "after", blockId: overlayBlock.id }
+                      ),
                       style: { ...overlayIconBtn, borderColor: "#3D6B4F", color: "#3D6B4F", fontWeight: 600 },
                       children: "+"
                     }
@@ -4973,12 +5233,13 @@ function GalleyBody(props = {}) {
                     if (selectedBlockId === blockId) setSelectedBlockId(null);
                     await postJson(EDIT_ROUTE, { op: "remove", sheetId: activeSheet.id, blockId });
                   },
-                  onInsertBlock: async (sid, block, afterBlockId) => {
+                  onInsertBlock: async (sid, block, afterBlockId, beforeBlockId) => {
                     const res = await postJson(EDIT_ROUTE, {
                       op: "insert",
                       sheetId: sid,
                       block,
-                      afterBlockId
+                      ...afterBlockId ? { afterBlockId } : {},
+                      ...beforeBlockId ? { beforeId: beforeBlockId } : {}
                     });
                     const created = res?.block;
                     if (created?.id) {
