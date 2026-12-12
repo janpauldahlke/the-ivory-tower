@@ -9,9 +9,12 @@ import { createHash } from 'node:crypto'
 import type {
   Block,
   BlockId,
+  BlockType,
   GalleyPacket,
   GalleyPreflightWarning,
   GalleyTemplateBlueprint,
+  Inline,
+  LayoutSlot,
   PacketId,
   SheetId,
   SourceProvenance,
@@ -154,6 +157,32 @@ export interface GalleyStagedMediaReceipt {
   }
 }
 
+export interface GalleyInsertBlockInput {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly sheetId?: string
+  /** Ownership actor (`'agent'` default; `'human'` for UI routes). */
+  readonly actor?: 'agent' | 'human'
+  readonly block: Readonly<Record<string, unknown>> & { readonly type: string }
+}
+
+export type GalleyInsertBlockReceipt =
+  | {
+      readonly ok: true
+      readonly packetId: string
+      readonly sheetId: string
+      readonly blockId: string
+      readonly rev: number
+    }
+  | {
+      readonly ok: false
+      readonly code: string
+      readonly message: string
+    }
+
+export type GalleyActionListener = (event: Record<string, unknown>) => void
+
 export interface GalleyHousekeepingReceipt {
   readonly removedPackets: string[]
   readonly count: number
@@ -202,6 +231,7 @@ export interface GalleyService {
     cwd?: string,
   ): GalleyPreflightWarning[]
   stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt
+  insertBlock(input: GalleyInsertBlockInput): GalleyInsertBlockReceipt
   registerAssetResolver(prefix: string, fn: GalleyAssetResolverFn): () => void
   registerPassageResolver(prefix: string, fn: GalleyPassageResolverFn): () => void
   runHousekeeping(
@@ -515,8 +545,11 @@ export class GalleyServiceRegistry {
     return warnings
   }
 
-  stageMedia(input: GalleyStageMediaInput): GalleyStagedMediaReceipt {
-    const { store, root } = getStoreForCwd(input.cwd)
+  stageMedia(
+    input: GalleyStageMediaInput,
+    onGalleyAction?: GalleyActionListener,
+  ): GalleyStagedMediaReceipt {
+    const { store, root, cwd: resolvedCwd } = getStoreForCwd(input.cwd)
     const explicitPid = input.packetId?.trim() || null
     const sid = input.sessionId?.trim() || null
     const targetPacketId = explicitPid ?? (sid ? getSessionActivePacket(root, sid) : store.getActivePacket())
@@ -594,7 +627,8 @@ export class GalleyServiceRegistry {
     const effectiveActor: 'agent' | 'human' = input.actor === 'human' ? 'human' : 'agent'
     let insertedBlockId: string | null = null
     if (input.insertBlock === true) {
-      store.commit(
+      let committedSheetId: SheetId = ''
+      const committed = store.commit(
         targetPacketId,
         null,
         (p) => {
@@ -623,6 +657,7 @@ export class GalleyServiceRegistry {
           sh.blocks.push(block)
           p.nextBlockSeq += 1
           insertedBlockId = id
+          committedSheetId = targetSheetId
           return id
         },
         {
@@ -630,6 +665,21 @@ export class GalleyServiceRegistry {
           note: () => `stageMedia insert ${insertedBlockId ?? '?'} (${assetId}) (${effectiveActor})`,
         },
       )
+      try {
+        onGalleyAction?.({
+          cwd: resolvedCwd,
+          ...(sid ? { sessionId: sid } : {}),
+          actor: effectiveActor,
+          kind: 'block-committed',
+          packetId: targetPacketId,
+          rev: committed.rev,
+          sheetId: committedSheetId,
+          blockId: insertedBlockId,
+          op: 'insert',
+        })
+      } catch {
+        /* compliance observer is best-effort */
+      }
     }
 
     return {
@@ -643,6 +693,201 @@ export class GalleyServiceRegistry {
       insertedBlockId,
       recommendedSlot,
       recommendedBlock,
+    }
+  }
+
+  insertBlock(
+    input: GalleyInsertBlockInput,
+    onGalleyAction?: GalleyActionListener,
+  ): GalleyInsertBlockReceipt {
+    const raw = input?.block
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, code: 'INVALID_BLOCK', message: 'insertBlock requires a block object' }
+    }
+    const validTypes: readonly BlockType[] = [
+      'header',
+      'heading',
+      'prose',
+      'source_text',
+      'task',
+      'table',
+      'callout',
+      'answer',
+    ]
+    const type = String(raw.type ?? '') as BlockType
+    if (!validTypes.includes(type)) {
+      return {
+        ok: false,
+        code: 'INVALID_BLOCK',
+        message: `Unknown block.type "${String(raw.type ?? '')}"`,
+      }
+    }
+
+    const { store, root, cwd: resolvedCwd } = getStoreForCwd(input.cwd)
+    const explicitPid = input.packetId?.trim() || null
+    const sid = input.sessionId?.trim() || null
+
+    let targetPacketId: PacketId | null = explicitPid
+    if (!targetPacketId && sid) {
+      const sessionPid = getSessionActivePacket(root, sid)
+      if (sessionPid && store.load(sessionPid)) {
+        targetPacketId = sessionPid
+      }
+    }
+    if (!targetPacketId) {
+      const activePid = store.getActivePacket()
+      if (activePid && store.load(activePid)) {
+        targetPacketId = activePid
+      }
+    }
+    if (!targetPacketId) {
+      return {
+        ok: false,
+        code: 'NO_ACTIVE_PACKET',
+        message: 'no active Galley packet for this session (call galley_open first)',
+      }
+    }
+    if (!store.load(targetPacketId)) {
+      return {
+        ok: false,
+        code: 'PACKET_NOT_FOUND',
+        message: `packet ${targetPacketId} not found`,
+      }
+    }
+
+    let prov: SourceProvenance | undefined
+    if (raw.provenance !== undefined && raw.provenance !== null) {
+      const provRes = validateProvenance(raw.provenance)
+      if (provRes.error || !provRes.provenance) {
+        return {
+          ok: false,
+          code: 'INVALID_BLOCK',
+          message: 'invalid block provenance (sourceId required)',
+        }
+      }
+      prov = provRes.provenance
+    }
+
+    const bodyInlines: Inline[] =
+      typeof raw.body === 'string'
+        ? parseInlines(raw.body)
+        : Array.isArray(raw.body)
+          ? (raw.body as Inline[])
+          : []
+    const slot: LayoutSlot =
+      raw.slot && typeof raw.slot === 'object' && !Array.isArray(raw.slot) && 'mode' in raw.slot
+        ? (raw.slot as LayoutSlot)
+        : { mode: 'full' }
+    const effectiveActor: 'agent' | 'human' = input.actor === 'human' ? 'human' : 'agent'
+
+    let insertedBlockId: BlockId = ''
+    let committedSheetId: SheetId = ''
+    const committed = store.commit(
+      targetPacketId,
+      null,
+      (p) => {
+        const targetSheetId =
+          input.sheetId && p.sheets[input.sheetId] ? input.sheetId : p.sheetOrder[0]
+        const sh = p.sheets[targetSheetId]
+        if (!sh) throw new StoreError('invalid_op', `sheet ${targetSheetId} not found`)
+        const id = allocateBlockId(p)
+        const now = new Date().toISOString()
+        const base: Record<string, unknown> = {
+          id,
+          type,
+          hash: '',
+          dependsOn: [],
+          slot,
+          ...(raw.pageBreakBefore === true ? { pageBreakBefore: true } : {}),
+          ...(prov ? { provenance: prov } : {}),
+          origin: effectiveActor,
+          updatedAt: now,
+          stale: null,
+        }
+        switch (type) {
+          case 'source_text': {
+            if (typeof raw.title === 'string' && raw.title.trim()) base.title = raw.title.trim()
+            base.body = bodyInlines
+            if (raw.lineNumbers && typeof raw.lineNumbers === 'object') {
+              base.lineNumbers = raw.lineNumbers
+            }
+            break
+          }
+          case 'heading': {
+            base.level = raw.level === 2 || raw.level === 3 ? raw.level : 1
+            base.numbered = Boolean(raw.numbered)
+            base.body = bodyInlines
+            break
+          }
+          case 'callout': {
+            base.tone = raw.tone === 'hint' || raw.tone === 'warning' ? raw.tone : 'info'
+            if (typeof raw.title === 'string' && raw.title.trim()) base.title = raw.title.trim()
+            base.body = bodyInlines
+            break
+          }
+          case 'header': {
+            const f = (raw.fields && typeof raw.fields === 'object' ? raw.fields : {}) as Record<
+              string,
+              unknown
+            >
+            base.fields = { ...f, titel: String(f.titel ?? f.title ?? '').trim() }
+            break
+          }
+          case 'table': {
+            base.headers = Array.isArray(raw.headers)
+              ? raw.headers.map((h) => (typeof h === 'string' ? parseInlines(h) : h))
+              : []
+            base.rows = Array.isArray(raw.rows)
+              ? raw.rows.map((r) =>
+                  Array.isArray(r)
+                    ? r.map((c) => (typeof c === 'string' ? parseInlines(c) : c))
+                    : [],
+                )
+              : []
+            if (Array.isArray(raw.colWidths)) base.colWidths = raw.colWidths
+            break
+          }
+          default: {
+            base.body = bodyInlines
+            break
+          }
+        }
+        const block = base as unknown as Block
+        block.hash = hashBlock(block)
+        sh.blocks.push(block)
+        p.nextBlockSeq += 1
+        insertedBlockId = id
+        committedSheetId = targetSheetId
+        return id
+      },
+      {
+        actor: effectiveActor,
+        note: () => `insertBlock ${insertedBlockId || '?'} (${type}) (${effectiveActor})`,
+      },
+    )
+
+    try {
+      onGalleyAction?.({
+        cwd: resolvedCwd,
+        ...(sid ? { sessionId: sid } : {}),
+        actor: effectiveActor,
+        kind: 'block-committed',
+        packetId: targetPacketId,
+        rev: committed.rev,
+        sheetId: committedSheetId,
+        blockId: insertedBlockId,
+        op: 'insert',
+      })
+    } catch {
+      /* compliance observer is best-effort */
+    }
+
+    return {
+      ok: true,
+      packetId: targetPacketId,
+      sheetId: committedSheetId,
+      blockId: insertedBlockId,
+      rev: committed.rev,
     }
   }
 
@@ -679,7 +924,8 @@ export class GalleyServiceRegistry {
     return { removedPackets, count: removedPackets.length, dryRun }
   }
 
-  toCordisService(): GalleyService {
+  toCordisService(opts?: { onGalleyAction?: GalleyActionListener }): GalleyService {
+    const onGalleyAction = opts?.onGalleyAction
     return {
       registerTemplate: (bp) => this.registerTemplate(bp),
       listTemplates: (cwd) => {
@@ -691,7 +937,8 @@ export class GalleyServiceRegistry {
         const resolvedCwd = cwd ?? getStoreForCwd(undefined).cwd
         return this.runPreflight(packet, proofs, resolvedCwd)
       },
-      stageMedia: (input) => this.stageMedia(input),
+      stageMedia: (input) => this.stageMedia(input, onGalleyAction),
+      insertBlock: (input) => this.insertBlock(input, onGalleyAction),
       registerAssetResolver: (prefix, fn) => this.registerAssetResolver(prefix, fn),
       registerPassageResolver: (prefix, fn) => this.registerPassageResolver(prefix, fn),
       runHousekeeping: (cwd, opts) => this.runHousekeeping(cwd, opts),

@@ -88,7 +88,7 @@ flowchart TB
     DESK -.-> CS
     WD --> WM --> FUN
     GT -->|"registerTemplate + preflight"| GAL
-    FUN -->|"fundus-quotes + stageMedia + registerAssetResolver + registerPassageResolver"| GAL
+    FUN -->|"fundus-quotes + stageMedia + insertBlock + registerAssetResolver + registerPassageResolver"| GAL
     PLT -->|"plates-layout + stageMedia + registerAssetResolver"| GAL
     REG <-->|"Compass + Exit Gate + Housekeeper"| GAL
     REG -->|"studio_call_tool"| PLT

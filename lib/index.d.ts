@@ -263,6 +263,29 @@ export interface GalleyStagedMediaReceiptLike {
   }
 }
 
+export interface GalleyInsertBlockInputLike {
+  readonly cwd?: string
+  readonly sessionId?: string
+  readonly packetId?: string
+  readonly sheetId?: string
+  readonly actor?: 'agent' | 'human'
+  readonly block: Readonly<Record<string, unknown>> & { readonly type: string }
+}
+
+export type GalleyInsertBlockReceiptLike =
+  | {
+      readonly ok: true
+      readonly packetId: string
+      readonly sheetId: string
+      readonly blockId: string
+      readonly rev: number
+    }
+  | {
+      readonly ok: false
+      readonly code: string
+      readonly message: string
+    }
+
 export interface GalleyServiceLike {
   listTemplates(cwd?: string): ReadonlyArray<{
     readonly id: string
@@ -280,6 +303,9 @@ export interface GalleyServiceLike {
   stageMedia?(
     input: GalleyStageMediaInputLike,
   ): Promise<GalleyStagedMediaReceiptLike> | GalleyStagedMediaReceiptLike
+  insertBlock?(
+    input: GalleyInsertBlockInputLike,
+  ): Promise<GalleyInsertBlockReceiptLike> | GalleyInsertBlockReceiptLike
   registerAssetResolver?(
     prefix: string,
     fn: (
