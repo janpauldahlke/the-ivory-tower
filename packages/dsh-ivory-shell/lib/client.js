@@ -2796,6 +2796,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: "select",
       endpoint: "/api/morgue/mode",
@@ -2899,7 +2900,7 @@ function deriveLeafStatus(payload, descriptor) {
   if (controlVal === "off" || controlVal === false || payload.mode === "off" || payload.enabled === false) {
     return "paused";
   }
-  if (controlVal === "headless" || payload.uiMode === "headless") {
+  if (controlVal === "headless" || payload.uiMode === "headless" || descriptor?.backgroundOnly === true) {
     return "silent";
   }
   return "healthy";

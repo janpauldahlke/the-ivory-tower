@@ -148,10 +148,19 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
       'paused',
     )
 
-    // silent (cache-pilot uiMode === 'headless')
+    // silent (cache-pilot uiMode === 'headless' or backgroundOnly ghost leaf like Morgue when enabled)
+    const morgueDesc = DEFAULT_STUDIO_LEAVES.find((d) => d.id === 'dsh-morgue')
     assert.equal(
       deriveLeafStatus({ ok: true, uiMode: 'headless', observerErrors: 0 }, cacheDesc),
       'silent',
+    )
+    assert.equal(
+      deriveLeafStatus({ ok: true, enabled: true, observerErrors: 0 }, morgueDesc),
+      'silent',
+    )
+    assert.equal(
+      deriveLeafStatus({ ok: true, enabled: false, observerErrors: 0 }, morgueDesc),
+      'paused',
     )
   })
 

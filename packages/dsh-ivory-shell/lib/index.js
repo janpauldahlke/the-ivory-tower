@@ -1458,6 +1458,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: "select",
       endpoint: "/api/morgue/mode",

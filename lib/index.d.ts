@@ -372,6 +372,7 @@ export interface StudioLeafDescriptorLike {
   readonly descriptionKey?: string
   readonly healthEndpoint: string
   readonly tabKind?: string | null
+  readonly backgroundOnly?: boolean
   readonly control?: StudioLeafControlLike | null
   readonly summaryFields?: readonly string[]
 }

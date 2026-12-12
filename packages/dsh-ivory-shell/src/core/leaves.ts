@@ -29,6 +29,8 @@ export interface StudioLeafDescriptor {
   readonly healthEndpoint: string
   /** Optional rightbar tab opened by "Open" action (e.g. 'galley', 'fundus', 'plates'). */
   readonly tabKind?: string | null
+  /** True when the leaf runs strictly in the background with no dedicated UI pane yet (renders Mist-Teal 'silent' when active). */
+  readonly backgroundOnly?: boolean
   readonly control?: StudioLeafControl | null
   /** Optional dotted JSON paths on /health fallback when `payload.summary` is absent. */
   readonly summaryFields?: readonly string[]
@@ -216,6 +218,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     descriptionKey: 'leafDescMorgue',
     healthEndpoint: '/api/morgue/health',
     tabKind: null,
+    backgroundOnly: true,
     control: Object.freeze({
       kind: 'select',
       endpoint: '/api/morgue/mode',
@@ -390,7 +393,11 @@ export function deriveLeafStatus(
     return 'paused'
   }
 
-  if (controlVal === 'headless' || payload.uiMode === 'headless') {
+  if (
+    controlVal === 'headless' ||
+    payload.uiMode === 'headless' ||
+    descriptor?.backgroundOnly === true
+  ) {
     return 'silent'
   }
 
