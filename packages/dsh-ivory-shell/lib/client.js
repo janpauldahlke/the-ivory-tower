@@ -1618,51 +1618,51 @@ var import_react = require("react");
 // src/core/desk.ts
 var BUILTIN_STARTER_CARDS = Object.freeze([
   Object.freeze({
-    id: "worksheet-handout",
+    id: "draft-page",
     order: 10,
     title: Object.freeze({
-      en: "Structured Worksheet or Handout",
-      de: "Strukturiertes Arbeitsblatt oder Handout"
+      en: "Draft a page",
+      de: "Seite entwerfen"
     }),
     description: Object.freeze({
-      en: "Draft a print-ready handout with clear tasks, source excerpts, and a strict page budget.",
-      de: "Entwirf ein druckfertiges Arbeitsblatt mit klaren Aufgaben, Quellenausz\xFCgen und festem Seitenbudget."
+      en: "Co-author a structured document on live pages.",
+      de: "Ein strukturiertes Dokument live auf der Seite entwerfen."
     }),
     prompt: Object.freeze({
-      en: "Let us create a print-ready worksheet or handout in Galley. Ask me briefly for the topic, audience, and target page count, then open a structured packet.",
-      de: "Lass uns ein druckfertiges Arbeitsblatt oder Handout in Galley erstellen. Frage mich kurz nach Thema, Lerngruppe und Zielseitenzahl und \xF6ffne dann ein strukturiertes Dokument."
+      en: "Let us draft a structured document in Galley. Ask me briefly for the topic, audience, and target page count, then open a clean packet.",
+      de: "Lass uns ein strukturiertes Dokument in der Setzerei entwerfen. Frage mich kurz nach Thema, Zielgruppe und Zielseitenzahl und \xF6ffne dann ein sauberes Dokument."
     })
   }),
   Object.freeze({
-    id: "unit-sequence",
+    id: "research-verify",
     order: 20,
     title: Object.freeze({
-      en: "Curriculum Sequence & Rubric",
-      de: "Unterrichtsreihe & Erwartungshorizont"
+      en: "Research & verify",
+      de: "Recherchieren & pr\xFCfen"
     }),
     description: Object.freeze({
-      en: "Outline a coherent multi-session sequence with learning goals, progression, and assessment criteria.",
-      de: "Plane eine stimmige Sequenz mit Lernzielen, Progression und transparenten Bewertungskriterien."
+      en: "Gather web sources into your library and quote verbatim.",
+      de: "Quellen in den Fundus holen und wortgetreu belegen."
     }),
     prompt: Object.freeze({
-      en: "Help me plan a coherent curriculum sequence and rubric. Ask me about the subject, timeframe, and core competencies we want to build.",
-      de: "Hilf mir, eine stimmige Unterrichtsreihe samt Erwartungshorizont zu planen. Frage mich nach Thema, Zeitrahmen und den zentralen Kompetenzen."
+      en: "Help me research a topic with verified sources. Ask me for the research question, run a focused web mission, and save the key passages into Fundus.",
+      de: "Hilf mir bei einer gepr\xFCften Recherche. Frage mich nach der Leitfrage, starte eine gezielte Web-Mission und sichere die wichtigsten Passagen im Fundus."
     })
   }),
   Object.freeze({
-    id: "source-dossier",
+    id: "organize-dossier",
     order: 30,
     title: Object.freeze({
-      en: "Source Dossier & Brief",
-      de: "Quellendossier & Analysebrief"
+      en: "Notes & figures",
+      de: "Notizen & Grafiken"
     }),
     description: Object.freeze({
-      en: "Synthesize primary passages, verify citations, and assemble an annotated briefing packet.",
-      de: "f\xFChre Prim\xE4rquellen zusammen, pr\xFCfe Belege und erstelle ein kommentiertes Dossier.".replace(/^f/, "F")
+      en: "Turn documents or data into briefs, timelines, and charts.",
+      de: "Unterlagen oder Daten in Dossiers, Zeitstrahlen und Diagramme \xFCberf\xFChren."
     }),
     prompt: Object.freeze({
-      en: "Let us assemble a verified source dossier. Ask me which primary sources or research question we are investigating, then structure the dossier in Galley.",
-      de: "Lass uns ein gepr\xFCftes Quellendossier zusammenstellen. Frage mich nach den Prim\xE4rquellen oder der Leitfrage und strukturiere anschlie\xDFend das Dossier in Galley."
+      en: "Let us turn existing notes, sources, or data into a clear dossier with crisp vector figures. Ask me what material we are starting from.",
+      de: "Lass uns vorhandene Notizen, Quellen oder Daten in ein klares Dossier mit pr\xE4zisen Vektorgrafiken \xFCberf\xFChren. Frage mich, womit wir starten."
     })
   })
 ]);

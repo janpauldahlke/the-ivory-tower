@@ -210,12 +210,12 @@ describe('M1 — buildDeskSnapshot status-dot precedence & multi-session isolati
     assert.equal(activeDocB?.stagedCount, 0)
   })
 
-  it('resolves starterCards cleanly across registered cards, plugin templates, and neutral fallbacks', () => {
+  it('resolves starterCards cleanly across registered cards, user workspace templates, and neutral fallbacks', () => {
     const root = makeTempDir()
     const courseStore = new CourseStore(root)
     const { course } = courseStore.ensureCourse({ title: 'General' })
 
-    // 1. Without Galley -> 3 neutral fallback cards
+    // 1. Without Galley -> 3 calm neutral fallback cards
     const fallbackSnap = buildDeskSnapshot({ courseStore, cwd: course.path })
     assert.equal(fallbackSnap.galleyMounted, false)
     assert.equal(fallbackSnap.starterCards.length, 3)
@@ -224,8 +224,25 @@ describe('M1 — buildDeskSnapshot status-dot precedence & multi-session isolati
       BUILTIN_STARTER_CARDS.map((c) => c.id),
     )
 
-    // 2. With Galley plugin templates -> maps top 3 custom templates
-    const galleyWithTemplates = createMockGalley({
+    // 2. Bundled plugin templates alone MUST NOT hijack the calm neutral Start Desk hero
+    const galleyPluginOnly = createMockGalley({
+      templates: [
+        { id: 'generic', title: 'Generic', source: 'builtin' },
+        { id: 'klausur-sek2', title: 'Klausur Sek II', description: 'Exam blueprint', source: 'plugin' },
+      ],
+    })
+    const pluginOnlySnap = buildDeskSnapshot({
+      courseStore,
+      cwd: course.path,
+      galley: galleyPluginOnly,
+    })
+    assert.deepEqual(
+      pluginOnlySnap.starterCards.map((c) => c.id),
+      BUILTIN_STARTER_CARDS.map((c) => c.id),
+    )
+
+    // 3. Explicit user-saved workspace templates ARE promoted onto the Start Desk
+    const galleyWithWorkspaceTemplates = createMockGalley({
       templates: [
         { id: 'generic', title: 'Generic', source: 'builtin' },
         { id: 'klausur-sek2', title: 'Klausur Sek II', description: 'Exam blueprint', source: 'plugin' },
@@ -235,18 +252,18 @@ describe('M1 — buildDeskSnapshot status-dot precedence & multi-session isolati
     const tplSnap = buildDeskSnapshot({
       courseStore,
       cwd: course.path,
-      galley: galleyWithTemplates,
+      galley: galleyWithWorkspaceTemplates,
     })
-    assert.equal(tplSnap.starterCards.length, 2)
-    assert.equal(tplSnap.starterCards[0].templateId, 'klausur-sek2')
-    assert.match(tplSnap.starterCards[0].prompt.en, /Klausur Sek II/)
-    assert.match(tplSnap.starterCards[0].prompt.de, /Klausur Sek II/)
+    assert.equal(tplSnap.starterCards.length, 1)
+    assert.equal(tplSnap.starterCards[0].templateId, 'dossier-a4')
+    assert.match(tplSnap.starterCards[0].prompt.en, /Source Dossier A4/)
+    assert.match(tplSnap.starterCards[0].prompt.de, /Source Dossier A4/)
 
-    // 3. Registered cards override template fallback
+    // 4. Registered cards override workspace template fallback
     const customSnap = buildDeskSnapshot({
       courseStore,
       cwd: course.path,
-      galley: galleyWithTemplates,
+      galley: galleyWithWorkspaceTemplates,
       registeredCards: [
         {
           id: 'custom-1',

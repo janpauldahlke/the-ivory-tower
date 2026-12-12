@@ -77,7 +77,7 @@ async function createHostHarness({ withGalley = true } = {}) {
               id: 'seminar-plan',
               title: 'Seminar Blueprint',
               description: 'Structured seminar template',
-              source: 'plugin',
+              source: 'workspace',
             },
           ]
         },
