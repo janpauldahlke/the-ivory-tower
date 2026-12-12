@@ -824,7 +824,7 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 }
 
 .ivory-leaves-drawer {
-  width: min(640px, calc(100vw - 24px));
+  width: min(740px, calc(100vw - 24px));
   height: 100%;
   max-height: 100vh;
   display: flex;
@@ -840,12 +840,12 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 
 .ivory-leaves-grid {
   display: grid;
-  grid-template-columns: minmax(248px, 268px) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
-@media (max-width: 580px) {
+@media (max-width: 640px) {
   .ivory-leaves-grid {
     grid-template-columns: 1fr;
   }
@@ -911,7 +911,9 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
 .ivory-leaves-svg {
   display: block;
   width: 100%;
+  max-height: 540px;
   height: auto;
+  margin: 0 auto;
 }
 
 .ivory-leaf-node {

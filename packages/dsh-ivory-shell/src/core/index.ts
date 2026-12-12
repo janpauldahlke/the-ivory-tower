@@ -130,6 +130,7 @@ export {
   type StudioLeavesSummary,
   type LeafNodeLayout,
   type LeafBranchLayout,
+  type BotanicalLeaflet,
   type BotanicalSpineNodeLayout,
   type BotanicalLeafNodeLayout,
   type BotanicalTreeLayout,
