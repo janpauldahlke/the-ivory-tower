@@ -13,7 +13,6 @@
   <a href="https://github.com/janpauldahlke/the-ivory-tower/releases/latest"><img src="https://img.shields.io/github/v/release/janpauldahlke/the-ivory-tower?color=3D6B4F&amp;label=Desktop%20App" alt="Desktop Release" /></a>
   <a href="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml"><img src="https://github.com/janpauldahlke/the-ivory-tower/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/the-ivory-tower"><img src="https://img.shields.io/npm/v/the-ivory-tower?color=3D6B4F&amp;label=npm" alt="npm version" /></a>
-  <a href="https://ko-fi.com/janpauldahlke"><img src="https://img.shields.io/badge/Ko--fi-Support-57534E?style=flat" alt="Support on Ko-fi" /></a>
 </p>
 
 <p align="center">
