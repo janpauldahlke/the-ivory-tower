@@ -81,6 +81,9 @@ var EN_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Saved folder",
   reportIssueOpenGithub: "Open GitHub Issue",
   reportIssueSendEmail: "Send via Email",
+  reportIssueCopyText: "Copy report",
+  reportIssueCopied: "Copied \u2713",
+  reportIssueEmailHint: "Webmail? Copy and paste to {email}.",
   reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
@@ -215,6 +218,9 @@ var DE_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Gespeicherter Ordner",
   reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
   reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueCopyText: "Bericht kopieren",
+  reportIssueCopied: "Kopiert \u2713",
+  reportIssueEmailHint: "Webmail? Kopieren und an {email} senden.",
   reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
@@ -1569,7 +1575,13 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.ivory-report-email-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
 }
 
 /* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
@@ -2585,6 +2597,14 @@ function buildGithubIssueUrl(input) {
     MAX_REPORT_LINK_CHARS
   );
 }
+function buildPlainReportText(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const body = buildReportBody(input);
+  return `To: ${SUPPORT_EMAIL}
+Subject: [Ivory Tower] ${title}
+
+${body}`;
+}
 function buildSupportMailtoUrl(input) {
   const title = sanitizeLine(input.title) || "Issue report";
   const subject = `[Ivory Tower] ${title}`;
@@ -3341,6 +3361,7 @@ export {
   buildIvoryStylesheet,
   buildLeafSnapshot,
   buildMiniSprigLayout,
+  buildPlainReportText,
   buildSupportMailtoUrl,
   collectTrajectoryTail,
   computeLeafBranchLayout,

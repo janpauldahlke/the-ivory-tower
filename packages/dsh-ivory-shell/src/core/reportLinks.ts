@@ -167,6 +167,16 @@ export function buildGithubIssueUrl(input: ReportLinkInput): string {
 }
 
 /**
+ * Builds a plain-text, secret-scrubbed report ready to paste into webmail (Gmail/GMX/Web.de)
+ * when a desktop user has no native mailto: client configured.
+ */
+export function buildPlainReportText(input: ReportLinkInput): string {
+  const title = sanitizeLine(input.title) || 'Issue report'
+  const body = buildReportBody(input)
+  return `To: ${SUPPORT_EMAIL}\nSubject: [Ivory Tower] ${title}\n\n${body}`
+}
+
+/**
  * Builds a pre-filled, secret-scrubbed `mailto:` support URL strictly capped at `MAX_REPORT_LINK_CHARS`.
  */
 export function buildSupportMailtoUrl(input: ReportLinkInput): string {

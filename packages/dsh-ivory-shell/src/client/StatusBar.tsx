@@ -9,7 +9,12 @@ import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
 import { API_ROUTES } from '../shared/types.ts'
 import { STATUS_DOT_GLYPHS, translate, type IvoryLocale } from '../shared/i18n.ts'
 import type { DeskDocumentSummary, LiveStageActivity, LiveStageOrgan } from '../shared/types.ts'
-import { buildGithubIssueUrl, buildSupportMailtoUrl } from '../core/reportLinks.ts'
+import {
+  SUPPORT_EMAIL,
+  buildGithubIssueUrl,
+  buildPlainReportText,
+  buildSupportMailtoUrl,
+} from '../core/reportLinks.ts'
 import {
   UI_ZOOM_FACTORS,
   applyUiZoomFactor,
@@ -184,6 +189,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     const [attachScreenshot, setAttachScreenshot] = useState(true)
     const [reportBusy, setReportBusy] = useState(false)
     const [reportDone, setReportDone] = useState(false)
+    const [reportCopied, setReportCopied] = useState(false)
     const [reportError, setReportError] = useState<string | null>(null)
     const [submittedReport, setSubmittedReport] = useState<SubmittedReportSnapshot | null>(null)
     const prevOrganRef = useRef<LiveStageOrgan | null>(null)
@@ -325,6 +331,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     const openReportModal = (): void => {
       setReportOpen(true)
       setReportDone(false)
+      setReportCopied(false)
       setReportError(null)
       setSubmittedReport(null)
       setReportTitle('')
@@ -468,6 +475,28 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       if (typeof window !== 'undefined' && window.location) {
         window.location.href = url
       }
+    }
+
+    const handleCopyReportText = (): void => {
+      if (!submittedReport) return
+      const text = buildPlainReportText({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || undefined,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName,
+      })
+      void globalThis.navigator?.clipboard
+        ?.writeText?.(text)
+        .then(() => {
+          setReportCopied(true)
+          setTimeout(() => setReportCopied(false), 2000)
+        })
+        .catch(() => {
+          /* ignore clipboard errors */
+        })
     }
 
     const handleRevealReportFolder = (): void => {
@@ -791,12 +820,25 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
                     <button
                       type="button"
                       className="ivory-btn"
+                      data-testid="ivory-report-copy-btn"
+                      onClick={handleCopyReportText}
+                    >
+                      {reportCopied
+                        ? translate(locale, 'reportIssueCopied')
+                        : translate(locale, 'reportIssueCopyText')}
+                    </button>
+                    <button
+                      type="button"
+                      className="ivory-btn"
                       data-testid="ivory-report-reveal-btn"
                       onClick={handleRevealReportFolder}
                     >
                       {translate(locale, 'reportIssueOpenFolder')}
                     </button>
                   </div>
+                  <p className="ivory-report-email-hint" data-testid="ivory-report-email-hint">
+                    {translate(locale, 'reportIssueEmailHint', { email: SUPPORT_EMAIL })}
+                  </p>
                 </>
               ) : (
                 <>

@@ -693,7 +693,13 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.ivory-report-email-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
 }
 
 /* ── 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) — Zero-Fork CSS Grid Swap ── */

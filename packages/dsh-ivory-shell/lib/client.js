@@ -133,6 +133,9 @@ var EN_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Saved folder",
   reportIssueOpenGithub: "Open GitHub Issue",
   reportIssueSendEmail: "Send via Email",
+  reportIssueCopyText: "Copy report",
+  reportIssueCopied: "Copied \u2713",
+  reportIssueEmailHint: "Webmail? Copy and paste to {email}.",
   reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
@@ -267,6 +270,9 @@ var DE_MESSAGES = Object.freeze({
   reportIssueBundleLabel: "Gespeicherter Ordner",
   reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
   reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueCopyText: "Bericht kopieren",
+  reportIssueCopied: "Kopiert \u2713",
+  reportIssueEmailHint: "Webmail? Kopieren und an {email} senden.",
   reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
@@ -1055,7 +1061,13 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.ivory-report-email-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
 }
 
 /* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
@@ -4219,6 +4231,14 @@ function buildGithubIssueUrl(input) {
     MAX_REPORT_LINK_CHARS
   );
 }
+function buildPlainReportText(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const body = buildReportBody(input);
+  return `To: ${SUPPORT_EMAIL}
+Subject: [Ivory Tower] ${title}
+
+${body}`;
+}
 function buildSupportMailtoUrl(input) {
   const title = sanitizeLine(input.title) || "Issue report";
   const subject = `[Ivory Tower] ${title}`;
@@ -4348,6 +4368,7 @@ function createStatusBar(ctx, deskStore) {
     const [attachScreenshot, setAttachScreenshot] = (0, import_react7.useState)(true);
     const [reportBusy, setReportBusy] = (0, import_react7.useState)(false);
     const [reportDone, setReportDone] = (0, import_react7.useState)(false);
+    const [reportCopied, setReportCopied] = (0, import_react7.useState)(false);
     const [reportError, setReportError] = (0, import_react7.useState)(null);
     const [submittedReport, setSubmittedReport] = (0, import_react7.useState)(null);
     const prevOrganRef = (0, import_react7.useRef)(null);
@@ -4464,6 +4485,7 @@ function createStatusBar(ctx, deskStore) {
     const openReportModal = () => {
       setReportOpen(true);
       setReportDone(false);
+      setReportCopied(false);
       setReportError(null);
       setSubmittedReport(null);
       setReportTitle("");
@@ -4599,6 +4621,23 @@ function createStatusBar(ctx, deskStore) {
       if (typeof window !== "undefined" && window.location) {
         window.location.href = url;
       }
+    };
+    const handleCopyReportText = () => {
+      if (!submittedReport) return;
+      const text = buildPlainReportText({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || void 0,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName
+      });
+      void globalThis.navigator?.clipboard?.writeText?.(text).then(() => {
+        setReportCopied(true);
+        setTimeout(() => setReportCopied(false), 2e3);
+      }).catch(() => {
+      });
     };
     const handleRevealReportFolder = () => {
       if (typeof globalThis.fetch !== "function") return;
@@ -4874,12 +4913,23 @@ function createStatusBar(ctx, deskStore) {
                   {
                     type: "button",
                     className: "ivory-btn",
+                    "data-testid": "ivory-report-copy-btn",
+                    onClick: handleCopyReportText,
+                    children: reportCopied ? translate(locale, "reportIssueCopied") : translate(locale, "reportIssueCopyText")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
                     "data-testid": "ivory-report-reveal-btn",
                     onClick: handleRevealReportFolder,
                     children: translate(locale, "reportIssueOpenFolder")
                   }
                 )
-              ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "ivory-report-email-hint", "data-testid": "ivory-report-email-hint", children: translate(locale, "reportIssueEmailHint", { email: SUPPORT_EMAIL }) })
             ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueTitleField"),
