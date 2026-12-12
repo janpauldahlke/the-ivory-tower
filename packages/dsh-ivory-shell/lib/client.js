@@ -178,6 +178,14 @@ var EN_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Paper theme, workspace shelf, start desk, and local diagnostic reporting.",
+  leafDescRegisseur: "Editorial posture (Plan \xB7 Build \xB7 Review), workspace guard, and tool routing.",
+  leafDescGalley: "Live Typst page workbench with human-edit protection and PDF/Word export.",
+  leafDescFundus: "Local source and media archive with verbatim SHA-256 quote verification.",
+  leafDescPlates: "Deterministic print-grade vector timelines, charts, flows, and exercises.",
+  leafDescMorgue: "Tamper-evident local editorial & provenance journal (always active for audit integrity).",
+  leafDescEcho: "Opt-in course & style craft memory (zero PII, zero error logs).",
+  leafDescCachePilot: "Background KV-cache warmth meter and smart compaction routing (no desk clutter).",
   leafControlOff: "Off",
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
@@ -303,6 +311,14 @@ var DE_MESSAGES = Object.freeze({
   leafMorgue: "Morgue",
   leafEcho: "Echo",
   leafCachePilot: "Cache Pilot",
+  leafDescIvoryShell: "Papier-Thema, Kurs-Regal, Schreibtisch und lokale Diagnostik.",
+  leafDescRegisseur: "Arbeitsmodus (Planen \xB7 Schreiben \xB7 Pr\xFCfen), Bereichsschutz und Werkzeug-Steuerung.",
+  leafDescGalley: "Live-Typst-Setzerei mit \xC4nderungsschutz und PDF-/Word-Export.",
+  leafDescFundus: "Lokales Quellen- und Medienarchiv mit wortgetreuer SHA-256-Zitatpr\xFCfung.",
+  leafDescPlates: "Druckfertige Vektorgrafiken f\xFCr Zeitstrahlen, Diagramme, Abl\xE4ufe und Aufgaben.",
+  leafDescMorgue: "F\xE4lschungssicheres lokales Redaktions- und Herkunftsprotokoll (f\xFCr Nachvollziehbarkeit dauerhaft aktiv).",
+  leafDescEcho: "Optionale Kurs- und Stil-Erinnerung (keine personenbezogenen Daten, keine Fehlerprotokolle).",
+  leafDescCachePilot: "Hintergrund-Messung der KV-Cache-W\xE4rme und kluge Kompaktierungs-Steuerung (ohne Schreibtisch-Unruhe).",
   leafControlOff: "Aus",
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
@@ -1431,6 +1447,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   font-size: 11px;
   color: var(--ivory-ink-muted);
   margin-top: 2px;
+}
+
+.ivory-leaves-inspector-desc {
+  margin: -2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
 }
 
 .ivory-leaves-inspector-summary {
@@ -2722,6 +2745,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-ivory-shell",
     group: "spine",
     labelKey: "leafIvoryShell",
+    descriptionKey: "leafDescIvoryShell",
     healthEndpoint: "/api/ivory-shell/status",
     tabKind: null,
     control: null
@@ -2730,6 +2754,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-regisseur",
     group: "spine",
     labelKey: "leafRegisseur",
+    descriptionKey: "leafDescRegisseur",
     healthEndpoint: "/api/regisseur/health",
     tabKind: null,
     control: null
@@ -2738,6 +2763,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-galley",
     group: "spine",
     labelKey: "leafGalley",
+    descriptionKey: "leafDescGalley",
     healthEndpoint: "/api/galley/health",
     tabKind: "galley",
     control: null
@@ -2747,6 +2773,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-fundus",
     group: "leaf",
     labelKey: "leafFundus",
+    descriptionKey: "leafDescFundus",
     healthEndpoint: "/api/fundus/health",
     tabKind: "fundus",
     control: null
@@ -2755,6 +2782,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-plates",
     group: "leaf",
     labelKey: "leafPlates",
+    descriptionKey: "leafDescPlates",
     healthEndpoint: "/api/plates/health",
     tabKind: "plates",
     control: null
@@ -2763,6 +2791,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-morgue",
     group: "leaf",
     labelKey: "leafMorgue",
+    descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
     control: null
@@ -2771,6 +2800,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-echo",
     group: "leaf",
     labelKey: "leafEcho",
+    descriptionKey: "leafDescEcho",
     healthEndpoint: "/api/echo/health",
     tabKind: null,
     control: Object.freeze({
@@ -2789,6 +2819,7 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     id: "dsh-cache-pilot",
     group: "leaf",
     labelKey: "leafCachePilot",
+    descriptionKey: "leafDescCachePilot",
     healthEndpoint: "/api/cache-pilot/health",
     tabKind: null,
     control: Object.freeze({
@@ -3167,6 +3198,14 @@ function StudioLeavesModal({
   const summary = orderedSnapshots.length > 0 ? summarizeLeaves(orderedSnapshots) : null;
   const activeDescriptor = descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null;
   const activeSnapshot = activeDescriptor ? snapshotsById[activeDescriptor.id] ?? null : null;
+  const activeDescription = activeDescriptor ? resolveDescriptorLabel(
+    locale,
+    {
+      label: activeDescriptor.description,
+      labelKey: activeDescriptor.descriptionKey
+    },
+    ""
+  ) : "";
   const applyControlValue = async (descriptor, control, nextValue) => {
     if (typeof globalThis.fetch !== "function" || controlBusyId) return;
     setControlBusyId(descriptor.id);
@@ -3409,6 +3448,14 @@ function StudioLeavesModal({
                           }
                         )
                       ] }),
+                      activeDescription ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                        "p",
+                        {
+                          className: "ivory-leaves-inspector-desc",
+                          "data-testid": "ivory-leaves-inspector-desc",
+                          children: activeDescription
+                        }
+                      ) : null,
                       activeSnapshot?.summary ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
                         "p",
                         {

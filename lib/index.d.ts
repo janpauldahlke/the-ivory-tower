@@ -368,6 +368,8 @@ export interface StudioLeafDescriptorLike {
   readonly group: 'spine' | 'leaf'
   readonly label?: { readonly en: string; readonly de?: string }
   readonly labelKey?: string
+  readonly description?: { readonly en: string; readonly de?: string }
+  readonly descriptionKey?: string
   readonly healthEndpoint: string
   readonly tabKind?: string | null
   readonly control?: StudioLeafControlLike | null

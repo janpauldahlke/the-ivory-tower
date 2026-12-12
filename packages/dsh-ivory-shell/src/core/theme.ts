@@ -1089,6 +1089,13 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   margin-top: 2px;
 }
 
+.ivory-leaves-inspector-desc {
+  margin: -2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ivory-ink);
+}
+
 .ivory-leaves-inspector-summary {
   margin: -4px 0 0;
   font-size: 12px;

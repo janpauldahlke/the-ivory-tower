@@ -127,6 +127,16 @@ export const EN_MESSAGES = Object.freeze({
   leafMorgue: 'Morgue',
   leafEcho: 'Echo',
   leafCachePilot: 'Cache Pilot',
+  leafDescIvoryShell: 'Paper theme, workspace shelf, start desk, and local diagnostic reporting.',
+  leafDescRegisseur: 'Editorial posture (Plan · Build · Review), workspace guard, and tool routing.',
+  leafDescGalley: 'Live Typst page workbench with human-edit protection and PDF/Word export.',
+  leafDescFundus: 'Local source and media archive with verbatim SHA-256 quote verification.',
+  leafDescPlates: 'Deterministic print-grade vector timelines, charts, flows, and exercises.',
+  leafDescMorgue:
+    'Tamper-evident local editorial & provenance journal (always active for audit integrity).',
+  leafDescEcho: 'Opt-in course & style craft memory (zero PII, zero error logs).',
+  leafDescCachePilot:
+    'Background KV-cache warmth meter and smart compaction routing (no desk clutter).',
   leafControlOff: 'Off',
   leafControlCourseOnly: 'Course only',
   leafControlFull: 'Full',
@@ -264,6 +274,16 @@ export const DE_MESSAGES: IvoryDictionary = Object.freeze({
   leafMorgue: 'Morgue',
   leafEcho: 'Echo',
   leafCachePilot: 'Cache Pilot',
+  leafDescIvoryShell: 'Papier-Thema, Kurs-Regal, Schreibtisch und lokale Diagnostik.',
+  leafDescRegisseur: 'Arbeitsmodus (Planen · Schreiben · Prüfen), Bereichsschutz und Werkzeug-Steuerung.',
+  leafDescGalley: 'Live-Typst-Setzerei mit Änderungsschutz und PDF-/Word-Export.',
+  leafDescFundus: 'Lokales Quellen- und Medienarchiv mit wortgetreuer SHA-256-Zitatprüfung.',
+  leafDescPlates: 'Druckfertige Vektorgrafiken für Zeitstrahlen, Diagramme, Abläufe und Aufgaben.',
+  leafDescMorgue:
+    'Fälschungssicheres lokales Redaktions- und Herkunftsprotokoll (für Nachvollziehbarkeit dauerhaft aktiv).',
+  leafDescEcho: 'Optionale Kurs- und Stil-Erinnerung (keine personenbezogenen Daten, keine Fehlerprotokolle).',
+  leafDescCachePilot:
+    'Hintergrund-Messung der KV-Cache-Wärme und kluge Kompaktierungs-Steuerung (ohne Schreibtisch-Unruhe).',
   leafControlOff: 'Aus',
   leafControlCourseOnly: 'Nur Kurs',
   leafControlFull: 'Voll',

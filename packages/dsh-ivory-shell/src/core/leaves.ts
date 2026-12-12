@@ -24,6 +24,8 @@ export interface StudioLeafDescriptor {
   readonly group: 'spine' | 'leaf'
   readonly label?: { readonly en: string; readonly de?: string }
   readonly labelKey?: string
+  readonly description?: { readonly en: string; readonly de?: string }
+  readonly descriptionKey?: string
   readonly healthEndpoint: string
   /** Optional rightbar tab opened by "Open" action (e.g. 'galley', 'fundus', 'plates'). */
   readonly tabKind?: string | null
@@ -164,6 +166,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-ivory-shell',
     group: 'spine',
     labelKey: 'leafIvoryShell',
+    descriptionKey: 'leafDescIvoryShell',
     healthEndpoint: '/api/ivory-shell/status',
     tabKind: null,
     control: null,
@@ -172,6 +175,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-regisseur',
     group: 'spine',
     labelKey: 'leafRegisseur',
+    descriptionKey: 'leafDescRegisseur',
     healthEndpoint: '/api/regisseur/health',
     tabKind: null,
     control: null,
@@ -180,6 +184,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-galley',
     group: 'spine',
     labelKey: 'leafGalley',
+    descriptionKey: 'leafDescGalley',
     healthEndpoint: '/api/galley/health',
     tabKind: 'galley',
     control: null,
@@ -190,6 +195,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-fundus',
     group: 'leaf',
     labelKey: 'leafFundus',
+    descriptionKey: 'leafDescFundus',
     healthEndpoint: '/api/fundus/health',
     tabKind: 'fundus',
     control: null,
@@ -198,6 +204,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-plates',
     group: 'leaf',
     labelKey: 'leafPlates',
+    descriptionKey: 'leafDescPlates',
     healthEndpoint: '/api/plates/health',
     tabKind: 'plates',
     control: null,
@@ -206,6 +213,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-morgue',
     group: 'leaf',
     labelKey: 'leafMorgue',
+    descriptionKey: 'leafDescMorgue',
     healthEndpoint: '/api/morgue/health',
     tabKind: null,
     control: null,
@@ -214,6 +222,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-echo',
     group: 'leaf',
     labelKey: 'leafEcho',
+    descriptionKey: 'leafDescEcho',
     healthEndpoint: '/api/echo/health',
     tabKind: null,
     control: Object.freeze({
@@ -232,6 +241,7 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     id: 'dsh-cache-pilot',
     group: 'leaf',
     labelKey: 'leafCachePilot',
+    descriptionKey: 'leafDescCachePilot',
     healthEndpoint: '/api/cache-pilot/health',
     tabKind: null,
     control: Object.freeze({

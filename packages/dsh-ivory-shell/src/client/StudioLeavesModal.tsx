@@ -333,6 +333,16 @@ export function StudioLeavesModal({
   const activeDescriptor =
     descriptors.find((d) => d.id === selectedId) ?? descriptors[0] ?? null
   const activeSnapshot = activeDescriptor ? snapshotsById[activeDescriptor.id] ?? null : null
+  const activeDescription = activeDescriptor
+    ? resolveDescriptorLabel(
+        locale,
+        {
+          label: activeDescriptor.description,
+          labelKey: activeDescriptor.descriptionKey,
+        },
+        '',
+      )
+    : ''
 
   const applyControlValue = async (
     descriptor: StudioLeafDescriptor,
@@ -597,6 +607,15 @@ export function StudioLeavesModal({
                       : translate(locale, 'leavesStatusChecking')}
                   </span>
                 </div>
+
+                {activeDescription ? (
+                  <p
+                    className="ivory-leaves-inspector-desc"
+                    data-testid="ivory-leaves-inspector-desc"
+                  >
+                    {activeDescription}
+                  </p>
+                ) : null}
 
                 {activeSnapshot?.summary ? (
                   <p
