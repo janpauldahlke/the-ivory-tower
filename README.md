@@ -121,6 +121,8 @@ All `11` runtime Studio modules and `1` shared build-tooling package live togeth
 | [`dsh-morgue`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-morgue) | **Editorial Activity Journal (*Redaktionsarchiv*):** Zero-token SHA-256 checksum-chained course log (`ledger.jsonl`), torn-tail auto-recovery, pure Redux action replay (`morgue_audit`), and provenance logs | Compliance | `0.1.0` |
 | [`dsh-build-tools`](https://github.com/janpauldahlke/the-ivory-tower/tree/main/packages/dsh-build-tools) | **Dual-Face Plugin Bundler:** Shared `ESM` host + `CJS` web-client bundler, hermetic `.mjs` test emitter & artifact byte-diff verifier | Infra | `0.2.0` |
 
+> **External MIT Companion:** The Studio runtime also mounts standalone MIT [`dsh-cache-pilot`](https://github.com/janpauldahlke/dsh-cache-pilot) (`STUDIO_EXTERNAL_PLUGINS`, default `uiMode: 'headless'`) from npm alongside `dsh-compaction-studio` for silent KV-cache warmth metering and smart compaction routing with zero UI clutter on the Paper desk.
+
 ---
 
 ## Quickstart

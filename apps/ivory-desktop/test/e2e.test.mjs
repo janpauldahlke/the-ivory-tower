@@ -116,7 +116,7 @@ describe('Ivory Tower Desktop — Electron E2E Smoke (5 gates)', { timeout: 60_0
     }
   })
 
-  it('1. boots cleanly with all 6 Studio HTTP modules live and zero uncaught page errors', async () => {
+  it('1. boots cleanly with all 8 Studio HTTP modules live (incl. echo & headless cache-pilot) and zero uncaught page errors', async () => {
     const endpoints = [
       '/api/ivory-shell/status',
       '/api/regisseur/health',
@@ -124,13 +124,21 @@ describe('Ivory Tower Desktop — Electron E2E Smoke (5 gates)', { timeout: 60_0
       '/api/plates/health',
       '/api/galley/health',
       '/api/morgue/health',
+      '/api/echo/health',
+      '/api/cache-pilot/health',
     ]
     const results = await page.evaluate(async (eps) => {
       const out = []
       for (const ep of eps) {
         const res = await fetch(ep, { cache: 'no-store' })
         const body = await res.json().catch(() => null)
-        out.push({ ep, status: res.status, ok: Boolean(body?.ok) })
+        out.push({
+          ep,
+          status: res.status,
+          ok: Boolean(body?.ok),
+          observerErrors: typeof body?.observerErrors === 'number' ? body.observerErrors : 0,
+          uiMode: body?.uiMode ?? null,
+        })
       }
       return out
     }, endpoints)
@@ -138,7 +146,15 @@ describe('Ivory Tower Desktop — Electron E2E Smoke (5 gates)', { timeout: 60_0
     for (const r of results) {
       assert.equal(r.status, 200, `${r.ep} expected HTTP 200, got ${r.status}`)
       assert.equal(r.ok, true, `${r.ep} expected ok: true`)
+      assert.equal(r.observerErrors, 0, `${r.ep} expected observerErrors === 0, got ${r.observerErrors}`)
     }
+    const cachePilotHealth = results.find((r) => r.ep === '/api/cache-pilot/health')
+    assert.equal(cachePilotHealth?.uiMode, 'headless', 'dsh-cache-pilot must boot in calm headless mode in Ivory Desktop')
+    assert.equal(
+      await page.locator('[data-cache-pilot-pill]').count(),
+      0,
+      'headless dsh-cache-pilot must render zero dock pills on the calm Paper desk',
+    )
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`)
   })
 

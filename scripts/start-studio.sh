@@ -28,12 +28,24 @@ TARBALL_DIR="${IVORY_HOME}/tarballs"
 SYNC_STAMP_FILE="${TARBALL_DIR}/.monorepo-sync.sha256"
 PORT="${IVORY_PORT:-3088}"
 
-# Single source of truth: read canonical module list from lib/index.js (`STUDIO_ORGANS`)
+# Single source of truth: read canonical module & external plugin lists from lib/index.js
 STUDIO_RUNTIME_BRICKS="$(MONOREPO_ROOT="$MONOREPO_ROOT" node --input-type=module -e '
   import { pathToFileURL } from "node:url";
   import { join } from "node:path";
   const { STUDIO_ORGANS } = await import(pathToFileURL(join(process.env.MONOREPO_ROOT, "lib/index.js")).href);
   process.stdout.write(STUDIO_ORGANS.map((o) => o.name).join("\n"));
+')"
+STUDIO_EXTERNAL_NAMES="$(MONOREPO_ROOT="$MONOREPO_ROOT" node --input-type=module -e '
+  import { pathToFileURL } from "node:url";
+  import { join } from "node:path";
+  const { STUDIO_EXTERNAL_PLUGINS } = await import(pathToFileURL(join(process.env.MONOREPO_ROOT, "lib/index.js")).href);
+  process.stdout.write((STUDIO_EXTERNAL_PLUGINS || []).map((p) => p.name).join("\n"));
+')"
+STUDIO_EXTERNAL_SPECS="$(MONOREPO_ROOT="$MONOREPO_ROOT" node --input-type=module -e '
+  import { pathToFileURL } from "node:url";
+  import { join } from "node:path";
+  const { STUDIO_EXTERNAL_PLUGINS } = await import(pathToFileURL(join(process.env.MONOREPO_ROOT, "lib/index.js")).href);
+  process.stdout.write((STUDIO_EXTERNAL_PLUGINS || []).map((p) => p.spec).join("\n"));
 ')"
 STUDIO_BRICK_COUNT="$(printf '%s\n' "$STUDIO_RUNTIME_BRICKS" | wc -l | tr -d ' ')"
 
@@ -119,13 +131,15 @@ fi
 
 # 4. Compute deterministic SHA-256 across all Studio bricks' publishable artifacts
 compute_monorepo_fingerprint() {
-  MONOREPO_ROOT="$MONOREPO_ROOT" STUDIO_RUNTIME_BRICKS="$STUDIO_RUNTIME_BRICKS" node -e '
+  MONOREPO_ROOT="$MONOREPO_ROOT" STUDIO_RUNTIME_BRICKS="$STUDIO_RUNTIME_BRICKS" STUDIO_EXTERNAL_SPECS="$STUDIO_EXTERNAL_SPECS" node -e '
     const crypto = require("node:crypto");
     const fs = require("node:fs");
     const path = require("node:path");
     const root = process.env.MONOREPO_ROOT;
     const bricks = (process.env.STUDIO_RUNTIME_BRICKS || "").split(/\s+/).filter(Boolean).sort();
+    const extSpecs = (process.env.STUDIO_EXTERNAL_SPECS || "").split(/\s+/).filter(Boolean).sort();
     const h = crypto.createHash("sha256");
+    for (const s of extSpecs) h.update("ext:" + s);
     const walk = (dir) => {
       if (!fs.existsSync(dir)) return;
       for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -155,7 +169,7 @@ compute_monorepo_fingerprint() {
 
 all_bricks_installed() {
   [ -f "$IVORY_HOME/profiles/web/package.json" ] || return 1
-  for pkg in $STUDIO_RUNTIME_BRICKS; do
+  for pkg in $STUDIO_RUNTIME_BRICKS $STUDIO_EXTERNAL_NAMES; do
     [ -f "$IVORY_HOME/profiles/web/node_modules/$pkg/lib/index.js" ] || return 1
   done
   return 0
@@ -177,7 +191,11 @@ sync_tarball_packages() {
     set -- "$@" "$tgz_path"
   done
 
-  echo "[ivory-studio] installing $# fresh monorepo tarballs into $IVORY_HOME/profiles/web (zero symlinks)..."
+  for spec in $STUDIO_EXTERNAL_SPECS; do
+    set -- "$@" "$spec"
+  done
+
+  echo "[ivory-studio] installing $# fresh Studio bundles (monorepo + external) into $IVORY_HOME/profiles/web (zero symlinks)..."
   env -u DSH_WEB_URL -u DSH_SHELL -u DSH_SESSION_ID -u DSH_PROFILE -u DSH_PROFILE_DIR \
     DSH_HOME="$IVORY_HOME" dsh plugin --profile web add "$@"
 

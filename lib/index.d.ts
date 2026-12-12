@@ -1,9 +1,9 @@
 /**
- * The Ivory Tower — Canonical Cross-Organ Cordis Seam Contracts & Studio Manifest (`v0.2.8`).
+ * The Ivory Tower — Canonical Cross-Module Cordis Seam Contracts & Studio Manifest (`v0.2.9`).
  */
 
 export declare const NAME = 'the-ivory-tower'
-export declare const VERSION = '0.2.8'
+export declare const VERSION = '0.2.9'
 
 export type StudioOrganLayer = 'shell' | 'control' | 'craft' | 'knowledge' | 'compliance'
 
@@ -12,6 +12,15 @@ export interface StudioOrganDescriptor {
   readonly version: string
   readonly layer: StudioOrganLayer
   readonly serviceKey: string | null
+  readonly description: string
+}
+
+export interface StudioExternalPluginDescriptor {
+  readonly name: string
+  readonly spec: string
+  readonly layer: StudioOrganLayer
+  readonly license: string
+  readonly defaultConfig: Readonly<Record<string, unknown>>
   readonly description: string
 }
 
@@ -26,6 +35,7 @@ export interface StudioUmbrellaProbe {
 export declare const STUDIO_TOOL_CATEGORIES: readonly StudioToolCategory[]
 export declare const STUDIO_MODES: readonly RegisseurMode[]
 export declare const STUDIO_ORGANS: readonly StudioOrganDescriptor[]
+export declare const STUDIO_EXTERNAL_PLUGINS: readonly StudioExternalPluginDescriptor[]
 
 export declare function getStudioOrgan(packageName: string): StudioOrganDescriptor | null
 export declare function isValidStudioTailToolSchema(schema: unknown): schema is StudioTailToolSchema

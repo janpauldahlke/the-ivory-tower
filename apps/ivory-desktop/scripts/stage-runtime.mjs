@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { STUDIO_ORGANS } from '../../../lib/index.js'
+import { STUDIO_EXTERNAL_PLUGINS, STUDIO_ORGANS } from '../../../lib/index.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const appRoot = resolve(__dirname, '..')
@@ -28,6 +28,7 @@ const seedDir = join(stagedRoot, 'studio-seed')
 
 const DSH_VERSION = '0.2.2-rc.5'
 const STUDIO_BRICKS = STUDIO_ORGANS.map((organ) => organ.name)
+const EXTERNAL_SPECS = STUDIO_EXTERNAL_PLUGINS.map((plugin) => plugin.spec)
 
 function resolveBakedPresetConfig() {
   const operatorProfilePath = join(repoRoot, 'operator', 'profiles', 'pauline-desktop.json')
@@ -393,6 +394,10 @@ function buildWebProfileCordisPatchYaml(preset) {
   config:
     preference: ${localePref}
 
+- id: dsh-cache-pilot
+  config:
+    uiMode: headless
+
 - id: preset-studio
   name: "@deepseek-ai/dsh-agent-preset"
   config:
@@ -560,19 +565,34 @@ for (const brick of STUDIO_BRICKS) {
   stampHash.update(readFileSync(tgzPath))
 }
 
+for (const ext of STUDIO_EXTERNAL_PLUGINS) {
+  stampHash.update(`ext:${ext.spec}`)
+}
+
 const cleanEnv = { ...process.env }
 for (const k of ['DSH_WEB_URL', 'DSH_SHELL', 'DSH_SESSION_ID', 'DSH_PROFILE', 'DSH_PROFILE_DIR']) {
   delete cleanEnv[k]
 }
 
-execFileSync(process.execPath, [dshBinPath, 'plugin', '--profile', 'web', 'add', ...tgzPaths], {
-  cwd: webProfileDir,
-  env: {
-    ...cleanEnv,
-    DSH_HOME: seedDir,
+execFileSync(
+  process.execPath,
+  [dshBinPath, 'plugin', '--profile', 'web', 'add', ...tgzPaths, ...EXTERNAL_SPECS],
+  {
+    cwd: webProfileDir,
+    env: {
+      ...cleanEnv,
+      DSH_HOME: seedDir,
+    },
+    stdio: 'inherit',
   },
-  stdio: 'inherit',
-})
+)
+
+for (const ext of STUDIO_EXTERNAL_PLUGINS) {
+  const extPkgJson = join(webProfileDir, 'node_modules', ext.name, 'package.json')
+  if (existsSync(extPkgJson)) {
+    stampHash.update(readFileSync(extPkgJson))
+  }
+}
 
 console.log('[stage-runtime] 5/5 writing web profile preset & onboarding metadata...')
 // Write AFTER `dsh plugin add` so our full preset-studio + compaction override lands cleanly

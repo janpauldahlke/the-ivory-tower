@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   NAME,
+  STUDIO_EXTERNAL_PLUGINS,
   STUDIO_MODES,
   STUDIO_ORGANS,
   STUDIO_TOOL_CATEGORIES,
@@ -43,6 +44,12 @@ describe('the-ivory-tower umbrella package', () => {
     const probe = probeStudioUmbrella()
     assert.equal(probe.ok, true)
     assert.equal(probe.organCount, 11)
+
+    assert.equal(Object.isFrozen(STUDIO_EXTERNAL_PLUGINS), true)
+    const cachePilot = STUDIO_EXTERNAL_PLUGINS.find((p) => p.name === 'dsh-cache-pilot')
+    assert.ok(cachePilot, 'STUDIO_EXTERNAL_PLUGINS must include dsh-cache-pilot')
+    assert.equal(cachePilot.license, 'MIT')
+    assert.equal(cachePilot.defaultConfig.uiMode, 'headless')
   })
 
   it('validates closed StudioTailToolSchema objects deterministically', () => {
