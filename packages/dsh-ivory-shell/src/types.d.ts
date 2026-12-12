@@ -228,3 +228,8 @@ declare module 'react/jsx-runtime' {
   export function jsx(type: any, props: Record<string, any>, key?: string | number): ReactElement
   export function jsxs(type: any, props: Record<string, any>, key?: string | number): ReactElement
 }
+
+declare module 'react-dom' {
+  import type { ReactElement, ReactNode } from 'react'
+  export function createPortal(children: ReactNode, container: Element | DocumentFragment, key?: string | null): ReactElement
+}

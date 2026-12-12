@@ -108,6 +108,24 @@ export {
 
 export { COURSE_SELECT_REFRESH_THROTTLE_MS, createThrottledFn } from './reactivity.ts'
 
+export {
+  DEFAULT_STUDIO_LEAVES,
+  parseObserverError,
+  deriveLeafStatus,
+  buildLeafSnapshot,
+  summarizeLeaves,
+  computeLeafBranchLayout,
+  type StudioLeafControl,
+  type StudioLeafDescriptor,
+  type StudioLeafHealthStatus,
+  type StudioLeafObserverError,
+  type LeafProbeResult,
+  type StudioLeafSnapshot,
+  type StudioLeavesSummary,
+  type LeafNodeLayout,
+  type LeafBranchLayout,
+} from './leaves.ts'
+
 export function probeHealth(): HealthProbe {
   return { ok: true, plugin: PLUGIN, version: VERSION }
 }
