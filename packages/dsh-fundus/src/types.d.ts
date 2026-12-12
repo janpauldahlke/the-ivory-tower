@@ -39,7 +39,10 @@ declare module '@deepseek-ai/cordis' {
     sidebarRightTabs?: {
       register: (def: Record<string, unknown>) => () => void
     }
-    locale?: { lang?: string }
+    locale?: {
+      getSnapshot?: () => { active?: string }
+      subscribe?: (fn: () => void) => (() => void) | void
+    }
     [key: string]: unknown
   }
 }
@@ -70,6 +73,9 @@ declare module 'react/jsx-runtime' {
 }
 
 declare namespace JSX {
+  interface IntrinsicAttributes {
+    key?: string | number
+  }
   interface IntrinsicElements {
     [elemName: string]: Record<string, unknown>
   }

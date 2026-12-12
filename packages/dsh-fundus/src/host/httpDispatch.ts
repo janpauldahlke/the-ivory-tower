@@ -1,5 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { sendJson } from 'the-ivory-tower/host-kit'
+import {
+  formatHealthSummary,
+  type LibrarySortKey,
+  type LibraryTagMode,
+  type LibraryTypeFilter,
+} from '../core/libraryViewModel.ts'
 import type { FundusVault } from '../core/vault.ts'
 import { VERSION, PLUGIN } from '../shared/types.ts'
 
@@ -39,13 +45,56 @@ export function createFundusHttpHandler(
       const path = rawUrl.split('?')[0] || '/'
 
       if (method === 'GET' && path === '/api/fundus/health') {
+        const stats = vault.getStats()
         sendJson(res, 200, {
           ok: true,
           plugin: PLUGIN,
           version: VERSION,
           vaultDir: vault.vaultDir,
-          stats: vault.getStats(),
+          summary: formatHealthSummary(stats),
+          stats,
         })
+        return
+      }
+
+      if (method === 'GET' && path === '/api/fundus/library') {
+        const q = parseQuery(rawUrl)
+        const rawTags: string[] = []
+        for (const t of q.getAll('tag')) {
+          if (t.trim()) rawTags.push(t.trim())
+        }
+        const csvTags = q.get('tags')
+        if (csvTags) {
+          for (const part of csvTags.split(',')) {
+            if (part.trim()) rawTags.push(part.trim())
+          }
+        }
+        const rawType = q.get('type')
+        const type: LibraryTypeFilter =
+          rawType === 'documents' || rawType === 'web' || rawType === 'images' ? rawType : 'all'
+        const rawTagMode = q.get('tagMode')
+        const tagMode: LibraryTagMode = rawTagMode === 'or' ? 'or' : 'and'
+        const rawSort = q.get('sort')
+        const sort: LibrarySortKey | undefined =
+          rawSort === 'newest' ||
+          rawSort === 'relevance' ||
+          rawSort === 'title' ||
+          rawSort === 'type' ||
+          rawSort === 'length'
+            ? rawSort
+            : undefined
+        const limit = Math.min(200, Math.max(1, Number(q.get('limit') || 50) || 50))
+        const offset = Math.max(0, Number(q.get('offset') || 0) || 0)
+        const result = vault.browseLibrary({
+          query: q.get('q') ?? '',
+          type,
+          tags: rawTags,
+          tagMode,
+          sort,
+          limit,
+          offset,
+        })
+        sendJson(res, 200, result)
         return
       }
 
@@ -228,6 +277,7 @@ export function attachFundusRoutes(
   const handler = createFundusHttpHandler(vault, opts)
   const paths = [
     '/api/fundus/health',
+    '/api/fundus/library',
     '/api/fundus/search',
     '/api/fundus/item',
     '/api/fundus/blob',
