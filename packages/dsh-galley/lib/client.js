@@ -3136,6 +3136,12 @@ function ProofView(props) {
   const [hoveredGapKey, setHoveredGapKey] = (0, import_react4.useState)(null);
   const [overlayBlockId, setOverlayBlockId] = (0, import_react4.useState)(null);
   const [overlayFocusNonce, setOverlayFocusNonce] = (0, import_react4.useState)(0);
+  const overlaySwitchTimerRef = (0, import_react4.useRef)(null);
+  (0, import_react4.useEffect)(() => {
+    return () => {
+      if (overlaySwitchTimerRef.current) clearTimeout(overlaySwitchTimerRef.current);
+    };
+  }, []);
   const [sheetMenuOpen, setSheetMenuOpen] = (0, import_react4.useState)(false);
   const [insertPickerAnchor, setInsertPickerAnchor] = (0, import_react4.useState)(null);
   const [spotlightMode, setSpotlightMode] = (0, import_react4.useState)(false);
@@ -3207,16 +3213,38 @@ function ProofView(props) {
     e.preventDefault();
     setZoom((z) => paperZoomFromWheelDelta(z, e.deltaY));
   }, []);
+  const closeOverlayClean = () => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current);
+      overlaySwitchTimerRef.current = null;
+    }
+    setOverlayBlockId(null);
+  };
   const handlePaperBlockClick = (blockId) => {
+    if (overlaySwitchTimerRef.current) {
+      clearTimeout(overlaySwitchTimerRef.current);
+      overlaySwitchTimerRef.current = null;
+    }
     onSelectBlock(blockId, { focusEditor: true });
     if (onCommitPatch && onUploadAsset) {
-      setOverlayBlockId(blockId);
-      setOverlayFocusNonce((n) => n + 1);
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        try {
-          window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
-        } catch {
+      const openTarget = () => {
+        setOverlayBlockId(blockId);
+        setOverlayFocusNonce((n) => n + 1);
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+          try {
+            window.dispatchEvent(new CustomEvent("ivory:focus-paper-edit"));
+          } catch {
+          }
         }
+      };
+      if (overlayBlockId && overlayBlockId !== blockId) {
+        setOverlayBlockId(null);
+        overlaySwitchTimerRef.current = setTimeout(() => {
+          overlaySwitchTimerRef.current = null;
+          openTarget();
+        }, 90);
+      } else {
+        openTarget();
       }
     }
   };
@@ -3528,6 +3556,9 @@ function ProofView(props) {
           if (sheetMenuOpen) setSheetMenuOpen(false);
           if (insertPickerAnchor) setInsertPickerAnchor(null);
         },
+        onClick: () => {
+          if (overlayBlockId) closeOverlayClean();
+        },
         style: {
           flex: 1,
           minHeight: 0,
@@ -3626,7 +3657,10 @@ function ProofView(props) {
                               title: ui.clickToEditPaper,
                               onMouseEnter: () => setHoveredBlockId(band.blockId),
                               onMouseLeave: () => setHoveredBlockId((cur) => cur === band.blockId ? null : cur),
-                              onClick: () => handlePaperBlockClick(band.blockId),
+                              onClick: (ev) => {
+                                ev.stopPropagation();
+                                handlePaperBlockClick(band.blockId);
+                              },
                               style: {
                                 position: "absolute",
                                 left: "2.5%",
