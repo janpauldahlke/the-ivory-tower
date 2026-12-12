@@ -131,10 +131,11 @@ var EN_MESSAGES = Object.freeze({
   leafDescGalley: "Live page editor that protects your edits and exports clean PDF and Word files.",
   leafDescFundus: "Your local library of documents and images with word-for-word quote checking.",
   leafDescPlates: "Creates clean, printable timelines, charts, diagrams, and exercises.",
-  leafDescMorgue: "Keeps a local change and source history for your documents (always active).",
+  leafDescMorgue: "Keeps a local change and source history to help you document human review and EU AI Act transparency. Turn off anytime for personal or creative projects.",
   leafDescEcho: "Remembers your preferred course style and habits across sessions (optional).",
   leafDescCachePilot: "Keeps long sessions responsive and cost-efficient in the background.",
   leafControlOff: "Off",
+  leafControlOn: "On",
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
   leafControlHeadless: "Background",
@@ -264,10 +265,11 @@ var DE_MESSAGES = Object.freeze({
   leafDescGalley: "Live-Seitenbearbeitung mit \xC4nderungsschutz sowie PDF- und Word-Export.",
   leafDescFundus: "Deine lokale Bibliothek f\xFCr Dokumente und Bilder mit wortgetreuer Zitatpr\xFCfung.",
   leafDescPlates: "Erstellt druckfertige Zeitstrahlen, Diagramme, Schaubilder und Aufgaben.",
-  leafDescMorgue: "F\xFChrt ein lokales \xC4nderungs- und Quellenprotokoll f\xFCr deine Dokumente (immer aktiv).",
+  leafDescMorgue: "F\xFChrt lokal ein \xC4nderungs- und Quellenprotokoll, damit du menschliche Pr\xFCfung und EU-AI-Act-Transparenz nachvollziehbar belegen kannst. F\xFCr private oder kreative Projekte jederzeit abschaltbar.",
   leafDescEcho: "Merkt sich auf Wunsch deinen Kursstil und deine Vorlieben \xFCber Sitzungen hinweg.",
   leafDescCachePilot: "H\xE4lt lange Gespr\xE4che im Hintergrund fl\xFCssig und kostensparend.",
   leafControlOff: "Aus",
+  leafControlOn: "An",
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
   leafControlHeadless: "Im Hintergrund",
@@ -2841,7 +2843,16 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     descriptionKey: "leafDescMorgue",
     healthEndpoint: "/api/morgue/health",
     tabKind: null,
-    control: null
+    control: Object.freeze({
+      kind: "select",
+      endpoint: "/api/morgue/mode",
+      field: "enabled",
+      valueKey: "enabled",
+      options: Object.freeze([
+        Object.freeze({ value: false, labelKey: "leafControlOff" }),
+        Object.freeze({ value: true, labelKey: "leafControlOn" })
+      ])
+    })
   }),
   Object.freeze({
     id: "dsh-echo",

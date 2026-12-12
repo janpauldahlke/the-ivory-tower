@@ -47,6 +47,47 @@ function sendJson(res, statusCode, payload) {
   });
   res.end(body);
 }
+var JsonBodyError = class extends Error {
+  constructor(statusCode, code, message) {
+    super(message);
+    this.name = "JsonBodyError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
+async function readJsonBody(req, opts = {}) {
+  const maxBytes = typeof opts.maxBytes === "number" && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0 ? opts.maxBytes : DEFAULT_MAX_JSON_BODY_BYTES;
+  const allowEmpty = opts.allowEmpty === true;
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw new JsonBodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request body exceeds ${maxBytes} bytes`
+      );
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) {
+    if (allowEmpty) return {};
+    throw new JsonBodyError(400, "EMPTY_BODY", "Request body must not be empty");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new JsonBodyError(400, "INVALID_JSON", "Malformed JSON body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new JsonBodyError(400, "NOT_AN_OBJECT", "JSON body must be a plain object");
+  }
+  return parsed;
+}
 function createObserverErrorTracker(ctx, scope, opts = {}) {
   const maxBurstLogs = typeof opts.maxBurstLogs === "number" && Number.isFinite(opts.maxBurstLogs) && opts.maxBurstLogs > 0 ? opts.maxBurstLogs : 5;
   const throttleMs = typeof opts.throttleMs === "number" && Number.isFinite(opts.throttleMs) && opts.throttleMs >= 0 ? opts.throttleMs : 3e4;
@@ -98,7 +139,8 @@ var GENESIS_HASH = "GENESIS";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/morgue/health",
   REPLAY: "/api/morgue/replay",
-  CERTIFICATE: "/api/morgue/certificate"
+  CERTIFICATE: "/api/morgue/certificate",
+  MODE: "/api/morgue/mode"
 });
 var MORGUE_ACTION_TYPES = Object.freeze([
   "PACKET_OPENED",
@@ -1453,7 +1495,35 @@ function createMorgueHttpHandlers(deps) {
       return;
     }
     const obs = deps.getObserverHealth?.() ?? { observerErrors: 0, lastObserverError: null };
-    sendJson(res, 200, { ...probeHealth(), ...obs });
+    const enabled = deps.service.isEnabled?.() ?? true;
+    sendJson(res, 200, { ...probeHealth(), enabled, ...obs });
+  }
+  async function handleMode(req, res) {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, code: "MORGUE_METHOD_NOT_ALLOWED", message: "POST required" });
+      return;
+    }
+    let body;
+    try {
+      body = await readJsonBody(req, { maxBytes: 16 * 1024 });
+    } catch (err) {
+      if (err instanceof JsonBodyError) {
+        sendJson(res, err.statusCode, { ok: false, code: err.code, message: err.message });
+        return;
+      }
+      sendJson(res, 400, { ok: false, code: "MORGUE_INVALID_JSON", message: "Invalid JSON body" });
+      return;
+    }
+    if (typeof body.enabled !== "boolean") {
+      sendJson(res, 400, {
+        ok: false,
+        code: "MORGUE_INVALID_MODE",
+        message: 'Field "enabled" (boolean) is required'
+      });
+      return;
+    }
+    const enabled = deps.service.setEnabled ? deps.service.setEnabled(body.enabled) : body.enabled;
+    sendJson(res, 200, { ok: true, enabled });
   }
   function handleReplay(req, res) {
     if (req.method !== "GET") {
@@ -1549,6 +1619,7 @@ function createMorgueHttpHandlers(deps) {
   return Object.freeze({
     routes: API_ROUTES,
     handleHealth,
+    handleMode,
     handleReplay,
     handleCertificate
   });
@@ -2414,7 +2485,9 @@ function installMorgueObservers(ctx, deps) {
 }
 
 // src/host/service.ts
-import { resolve as resolve3 } from "node:path";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname, join as join2, resolve as resolve3 } from "node:path";
 var MORGUE_AUDIT_SCHEMA = Object.freeze({
   type: "object",
   additionalProperties: false,
@@ -2446,8 +2519,40 @@ var MORGUE_AUDIT_SCHEMA = Object.freeze({
     })
   })
 });
+function readPersistedEnabled(filePath) {
+  if (!filePath) return null;
+  try {
+    if (!existsSync2(filePath)) return null;
+    const parsed = JSON.parse(readFileSync2(filePath, "utf8"));
+    return typeof parsed?.enabled === "boolean" ? parsed.enabled : null;
+  } catch {
+    return null;
+  }
+}
+function writePersistedEnabled(filePath, enabled) {
+  if (!filePath) return;
+  try {
+    mkdirSync2(dirname(filePath), { recursive: true });
+    writeFileSync2(
+      filePath,
+      `${JSON.stringify({ enabled, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2)}
+`,
+      "utf8"
+    );
+  } catch {
+  }
+}
 function createMorgueService(deps = {}) {
+  const modeFilePath = deps.modeFilePath !== void 0 ? deps.modeFilePath : join2(process.env.IVORY_MORGUE_DIR?.trim() || join2(homedir2(), ".ivory-tower"), "morgue-mode.json");
+  let enabled = typeof deps.initialEnabled === "boolean" ? deps.initialEnabled : readPersistedEnabled(modeFilePath) ?? true;
+  const isEnabled = () => enabled;
+  const setEnabled = (next) => {
+    enabled = Boolean(next);
+    writePersistedEnabled(modeFilePath, enabled);
+    return enabled;
+  };
   const record = (cwd, draft) => {
+    if (!enabled) return null;
     try {
       const resolved = resolve3(cwd.trim());
       deps.noteObservedCwd?.(resolved);
@@ -2557,6 +2662,8 @@ function createMorgueService(deps = {}) {
   });
   const descriptors = Object.freeze([auditDescriptor]);
   return Object.freeze({
+    isEnabled,
+    setEnabled,
     record,
     verifyChain,
     replay,
@@ -2578,8 +2685,9 @@ function createMorgueService(deps = {}) {
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function apply(ctx) {
+function apply(ctx, rawConfig) {
   try {
+    const effectiveConfig = rawConfig ?? safeGet(ctx, "config");
     let galleyRef;
     let fundusRef;
     let ivoryShellRef;
@@ -2599,6 +2707,8 @@ function apply(ctx) {
     const service = createMorgueService({
       getGalley,
       noteObservedCwd,
+      ...typeof effectiveConfig?.enabled === "boolean" ? { initialEnabled: effectiveConfig.enabled } : {},
+      ...effectiveConfig?.modeFilePath !== void 0 ? { modeFilePath: effectiveConfig.modeFilePath } : typeof effectiveConfig?.enabled === "boolean" ? { modeFilePath: null } : {},
       onError: (msg) => {
         ctx.logger?.(PLUGIN)?.warn?.("morgue ledger warning: %s", msg);
       }
@@ -2698,6 +2808,12 @@ function apply(ctx) {
         handler: http.handleCertificate
       });
       innerCtx.effect(() => uCert, "morgue: route /api/morgue/certificate");
+      const uMode = webServer.register({
+        kind: "exact",
+        path: API_ROUTES.MODE,
+        handler: http.handleMode
+      });
+      innerCtx.effect(() => uMode, "morgue: route /api/morgue/mode");
     });
     ctx.logger?.(PLUGIN)?.debug?.("%s@%s mounted", PLUGIN, VERSION);
   } catch (err) {

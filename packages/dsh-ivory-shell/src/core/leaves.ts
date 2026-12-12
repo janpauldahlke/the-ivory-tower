@@ -216,7 +216,16 @@ export const DEFAULT_STUDIO_LEAVES: readonly StudioLeafDescriptor[] = Object.fre
     descriptionKey: 'leafDescMorgue',
     healthEndpoint: '/api/morgue/health',
     tabKind: null,
-    control: null,
+    control: Object.freeze({
+      kind: 'select',
+      endpoint: '/api/morgue/mode',
+      field: 'enabled',
+      valueKey: 'enabled',
+      options: Object.freeze([
+        Object.freeze({ value: false, labelKey: 'leafControlOff' }),
+        Object.freeze({ value: true, labelKey: 'leafControlOn' }),
+      ]),
+    }),
   }),
   Object.freeze({
     id: 'dsh-echo',

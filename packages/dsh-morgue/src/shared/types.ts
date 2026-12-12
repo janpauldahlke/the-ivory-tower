@@ -13,6 +13,7 @@ export const API_ROUTES = Object.freeze({
   HEALTH: '/api/morgue/health',
   REPLAY: '/api/morgue/replay',
   CERTIFICATE: '/api/morgue/certificate',
+  MODE: '/api/morgue/mode',
 })
 
 export const MORGUE_ACTION_TYPES = Object.freeze([
@@ -244,6 +245,8 @@ export interface StudioTailToolProvider {
 }
 
 export interface MorgueServiceLike extends StudioTailToolProvider {
+  isEnabled?(): boolean
+  setEnabled?(enabled: boolean): boolean
   record(cwd: string, draft: MorgueActionDraft): MorgueEnvelope | null
   verifyChain(cwd: string): LedgerChainVerification
   replay(cwd: string, opts?: ReplayOptions): PacketComplianceProjection

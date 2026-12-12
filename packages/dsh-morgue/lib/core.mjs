@@ -5,7 +5,8 @@ var GENESIS_HASH = "GENESIS";
 var API_ROUTES = Object.freeze({
   HEALTH: "/api/morgue/health",
   REPLAY: "/api/morgue/replay",
-  CERTIFICATE: "/api/morgue/certificate"
+  CERTIFICATE: "/api/morgue/certificate",
+  MODE: "/api/morgue/mode"
 });
 var MORGUE_ACTION_TYPES = Object.freeze([
   "PACKET_OPENED",

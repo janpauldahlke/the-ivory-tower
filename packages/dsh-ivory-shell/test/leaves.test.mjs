@@ -47,7 +47,16 @@ describe('Track B.5 — Studio Leaves declarative topology & view-model', () => 
     assert.equal(byId.get('dsh-galley')?.tabKind, 'galley')
     assert.equal(byId.get('dsh-fundus')?.tabKind, 'fundus')
     assert.equal(byId.get('dsh-plates')?.tabKind, 'plates')
-    assert.equal(byId.get('dsh-morgue')?.control, null)
+    const morgueCtrl = byId.get('dsh-morgue')?.control
+    assert.ok(morgueCtrl)
+    assert.equal(morgueCtrl.kind, 'select')
+    assert.equal(morgueCtrl.endpoint, '/api/morgue/mode')
+    assert.equal(morgueCtrl.field, 'enabled')
+    assert.equal(morgueCtrl.valueKey, 'enabled')
+    assert.deepEqual(
+      morgueCtrl.options.map((o) => o.value),
+      [false, true],
+    )
 
     const echoCtrl = byId.get('dsh-echo')?.control
     assert.ok(echoCtrl)
