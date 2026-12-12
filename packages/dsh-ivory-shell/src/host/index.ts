@@ -24,6 +24,7 @@ import {
   type IvoryShellService,
   type RegisseurServiceLike,
   type StarterTaskCard,
+  type StudioLeafDescriptor,
   type WorkspaceEntityLike,
   type WorkspaceRegistryLike,
 } from '../core/index.ts'
@@ -98,6 +99,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
 
   const shelfItems = new Map<string, CompanionShelfItem>()
   const starterCards = new Map<string, StarterTaskCard>()
+  const registeredLeaves = new Map<string, StudioLeafDescriptor>()
 
   let galleyRef: GalleyServiceLike | undefined
   let workspaceRegistryRef: WorkspaceRegistryLike | undefined
@@ -230,6 +232,14 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
         }
       }
     },
+    registerLeaf(descriptor: StudioLeafDescriptor): () => void {
+      registeredLeaves.set(descriptor.id, descriptor)
+      return () => {
+        if (registeredLeaves.get(descriptor.id) === descriptor) {
+          registeredLeaves.delete(descriptor.id)
+        }
+      }
+    },
   })
 
   if (typeof ctx.provide === 'function') {
@@ -298,6 +308,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
     getWorkspaceRegistry,
     getShelfItems: () => [...shelfItems.values()],
     getStarterCards: () => [...starterCards.values()],
+    getRegisteredLeaves: () => [...registeredLeaves.values()],
     ensureCourseAndSync,
     waitForReady: () => syncChain,
     openDirFn: defaultOpenDirectoryOnOs,
@@ -318,6 +329,7 @@ export function apply(ctx: Context, rawConfig?: IvoryShellConfig): void {
       { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket },
       { path: API_ROUTES.REVEAL, handler: handlers.handleReveal },
       { path: API_ROUTES.REPORT_ISSUE, handler: handlers.handleReportIssue },
+      { path: API_ROUTES.LEAVES, handler: handlers.handleLeaves },
     ]
 
     for (const route of routes) {

@@ -7,7 +7,8 @@ var API_ROUTES = Object.freeze({
   DESK: "/api/ivory-shell/desk",
   SELECT_PACKET: "/api/ivory-shell/select-packet",
   REVEAL: "/api/ivory-shell/reveal",
-  REPORT_ISSUE: "/api/ivory-shell/report-issue"
+  REPORT_ISSUE: "/api/ivory-shell/report-issue",
+  LEAVES: "/api/ivory-shell/leaves"
 });
 
 // src/shared/i18n.ts
@@ -2632,6 +2633,34 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
 function isPlainRecord(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+function mergeStudioLeaves(registered = [], base = DEFAULT_STUDIO_LEAVES) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const desc of base) {
+    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc);
+    }
+  }
+  for (const desc of registered) {
+    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc);
+    }
+  }
+  return [...merged.values()];
+}
+function resolveLeafLabel(locale, item, translateKey, fallback) {
+  const localized = item.label?.[locale];
+  if (typeof localized === "string" && localized.trim().length > 0) {
+    return localized;
+  }
+  const english = item.label?.en;
+  if (typeof english === "string" && english.trim().length > 0) {
+    return english;
+  }
+  if (typeof item.labelKey === "string" && item.labelKey.trim().length > 0) {
+    return translateKey(item.labelKey) ?? item.labelKey;
+  }
+  return fallback ?? item.id ?? "";
+}
 function readControlValue(payload, descriptor) {
   const key = descriptor?.control?.valueKey;
   if (key && key in payload) {
@@ -3048,12 +3077,14 @@ export {
   deriveLeafStatus,
   formatMessage,
   isValidPngBase64,
+  mergeStudioLeaves,
   normalizeLocale,
   parseObserverError,
   pickLocalized,
   probeHealth,
   redactSecrets,
   resolveIvoryShellConfig,
+  resolveLeafLabel,
   resolveStarterCards,
   sanitizeTrajectoryTail,
   slugifyCourseTitle,

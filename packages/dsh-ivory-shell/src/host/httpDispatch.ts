@@ -19,6 +19,7 @@ import {
   PLUGIN,
   VERSION,
   buildDeskSnapshot,
+  mergeStudioLeaves,
   slugifyCourseTitle,
   writeIssueReport,
   type ApiErrorPayload,
@@ -27,11 +28,13 @@ import {
   type CourseRecord,
   type CoursesListPayload,
   type GalleyServiceLike,
+  type LeavesListPayload,
   type ReportIssuePayload,
   type RevealFolderPayload,
   type SelectPacketPayload,
   type StarterTaskCard,
   type StatusPayload,
+  type StudioLeafDescriptor,
   type WorkspaceRegistryLike,
   type CourseStore,
 } from '../core/index.ts'
@@ -88,6 +91,7 @@ export interface IvoryHttpDispatcherDeps {
   readonly getWorkspaceRegistry: () => WorkspaceRegistryLike | undefined
   readonly getShelfItems: () => readonly CompanionShelfItem[]
   readonly getStarterCards: () => readonly StarterTaskCard[]
+  readonly getRegisteredLeaves?: () => readonly StudioLeafDescriptor[]
   readonly ensureCourseAndSync: (input: {
     title: string
     slug?: string
@@ -140,6 +144,7 @@ export interface IvoryRouteHandlers {
   readonly handleSelectPacket: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleReveal: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly handleReportIssue: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  readonly handleLeaves: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   readonly dispatchByUrl: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>
 }
 
@@ -492,6 +497,27 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     }
   }
 
+  const handleLeaves = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'GET') {
+        sendApiError(res, 405, 'METHOD_NOT_ALLOWED', 'Only GET is supported on /leaves')
+        return
+      }
+      const payload: LeavesListPayload = {
+        ok: true,
+        leaves: mergeStudioLeaves(deps.getRegisteredLeaves?.() ?? []),
+      }
+      sendJson(res, 200, payload)
+    } catch (err) {
+      sendApiError(
+        res,
+        500,
+        'INTERNAL_ERROR',
+        err instanceof Error ? err.message : 'Unexpected leaves failure',
+      )
+    }
+  }
+
   const dispatchByUrl = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
     switch (pathname) {
@@ -513,6 +539,9 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
       case API_ROUTES.REPORT_ISSUE:
         await handleReportIssue(req, res)
         return true
+      case API_ROUTES.LEAVES:
+        await handleLeaves(req, res)
+        return true
       default:
         return false
     }
@@ -525,6 +554,7 @@ export function createIvoryRouteHandlers(deps: IvoryHttpDispatcherDeps): IvoryRo
     handleSelectPacket,
     handleReveal,
     handleReportIssue,
+    handleLeaves,
     dispatchByUrl,
   }
 }

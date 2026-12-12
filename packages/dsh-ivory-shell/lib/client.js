@@ -59,7 +59,8 @@ var API_ROUTES = Object.freeze({
   DESK: "/api/ivory-shell/desk",
   SELECT_PACKET: "/api/ivory-shell/select-packet",
   REVEAL: "/api/ivory-shell/reveal",
-  REPORT_ISSUE: "/api/ivory-shell/report-issue"
+  REPORT_ISSUE: "/api/ivory-shell/report-issue",
+  LEAVES: "/api/ivory-shell/leaves"
 });
 
 // src/shared/i18n.ts
@@ -2702,6 +2703,20 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
 function isPlainRecord(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+function resolveLeafLabel(locale, item, translateKey, fallback) {
+  const localized = item.label?.[locale];
+  if (typeof localized === "string" && localized.trim().length > 0) {
+    return localized;
+  }
+  const english = item.label?.en;
+  if (typeof english === "string" && english.trim().length > 0) {
+    return english;
+  }
+  if (typeof item.labelKey === "string" && item.labelKey.trim().length > 0) {
+    return translateKey(item.labelKey) ?? item.labelKey;
+  }
+  return fallback ?? item.id ?? "";
+}
 function readControlValue(payload, descriptor) {
   const key = descriptor?.control?.valueKey;
   if (key && key in payload) {
@@ -2845,11 +2860,35 @@ function getLeafWashStyle(status) {
     veinStroke: "var(--ivory-leaf-dormant)"
   };
 }
-function resolveLabel(locale, key) {
-  if (Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)) {
-    return translate(locale, key);
+function resolveDescriptorLabel(locale, item, fallback) {
+  return resolveLeafLabel(
+    locale,
+    item,
+    (key) => Object.prototype.hasOwnProperty.call(EN_MESSAGES, key) ? translate(locale, key) : void 0,
+    fallback
+  );
+}
+async function fetchStudioLeaves(fetchImpl) {
+  const f = fetchImpl ?? (typeof globalThis.fetch === "function" ? globalThis.fetch : void 0);
+  if (!f) return DEFAULT_STUDIO_LEAVES;
+  try {
+    const res = await f(API_ROUTES.LEAVES, {
+      headers: { accept: "application/json" }
+    });
+    if (!res.ok) return DEFAULT_STUDIO_LEAVES;
+    const payload = await res.json();
+    if (!payload || payload.ok !== true || !Array.isArray(payload.leaves)) {
+      return DEFAULT_STUDIO_LEAVES;
+    }
+    const valid = payload.leaves.filter(
+      (item) => Boolean(
+        item && typeof item === "object" && typeof item.id === "string" && item.id.trim().length > 0 && typeof item.healthEndpoint === "string" && item.healthEndpoint.trim().length > 0
+      )
+    );
+    return valid.length > 0 ? valid : DEFAULT_STUDIO_LEAVES;
+  } catch {
+    return DEFAULT_STUDIO_LEAVES;
   }
-  return key;
 }
 function statusLabelKey(status) {
   switch (status) {
@@ -2920,6 +2959,7 @@ function StudioLeavesModal({
   locale,
   onClose,
   descriptors = DEFAULT_STUDIO_LEAVES,
+  onRefreshDescriptors,
   initialSelectedId,
   initialSnapshots,
   onSnapshotsChange
@@ -2942,7 +2982,8 @@ function StudioLeavesModal({
     setLoading(true);
     setControlError(null);
     try {
-      const nextMap = await probeAllStudioLeaves(descriptors, globalThis.fetch);
+      const activeDescriptors = onRefreshDescriptors ? await onRefreshDescriptors() : descriptors;
+      const nextMap = await probeAllStudioLeaves(activeDescriptors, globalThis.fetch);
       commitSnapshots(nextMap);
     } finally {
       setLoading(false);
@@ -2960,7 +3001,7 @@ function StudioLeavesModal({
     }
     void refreshAll();
     return void 0;
-  }, [open, descriptors, initialSelectedId]);
+  }, [open, initialSelectedId]);
   (0, import_react3.useEffect)(() => {
     if (!open || typeof document === "undefined" || typeof document.addEventListener !== "function") {
       return void 0;
@@ -3020,7 +3061,7 @@ function StudioLeavesModal({
     const status = snap?.status ?? null;
     const wash = getLeafWashStyle(status);
     const isSelected = activeDescriptor?.id === desc.id;
-    const label = resolveLabel(locale, desc.labelKey);
+    const label = resolveDescriptorLabel(locale, desc);
     return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
       "button",
       {
@@ -3071,7 +3112,7 @@ function StudioLeavesModal({
             onClick: () => {
               void applyControlValue(descriptor, control, nextValue);
             },
-            children: activeOpt ? resolveLabel(locale, activeOpt.labelKey) : String(isOn)
+            children: activeOpt ? resolveDescriptorLabel(locale, activeOpt, String(isOn)) : String(isOn)
           }
         ) })
       ] });
@@ -3093,7 +3134,7 @@ function StudioLeavesModal({
                 void applyControlValue(descriptor, control, opt.value);
               }
             },
-            children: resolveLabel(locale, opt.labelKey)
+            children: resolveDescriptorLabel(locale, opt, String(opt.value))
           },
           String(opt.value)
         );
@@ -3208,7 +3249,7 @@ function StudioLeavesModal({
                     children: [
                       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-leaves-inspector-head", children: [
                         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-leaves-inspector-name", children: resolveLabel(locale, activeDescriptor.labelKey) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-leaves-inspector-name", children: resolveDescriptorLabel(locale, activeDescriptor) }),
                           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "ivory-leaves-inspector-group", children: activeDescriptor.group === "spine" ? translate(locale, "leavesGroupSpineLocked") : translate(locale, "leavesGroupLeafSingle") })
                         ] }),
                         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
@@ -3313,11 +3354,12 @@ function StudioLeavesModal({
 
 // src/client/IvoryTowerSvg.tsx
 var import_jsx_runtime4 = require("react/jsx-runtime");
-function resolveLabel2(locale, key) {
-  if (key in EN_MESSAGES) {
-    return translate(locale, key);
-  }
-  return key;
+function resolveDescriptorLabel2(locale, desc) {
+  return resolveLeafLabel(
+    locale,
+    desc,
+    (key) => Object.prototype.hasOwnProperty.call(EN_MESSAGES, key) ? translate(locale, key) : void 0
+  );
 }
 function statusLabel(locale, status) {
   if (status === "healthy") return translate(locale, "leavesStatusHealthy");
@@ -3378,7 +3420,7 @@ function IvoryTowerSvg({
           const status = snap?.status ?? null;
           const wash = getLeafWashStyle(status);
           const isSelected = selectedId === desc.id;
-          const label = resolveLabel2(locale, desc.labelKey);
+          const label = resolveDescriptorLabel2(locale, desc);
           const tip = `${label} \xB7 ${statusLabel(locale, status)}`;
           const frac = spineItems.length <= 1 ? 0.5 : idx / (spineItems.length - 1);
           const y = Math.round(70 - frac * 40);
@@ -3430,7 +3472,7 @@ function IvoryTowerSvg({
           const status = snap?.status ?? null;
           const wash = getLeafWashStyle(status);
           const isSelected = selectedId === desc.id;
-          const label = resolveLabel2(locale, desc.labelKey);
+          const label = resolveDescriptorLabel2(locale, desc);
           const tip = `${label} \xB7 ${statusLabel(locale, status)}`;
           const isLeft = idx % 2 === 0;
           const frac = leafItems.length <= 1 ? 0.5 : idx / (leafItems.length - 1);
@@ -3520,12 +3562,23 @@ function createStudioLeavesFooter(ctx) {
     const locale = useIvoryLocale(ctx);
     const [leavesOpen, setLeavesOpen] = (0, import_react4.useState)(false);
     const [selectedLeafId, setSelectedLeafId] = (0, import_react4.useState)(null);
+    const [descriptors, setDescriptors] = (0, import_react4.useState)(
+      DEFAULT_STUDIO_LEAVES
+    );
     const [leafSnapshots, setLeafSnapshots] = (0, import_react4.useState)({});
+    const refreshDescriptors = (0, import_react4.useCallback)(async () => {
+      const next = await fetchStudioLeaves(globalThis.fetch);
+      setDescriptors(next);
+      return next;
+    }, []);
     (0, import_react4.useEffect)(() => {
       if (typeof globalThis.fetch !== "function") return void 0;
       let cancelled = false;
-      void probeAllStudioLeaves(DEFAULT_STUDIO_LEAVES, globalThis.fetch).then((next) => {
-        if (!cancelled) setLeafSnapshots(next);
+      void fetchStudioLeaves(globalThis.fetch).then(async (nextDescriptors) => {
+        if (cancelled) return;
+        setDescriptors(nextDescriptors);
+        const nextSnapshots = await probeAllStudioLeaves(nextDescriptors, globalThis.fetch);
+        if (!cancelled) setLeafSnapshots(nextSnapshots);
       });
       return () => {
         cancelled = true;
@@ -3545,7 +3598,7 @@ function createStudioLeavesFooter(ctx) {
           children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
             IvoryTowerSvg,
             {
-              descriptors: DEFAULT_STUDIO_LEAVES,
+              descriptors,
               snapshotsById: leafSnapshots,
               locale,
               selectedId: leavesOpen ? selectedLeafId : null,
@@ -3563,6 +3616,8 @@ function createStudioLeavesFooter(ctx) {
           ctx,
           open: leavesOpen,
           locale,
+          descriptors,
+          onRefreshDescriptors: refreshDescriptors,
           initialSelectedId: selectedLeafId,
           onClose: () => setLeavesOpen(false),
           initialSnapshots: leafSnapshots,

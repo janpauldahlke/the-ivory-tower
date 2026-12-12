@@ -232,7 +232,7 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
     apply(harness.ctx, { coursesRoot: tmpDir, brandTitle: 'IVORY TOWER' })
 
     // Routes must still be mounted (proving ctx.effect did NOT prematurely dispose on mount!)
-    assert.equal(harness.routes.size, 6)
+    assert.equal(harness.routes.size, 7)
     assert.ok(harness.providedServices.has('ivoryShell'))
 
     // 1. GET /api/ivory-shell/status
@@ -363,5 +363,85 @@ describe('M2 — Host plugin, workspaceRegistry sync, HTTP API & cordis.patch.ym
     const selectErr = await selectRes.json()
     assert.equal(selectErr.ok, false)
     assert.equal(selectErr.code, 'GALLEY_UNAVAILABLE')
+  })
+
+  it('supports ctx.ivoryShell.registerLeaf (add, override, dispose) and GET /api/ivory-shell/leaves', async () => {
+    const tmpDir = makeTempDir()
+    const harness = await createHostHarness({ withGalley: false })
+    apply(harness.ctx, { coursesRoot: tmpDir })
+
+    // 1. Baseline GET /api/ivory-shell/leaves returns built-in 8 leaves
+    const baseRes = await fetch(`${harness.baseUrl}/api/ivory-shell/leaves`)
+    assert.equal(baseRes.status, 200)
+    const basePayload = await baseRes.json()
+    assert.equal(basePayload.ok, true)
+    assert.equal(basePayload.leaves.length, 8)
+    const originalEcho = basePayload.leaves.find((l) => l.id === 'dsh-echo')
+    assert.equal(originalEcho.healthEndpoint, '/api/echo/health')
+
+    // 2. Method guard: POST returns 405
+    const postRes = await fetch(`${harness.baseUrl}/api/ivory-shell/leaves`, { method: 'POST' })
+    assert.equal(postRes.status, 405)
+    const postPayload = await postRes.json()
+    assert.equal(postPayload.ok, false)
+    assert.equal(postPayload.code, 'METHOD_NOT_ALLOWED')
+
+    // 3. Add a brand-new dynamic leaf with EN/DE label
+    const disposeAlmanac = harness.ctx.ivoryShell.registerLeaf({
+      id: 'dsh-almanac',
+      group: 'leaf',
+      label: { en: 'Almanac', de: 'Almanach' },
+      healthEndpoint: '/api/almanac/health',
+      tabKind: 'almanac',
+      control: null,
+    })
+
+    // 4. Override built-in dsh-echo leaf (first registration, then superseded by second)
+    const disposeEchoV1 = harness.ctx.ivoryShell.registerLeaf({
+      id: 'dsh-echo',
+      group: 'leaf',
+      label: { en: 'Echo v1', de: 'Echo v1' },
+      healthEndpoint: '/api/echo/v1/health',
+      control: null,
+    })
+    const disposeEchoV2 = harness.ctx.ivoryShell.registerLeaf({
+      id: 'dsh-echo',
+      group: 'leaf',
+      label: { en: 'Echo v2', de: 'Echo v2' },
+      healthEndpoint: '/api/echo/v2/health',
+      control: null,
+    })
+
+    const addedRes = await fetch(`${harness.baseUrl}/api/ivory-shell/leaves`)
+    assert.equal(addedRes.status, 200)
+    const addedPayload = await addedRes.json()
+    assert.equal(addedPayload.leaves.length, 9)
+    assert.equal(addedPayload.leaves[8].id, 'dsh-almanac')
+    assert.deepEqual(addedPayload.leaves[8].label, { en: 'Almanac', de: 'Almanach' })
+    const echoNow = addedPayload.leaves.find((l) => l.id === 'dsh-echo')
+    assert.equal(echoNow.healthEndpoint, '/api/echo/v2/health')
+
+    // 5. Stale disposer (v1) must NOT clobber newer v2 registration
+    disposeEchoV1()
+    const afterStaleRes = await fetch(`${harness.baseUrl}/api/ivory-shell/leaves`)
+    const afterStalePayload = await afterStaleRes.json()
+    assert.equal(
+      afterStalePayload.leaves.find((l) => l.id === 'dsh-echo').healthEndpoint,
+      '/api/echo/v2/health',
+    )
+
+    // 6. Disposing active registrations removes dynamic leaf & restores built-in leaf
+    disposeEchoV2()
+    disposeAlmanac()
+    const restoredRes = await fetch(`${harness.baseUrl}/api/ivory-shell/leaves`)
+    const restoredPayload = await restoredRes.json()
+    assert.equal(restoredPayload.leaves.length, 8)
+    assert.equal(restoredPayload.leaves.find((l) => l.id === 'dsh-almanac'), undefined)
+    assert.equal(
+      restoredPayload.leaves.find((l) => l.id === 'dsh-echo').healthEndpoint,
+      '/api/echo/health',
+    )
+
+    harness.disposeAll()
   })
 })

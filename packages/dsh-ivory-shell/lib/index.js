@@ -11,7 +11,8 @@ var API_ROUTES = Object.freeze({
   DESK: "/api/ivory-shell/desk",
   SELECT_PACKET: "/api/ivory-shell/select-packet",
   REVEAL: "/api/ivory-shell/reveal",
-  REPORT_ISSUE: "/api/ivory-shell/report-issue"
+  REPORT_ISSUE: "/api/ivory-shell/report-issue",
+  LEAVES: "/api/ivory-shell/leaves"
 });
 
 // src/shared/i18n.ts
@@ -1450,6 +1451,20 @@ var DEFAULT_STUDIO_LEAVES = Object.freeze([
     })
   })
 ]);
+function mergeStudioLeaves(registered = [], base = DEFAULT_STUDIO_LEAVES) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const desc of base) {
+    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc);
+    }
+  }
+  for (const desc of registered) {
+    if (desc && typeof desc.id === "string" && desc.id.trim().length > 0) {
+      merged.set(desc.id, desc);
+    }
+  }
+  return [...merged.values()];
+}
 
 // src/core/index.ts
 function probeHealth() {
@@ -1881,6 +1896,26 @@ function createIvoryRouteHandlers(deps) {
       );
     }
   };
+  const handleLeaves = async (req, res) => {
+    try {
+      if (req.method !== "GET") {
+        sendApiError(res, 405, "METHOD_NOT_ALLOWED", "Only GET is supported on /leaves");
+        return;
+      }
+      const payload = {
+        ok: true,
+        leaves: mergeStudioLeaves(deps.getRegisteredLeaves?.() ?? [])
+      };
+      sendJson(res, 200, payload);
+    } catch (err) {
+      sendApiError(
+        res,
+        500,
+        "INTERNAL_ERROR",
+        err instanceof Error ? err.message : "Unexpected leaves failure"
+      );
+    }
+  };
   const dispatchByUrl = async (req, res) => {
     const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
     switch (pathname) {
@@ -1902,6 +1937,9 @@ function createIvoryRouteHandlers(deps) {
       case API_ROUTES.REPORT_ISSUE:
         await handleReportIssue(req, res);
         return true;
+      case API_ROUTES.LEAVES:
+        await handleLeaves(req, res);
+        return true;
       default:
         return false;
     }
@@ -1913,6 +1951,7 @@ function createIvoryRouteHandlers(deps) {
     handleSelectPacket,
     handleReveal,
     handleReportIssue,
+    handleLeaves,
     dispatchByUrl
   };
 }
@@ -1952,6 +1991,7 @@ function apply(ctx, rawConfig) {
   const courseStore = new CourseStore(config.coursesRoot);
   const shelfItems = /* @__PURE__ */ new Map();
   const starterCards = /* @__PURE__ */ new Map();
+  const registeredLeaves = /* @__PURE__ */ new Map();
   let galleyRef;
   let workspaceRegistryRef;
   let syncChain = Promise.resolve();
@@ -2060,6 +2100,14 @@ function apply(ctx, rawConfig) {
           starterCards.delete(card.id);
         }
       };
+    },
+    registerLeaf(descriptor) {
+      registeredLeaves.set(descriptor.id, descriptor);
+      return () => {
+        if (registeredLeaves.get(descriptor.id) === descriptor) {
+          registeredLeaves.delete(descriptor.id);
+        }
+      };
     }
   });
   if (typeof ctx.provide === "function") {
@@ -2121,6 +2169,7 @@ function apply(ctx, rawConfig) {
     getWorkspaceRegistry,
     getShelfItems: () => [...shelfItems.values()],
     getStarterCards: () => [...starterCards.values()],
+    getRegisteredLeaves: () => [...registeredLeaves.values()],
     ensureCourseAndSync,
     waitForReady: () => syncChain,
     openDirFn: defaultOpenDirectoryOnOs2,
@@ -2138,7 +2187,8 @@ function apply(ctx, rawConfig) {
       { path: API_ROUTES.DESK, handler: handlers.handleDesk },
       { path: API_ROUTES.SELECT_PACKET, handler: handlers.handleSelectPacket },
       { path: API_ROUTES.REVEAL, handler: handlers.handleReveal },
-      { path: API_ROUTES.REPORT_ISSUE, handler: handlers.handleReportIssue }
+      { path: API_ROUTES.REPORT_ISSUE, handler: handlers.handleReportIssue },
+      { path: API_ROUTES.LEAVES, handler: handlers.handleLeaves }
     ];
     for (const route of routes) {
       const unregister = webServer.register({

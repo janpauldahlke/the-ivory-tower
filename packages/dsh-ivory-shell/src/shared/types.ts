@@ -2,6 +2,7 @@
  * Shared hermetic contracts for `dsh-ivory-shell` (`v0.1.0`).
  * Zero `@deepseek-ai/*` runtime or type dependencies so `lib/core.mjs` stays pure Node/JS.
  */
+import type { StudioLeafDescriptor } from '../core/leaves.ts'
 
 export const PLUGIN = 'dsh-ivory-shell' as const
 export const VERSION = '0.2.2' as const
@@ -13,6 +14,7 @@ export const API_ROUTES = Object.freeze({
   SELECT_PACKET: '/api/ivory-shell/select-packet',
   REVEAL: '/api/ivory-shell/reveal',
   REPORT_ISSUE: '/api/ivory-shell/report-issue',
+  LEAVES: '/api/ivory-shell/leaves',
 } as const)
 
 export interface HealthProbe {
@@ -156,6 +158,11 @@ export interface ReportIssuePayload {
   readonly revealed: boolean
 }
 
+export interface LeavesListPayload {
+  readonly ok: true
+  readonly leaves: readonly StudioLeafDescriptor[]
+}
+
 export type LiveStageOrgan = 'web-missions' | 'fundus' | 'plates' | 'galley'
 
 export interface LiveStageActivity {
@@ -254,4 +261,5 @@ export interface IvoryShellService {
   }): Promise<{ course: CourseRecord; workspaceId?: string; created: boolean }>
   registerShelfItem(item: CompanionShelfItem): () => void
   registerTaskCard(card: StarterTaskCard): () => void
+  registerLeaf(descriptor: StudioLeafDescriptor): () => void
 }

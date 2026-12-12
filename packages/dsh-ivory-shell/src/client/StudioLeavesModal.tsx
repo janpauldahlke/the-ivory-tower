@@ -13,12 +13,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import {
   DEFAULT_STUDIO_LEAVES,
   buildLeafSnapshot,
+  resolveLeafLabel,
   summarizeLeaves,
   type StudioLeafControl,
   type StudioLeafDescriptor,
   type StudioLeafHealthStatus,
   type StudioLeafSnapshot,
 } from '../core/leaves.ts'
+import { API_ROUTES } from '../shared/types.ts'
 import {
   EN_MESSAGES,
   translate,
@@ -33,6 +35,7 @@ export interface StudioLeavesModalProps {
   readonly locale: IvoryLocale
   readonly onClose: () => void
   readonly descriptors?: readonly StudioLeafDescriptor[]
+  readonly onRefreshDescriptors?: () => Promise<readonly StudioLeafDescriptor[]>
   readonly initialSelectedId?: string | null
   readonly initialSnapshots?: Readonly<Record<string, StudioLeafSnapshot>>
   readonly onSnapshotsChange?: (next: Readonly<Record<string, StudioLeafSnapshot>>) => void
@@ -79,11 +82,55 @@ export function getLeafWashStyle(status: StudioLeafHealthStatus | null): LeafWas
   }
 }
 
-function resolveLabel(locale: IvoryLocale, key: string): string {
-  if (Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)) {
-    return translate(locale, key as IvoryMessageKey)
+function resolveDescriptorLabel(
+  locale: IvoryLocale,
+  item: {
+    readonly label?: { readonly en: string; readonly de?: string }
+    readonly labelKey?: string
+    readonly id?: string
+  },
+  fallback?: string,
+): string {
+  return resolveLeafLabel(
+    locale,
+    item,
+    (key) =>
+      Object.prototype.hasOwnProperty.call(EN_MESSAGES, key)
+        ? translate(locale, key as IvoryMessageKey)
+        : undefined,
+    fallback,
+  )
+}
+
+export async function fetchStudioLeaves(
+  fetchImpl?: typeof fetch,
+): Promise<readonly StudioLeafDescriptor[]> {
+  const f = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined)
+  if (!f) return DEFAULT_STUDIO_LEAVES
+  try {
+    const res = await f(API_ROUTES.LEAVES, {
+      headers: { accept: 'application/json' },
+    })
+    if (!res.ok) return DEFAULT_STUDIO_LEAVES
+    const payload = (await res.json()) as { ok?: unknown; leaves?: unknown } | null
+    if (!payload || payload.ok !== true || !Array.isArray(payload.leaves)) {
+      return DEFAULT_STUDIO_LEAVES
+    }
+    const valid = payload.leaves.filter(
+      (item): item is StudioLeafDescriptor =>
+        Boolean(
+          item &&
+            typeof item === 'object' &&
+            typeof (item as StudioLeafDescriptor).id === 'string' &&
+            (item as StudioLeafDescriptor).id.trim().length > 0 &&
+            typeof (item as StudioLeafDescriptor).healthEndpoint === 'string' &&
+            (item as StudioLeafDescriptor).healthEndpoint.trim().length > 0,
+        ),
+    )
+    return valid.length > 0 ? valid : DEFAULT_STUDIO_LEAVES
+  } catch {
+    return DEFAULT_STUDIO_LEAVES
   }
-  return key
 }
 
 function statusLabelKey(status: StudioLeafHealthStatus): IvoryMessageKey {
@@ -165,6 +212,7 @@ export function StudioLeavesModal({
   locale,
   onClose,
   descriptors = DEFAULT_STUDIO_LEAVES,
+  onRefreshDescriptors,
   initialSelectedId,
   initialSnapshots,
   onSnapshotsChange,
@@ -189,7 +237,10 @@ export function StudioLeavesModal({
     setLoading(true)
     setControlError(null)
     try {
-      const nextMap = await probeAllStudioLeaves(descriptors, globalThis.fetch)
+      const activeDescriptors = onRefreshDescriptors
+        ? await onRefreshDescriptors()
+        : descriptors
+      const nextMap = await probeAllStudioLeaves(activeDescriptors, globalThis.fetch)
       commitSnapshots(nextMap)
     } finally {
       setLoading(false)
@@ -209,7 +260,7 @@ export function StudioLeavesModal({
     }
     void refreshAll()
     return undefined
-  }, [open, descriptors, initialSelectedId])
+  }, [open, initialSelectedId])
 
   // Escape key closes drawer while open
   useEffect(() => {
@@ -285,7 +336,7 @@ export function StudioLeavesModal({
     const status = snap?.status ?? null
     const wash = getLeafWashStyle(status)
     const isSelected = activeDescriptor?.id === desc.id
-    const label = resolveLabel(locale, desc.labelKey)
+    const label = resolveDescriptorLabel(locale, desc)
 
     return (
       <button
@@ -335,7 +386,7 @@ export function StudioLeavesModal({
                 void applyControlValue(descriptor, control, nextValue)
               }}
             >
-              {activeOpt ? resolveLabel(locale, activeOpt.labelKey) : String(isOn)}
+              {activeOpt ? resolveDescriptorLabel(locale, activeOpt, String(isOn)) : String(isOn)}
             </button>
           </div>
         </div>
@@ -362,7 +413,7 @@ export function StudioLeavesModal({
                   }
                 }}
               >
-                {resolveLabel(locale, opt.labelKey)}
+                {resolveDescriptorLabel(locale, opt, String(opt.value))}
               </button>
             )
           })}
@@ -482,7 +533,7 @@ export function StudioLeavesModal({
                 <div className="ivory-leaves-inspector-head">
                   <div>
                     <div className="ivory-leaves-inspector-name">
-                      {resolveLabel(locale, activeDescriptor.labelKey)}
+                      {resolveDescriptorLabel(locale, activeDescriptor)}
                     </div>
                     <div className="ivory-leaves-inspector-group">
                       {activeDescriptor.group === 'spine'
