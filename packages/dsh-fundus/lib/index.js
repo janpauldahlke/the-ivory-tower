@@ -1839,6 +1839,103 @@ function likeContainsPattern(token) {
   return `%${escapeLikePattern(token.toLowerCase())}%`;
 }
 
+// src/core/libraryViewModel.ts
+function cleanDisplaySnippet(raw, maxChars = 200) {
+  if (!raw) return "";
+  let text = String(raw).replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[img\]\([^)]*\)/gi, " ").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/(^|\s)#+\s+/g, "$1").replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim();
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(" ");
+  const trimmed = lastSpace >= Math.floor(maxChars * 0.55) ? cut.slice(0, lastSpace) : cut;
+  return `${trimmed.replace(/[,;:.\-–—]+$/, "").trim()}\u2026`;
+}
+function groupSearchRowsBySource(rows, maxInlinePassages = 5) {
+  const acc = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const sid = row.sourceId;
+    if (!sid) continue;
+    const rank = typeof row.rank === "number" && Number.isFinite(row.rank) ? row.rank : 0;
+    const cleaned = cleanDisplaySnippet(row.bodyOrSnippet ?? "", 200);
+    let group = acc.get(sid);
+    if (!group) {
+      group = {
+        sourceId: sid,
+        matchCount: 0,
+        bestRank: rank,
+        topSnippet: cleaned,
+        seenPassages: /* @__PURE__ */ new Set(),
+        matchedPassages: []
+      };
+      acc.set(sid, group);
+    } else if (rank < group.bestRank) {
+      group.bestRank = rank;
+      if (cleaned) group.topSnippet = cleaned;
+    } else if (!group.topSnippet && cleaned) {
+      group.topSnippet = cleaned;
+    }
+    if (row.entryKind === "passage" && row.entryId && !group.seenPassages.has(row.entryId)) {
+      group.seenPassages.add(row.entryId);
+      group.matchCount += 1;
+      if (group.matchedPassages.length < maxInlinePassages) {
+        group.matchedPassages.push({
+          id: row.entryId,
+          locator: row.locator ?? "",
+          ...row.sectionHeading ? { sectionHeading: row.sectionHeading } : {},
+          snippet: cleaned,
+          ...row.quoteSha256 ? { quoteSha256: row.quoteSha256 } : {}
+        });
+      }
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const [sid, g] of acc) {
+    out.set(sid, {
+      sourceId: g.sourceId,
+      matchCount: g.matchCount,
+      bestRank: g.bestRank,
+      topSnippet: g.topSnippet,
+      matchedPassages: g.matchedPassages
+    });
+  }
+  return out;
+}
+function sortLibraryItems(items, sortBy) {
+  const copy = [...items];
+  if (sortBy === "relevance") {
+    return copy;
+  }
+  copy.sort((a, b) => {
+    if (sortBy === "title") {
+      const cmp = a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
+      return cmp !== 0 ? cmp : a.sourceId.localeCompare(b.sourceId);
+    }
+    if (sortBy === "type") {
+      const cmp = String(a.sourceKind).localeCompare(String(b.sourceKind));
+      if (cmp !== 0) return cmp;
+      const titleCmp = a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
+      return titleCmp !== 0 ? titleCmp : a.sourceId.localeCompare(b.sourceId);
+    }
+    if (sortBy === "length") {
+      const pDiff = (b.passageCount || 0) - (a.passageCount || 0);
+      if (pDiff !== 0) return pDiff;
+      const bDiff = (b.byteLength || 0) - (a.byteLength || 0);
+      if (bDiff !== 0) return bDiff;
+      return a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
+    }
+    const tCmp = String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    if (tCmp !== 0) return tCmp;
+    return a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
+  });
+  return copy;
+}
+function formatHealthSummary(stats) {
+  const s = Math.max(0, Number(stats.sources) || 0);
+  const m = Math.max(0, Number(stats.media) || 0);
+  const sLabel = s === 1 ? "source" : "sources";
+  const mLabel = m === 1 ? "image" : "images";
+  return `${s} ${sLabel} \xB7 ${m} ${mLabel}`;
+}
+
 // src/core/vault.ts
 var MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 var ATTACHMENT_HASH_ID_RE = /^(?:sha256:)?([0-9a-f]{64})$/i;
@@ -3426,6 +3523,284 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
     }
     return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length));
   }
+  listTagFacets(limit = 60) {
+    const cap = Math.min(200, Math.max(1, Number(limit) || 60));
+    const rows = this.db.prepare(
+      `SELECT lower(trim(je.value)) AS tag, COUNT(DISTINCT s.source_id) AS c
+         FROM sources s, json_each(s.tags_json) AS je
+         WHERE trim(je.value) != ''
+         GROUP BY lower(trim(je.value))
+         ORDER BY c DESC, tag ASC
+         LIMIT ?`
+    ).all(cap);
+    return rows.map((r) => ({ tag: r.tag, count: Number(r.c) || 0 }));
+  }
+  /**
+   * Human Library browse & grouped search endpoint.
+   * Zero SQLite schema changes; never alters agent fundus_search semantics.
+   */
+  browseLibrary(input) {
+    const rawQuery = String(input.query ?? "").trim();
+    const isSearch = !isBrowseQuery(rawQuery);
+    const type = input.type === "documents" || input.type === "web" || input.type === "images" ? input.type : "all";
+    const tagMode = input.tagMode === "or" ? "or" : "and";
+    const cleanTags = normalizeTags(input.tags ?? []);
+    const limit = Math.min(200, Math.max(1, Number(input.limit ?? 50) || 50));
+    const offset = Math.max(0, Number(input.offset ?? 0) || 0);
+    const requestedSort = input.sort;
+    const effectiveSort = requestedSort === "newest" || requestedSort === "relevance" || requestedSort === "title" || requestedSort === "type" || requestedSort === "length" ? requestedSort === "relevance" && !isSearch ? "newest" : requestedSort : isSearch ? "relevance" : "newest";
+    const filters = [];
+    const params = [];
+    if (type === "images") {
+      filters.push(`s.source_kind = 'media'`);
+    } else if (type === "web") {
+      filters.push(`s.source_kind = 'web-mission'`);
+    } else if (type === "documents") {
+      filters.push(`s.source_kind NOT IN ('media', 'web-mission')`);
+    }
+    if (cleanTags.length > 0) {
+      if (tagMode === "or") {
+        const placeholders = cleanTags.map(() => "?").join(", ");
+        filters.push(
+          `EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) IN (${placeholders}))`
+        );
+        params.push(...cleanTags);
+      } else {
+        for (const tg of cleanTags) {
+          filters.push(
+            `EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) = ?)`
+          );
+          params.push(tg);
+        }
+      }
+    }
+    const filterSql = filters.length ? `AND ${filters.join(" AND ")}` : "";
+    const stats = this.getStats();
+    const tagFacets = this.listTagFacets(60);
+    const toLibraryItem = (r, matchInfo) => {
+      const isMedia = r.source_kind === "media" || Boolean(r.mime_type);
+      const tags = normalizeTags(JSON.parse(r.tags_json || "[]"));
+      const fallbackSnippet = isMedia ? cleanDisplaySnippet(r.caption ?? "", 200) : cleanDisplaySnippet(r.first_snippet ?? "", 200);
+      return {
+        kind: isMedia ? "media" : "source",
+        id: r.source_id,
+        sourceId: r.source_id,
+        sourceKind: r.source_kind || "text",
+        title: r.title,
+        citation: r.citation ?? "",
+        author: r.author ?? "",
+        publishedDate: r.published_date ?? "",
+        license: r.license ?? "",
+        originUrl: r.origin_url ?? "",
+        tags,
+        passageCount: Number(r.passage_count ?? 0),
+        byteLength: Number(r.byte_length ?? 0),
+        updatedAt: r.updated_at ?? "",
+        snippet: matchInfo?.topSnippet || fallbackSnippet,
+        ...matchInfo && matchInfo.matchCount > 0 ? {
+          matchCount: matchInfo.matchCount,
+          matchedPassages: matchInfo.matchedPassages
+        } : {},
+        ...isMedia ? {
+          mimeType: r.mime_type ?? "application/octet-stream",
+          widthPx: r.width_px ?? null,
+          heightPx: r.height_px ?? null,
+          caption: r.caption ?? "",
+          attribution: r.attribution ?? ""
+        } : {}
+      };
+    };
+    if (!isSearch) {
+      const exactTotal = this.db.prepare(`SELECT COUNT(*) AS c FROM sources s WHERE 1=1 ${filterSql}`).get(...params).c;
+      const orderSql = effectiveSort === "title" ? `lower(s.title) ASC, s.source_id ASC` : effectiveSort === "type" ? `s.source_kind ASC, lower(s.title) ASC, s.source_id ASC` : effectiveSort === "length" ? `s.passage_count DESC, s.byte_length DESC, s.source_id ASC` : `s.updated_at DESC, s.source_id ASC`;
+      const rows = this.db.prepare(
+        `SELECT s.source_id, s.source_kind, s.title, s.citation, s.author, s.published_date,
+                  s.license, s.origin_url, s.tags_json, s.byte_length, s.passage_count, s.updated_at,
+                  (SELECT substr(p.body, 1, 320) FROM passages p WHERE p.source_id = s.source_id ORDER BY p.ordinal ASC LIMIT 1) AS first_snippet,
+                  m.mime_type, m.width_px, m.height_px, m.caption, m.attribution
+           FROM sources s
+           LEFT JOIN media_meta m ON m.source_id = s.source_id
+           WHERE 1=1 ${filterSql}
+           ORDER BY ${orderSql}
+           LIMIT ? OFFSET ?`
+      ).all(...params, limit + 1, offset);
+      const hasMore2 = rows.length > limit;
+      const pageRows = rows.slice(0, limit);
+      const items = pageRows.map((r) => toLibraryItem(r));
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: false,
+        sort: effectiveSort,
+        totalMatches: exactTotal,
+        returnedCount: items.length,
+        hasMore: hasMore2,
+        items,
+        tagFacets,
+        stats
+      };
+    }
+    const { andExpr, orExpr, tokens } = sanitizeFts5Query(rawQuery);
+    if (!tokens.length) {
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: true,
+        sort: effectiveSort,
+        totalMatches: 0,
+        returnedCount: 0,
+        hasMore: false,
+        items: [],
+        tagFacets,
+        stats
+      };
+    }
+    const runFts = (expr) => this.db.prepare(
+      `SELECT f.entry_id, f.entry_kind, f.source_id,
+                  p.locator, p.section_heading, p.quote_sha256,
+                  substr(COALESCE(p.body, m.caption, f.body, s.title), 1, 360) AS body_text,
+                  bm25(fundus_fts, 0, 0, 0, 5.0, 4.0, 3.0, 1.0) AS rank
+           FROM fundus_fts f
+           JOIN sources s ON s.source_id = f.source_id
+           LEFT JOIN passages p ON p.passage_id = f.entry_id
+           LEFT JOIN media_meta m ON m.source_id = f.source_id
+           WHERE fundus_fts MATCH ? ${filterSql}
+           ORDER BY rank ASC, f.entry_id ASC
+           LIMIT 400`
+    ).all(expr, ...params);
+    let ftsRows = runFts(andExpr);
+    if (ftsRows.length === 0 && tokens.length > 1) {
+      ftsRows = runFts(orExpr);
+    }
+    const rawForGrouping = ftsRows.map((r) => ({
+      entryId: r.entry_id,
+      entryKind: r.entry_kind,
+      sourceId: r.source_id,
+      locator: r.locator ?? "",
+      sectionHeading: r.section_heading ?? "",
+      quoteSha256: r.quote_sha256 ?? "",
+      bodyOrSnippet: r.body_text ?? "",
+      rank: r.rank
+    }));
+    const subToks = substringFallbackTokens(tokens);
+    if (subToks.length > 0 && rawForGrouping.length < 200) {
+      const seenEntries = new Set(rawForGrouping.map((r) => r.entryId));
+      const likePatterns = subToks.map(likeContainsPattern);
+      if (type !== "images") {
+        const bodyClauses = likePatterns.map(() => `(lower(p.body) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`).join(" OR ");
+        const bodyParams = [];
+        for (const pat of likePatterns) bodyParams.push(pat, pat);
+        const extraPassages = this.db.prepare(
+          `SELECT p.passage_id AS entry_id, 'passage' AS entry_kind, p.source_id,
+                    p.locator, p.section_heading, p.quote_sha256,
+                    substr(p.body, 1, 360) AS body_text
+             FROM passages p
+             JOIN sources s ON s.source_id = p.source_id
+             WHERE (${bodyClauses}) ${filterSql}
+             ORDER BY p.source_id ASC, p.ordinal ASC
+             LIMIT 160`
+        ).all(...bodyParams, ...params);
+        for (const r of extraPassages) {
+          if (seenEntries.has(r.entry_id)) continue;
+          seenEntries.add(r.entry_id);
+          rawForGrouping.push({
+            entryId: r.entry_id,
+            entryKind: "passage",
+            sourceId: r.source_id,
+            locator: r.locator ?? "",
+            sectionHeading: r.section_heading ?? "",
+            quoteSha256: r.quote_sha256 ?? "",
+            bodyOrSnippet: r.body_text ?? "",
+            rank: 1e3
+          });
+        }
+      }
+      if (type === "all" || type === "images") {
+        const mediaClauses = likePatterns.map(
+          () => `(lower(COALESCE(m.caption, '')) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`
+        ).join(" OR ");
+        const mediaParams = [];
+        for (const pat of likePatterns) mediaParams.push(pat, pat);
+        const extraMedia = this.db.prepare(
+          `SELECT s.source_id AS entry_id, 'media' AS entry_kind, s.source_id,
+                    '' AS locator, '' AS section_heading, '' AS quote_sha256,
+                    substr(COALESCE(m.caption, s.title), 1, 360) AS body_text
+             FROM media_meta m
+             JOIN sources s ON s.source_id = m.source_id
+             WHERE (${mediaClauses}) ${filterSql}
+             ORDER BY s.source_id ASC
+             LIMIT 80`
+        ).all(...mediaParams, ...params);
+        for (const r of extraMedia) {
+          if (seenEntries.has(r.entry_id)) continue;
+          seenEntries.add(r.entry_id);
+          rawForGrouping.push({
+            entryId: r.entry_id,
+            entryKind: "media",
+            sourceId: r.source_id,
+            bodyOrSnippet: r.body_text ?? "",
+            rank: 1e3
+          });
+        }
+      }
+    }
+    const grouped = groupSearchRowsBySource(rawForGrouping, 5);
+    if (grouped.size === 0) {
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: true,
+        sort: effectiveSort,
+        totalMatches: 0,
+        returnedCount: 0,
+        hasMore: false,
+        items: [],
+        tagFacets,
+        stats
+      };
+    }
+    const orderedSourceIds = [...grouped.values()].sort((a, b) => a.bestRank - b.bestRank || a.sourceId.localeCompare(b.sourceId)).map((g) => g.sourceId);
+    const idPlaceholders = orderedSourceIds.map(() => "?").join(", ");
+    const sourceRows = this.db.prepare(
+      `SELECT s.source_id, s.source_kind, s.title, s.citation, s.author, s.published_date,
+                s.license, s.origin_url, s.tags_json, s.byte_length, s.passage_count, s.updated_at,
+                NULL AS first_snippet,
+                m.mime_type, m.width_px, m.height_px, m.caption, m.attribution
+         FROM sources s
+         LEFT JOIN media_meta m ON m.source_id = s.source_id
+         WHERE s.source_id IN (${idPlaceholders})`
+    ).all(...orderedSourceIds);
+    const rowById = new Map(sourceRows.map((r) => [r.source_id, r]));
+    const relevanceOrdered = [];
+    for (const sid of orderedSourceIds) {
+      const row = rowById.get(sid);
+      const g = grouped.get(sid);
+      if (!row || !g) continue;
+      relevanceOrdered.push(
+        toLibraryItem(row, {
+          matchCount: g.matchCount,
+          topSnippet: g.topSnippet,
+          matchedPassages: g.matchedPassages
+        })
+      );
+    }
+    const sortedAll = sortLibraryItems(relevanceOrdered, effectiveSort);
+    const totalMatches = sortedAll.length;
+    const pageItems = sortedAll.slice(offset, offset + limit);
+    const hasMore = offset + limit < totalMatches;
+    return {
+      ok: true,
+      query: rawQuery,
+      isSearch: true,
+      sort: effectiveSort,
+      totalMatches,
+      returnedCount: pageItems.length,
+      hasMore,
+      items: pageItems,
+      tagFacets,
+      stats
+    };
+  }
   read(input) {
     const id = String(input.id ?? "").trim();
     if (!ID_RE.test(id)) {
@@ -3931,13 +4306,47 @@ function createFundusHttpHandler(vault, opts) {
       const rawUrl = req.url || "/";
       const path = rawUrl.split("?")[0] || "/";
       if (method === "GET" && path === "/api/fundus/health") {
+        const stats = vault.getStats();
         sendJson(res, 200, {
           ok: true,
           plugin: PLUGIN,
           version: VERSION,
           vaultDir: vault.vaultDir,
-          stats: vault.getStats()
+          summary: formatHealthSummary(stats),
+          stats
         });
+        return;
+      }
+      if (method === "GET" && path === "/api/fundus/library") {
+        const q = parseQuery(rawUrl);
+        const rawTags = [];
+        for (const t of q.getAll("tag")) {
+          if (t.trim()) rawTags.push(t.trim());
+        }
+        const csvTags = q.get("tags");
+        if (csvTags) {
+          for (const part of csvTags.split(",")) {
+            if (part.trim()) rawTags.push(part.trim());
+          }
+        }
+        const rawType = q.get("type");
+        const type = rawType === "documents" || rawType === "web" || rawType === "images" ? rawType : "all";
+        const rawTagMode = q.get("tagMode");
+        const tagMode = rawTagMode === "or" ? "or" : "and";
+        const rawSort = q.get("sort");
+        const sort = rawSort === "newest" || rawSort === "relevance" || rawSort === "title" || rawSort === "type" || rawSort === "length" ? rawSort : void 0;
+        const limit = Math.min(200, Math.max(1, Number(q.get("limit") || 50) || 50));
+        const offset = Math.max(0, Number(q.get("offset") || 0) || 0);
+        const result = vault.browseLibrary({
+          query: q.get("q") ?? "",
+          type,
+          tags: rawTags,
+          tagMode,
+          sort,
+          limit,
+          offset
+        });
+        sendJson(res, 200, result);
         return;
       }
       if (method === "GET" && path === "/api/fundus/search") {
@@ -4082,6 +4491,7 @@ function attachFundusRoutes(register, vault, opts) {
   const handler = createFundusHttpHandler(vault, opts);
   const paths = [
     "/api/fundus/health",
+    "/api/fundus/library",
     "/api/fundus/search",
     "/api/fundus/item",
     "/api/fundus/blob",

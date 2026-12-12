@@ -55,6 +55,17 @@ import {
   sanitizeFts5Query,
   substringFallbackTokens,
 } from './search.ts'
+import {
+  cleanDisplaySnippet,
+  groupSearchRowsBySource,
+  sortLibraryItems,
+  type LibraryItem,
+  type LibrarySortKey,
+  type LibraryTagMode,
+  type LibraryTypeFilter,
+  type RawSearchHitForGrouping,
+  type TagFacet,
+} from './libraryViewModel.ts'
 
 const ID_RE = /^(?:pas|src)-[0-9a-f]{12}$/
 
@@ -1980,6 +1991,410 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       }
     }
     return buildSearchReceipt(rows, Math.max(ftsTotal, rows.length))
+  }
+
+  listTagFacets(limit = 60): TagFacet[] {
+    const cap = Math.min(200, Math.max(1, Number(limit) || 60))
+    const rows = this.db
+      .prepare(
+        `SELECT lower(trim(je.value)) AS tag, COUNT(DISTINCT s.source_id) AS c
+         FROM sources s, json_each(s.tags_json) AS je
+         WHERE trim(je.value) != ''
+         GROUP BY lower(trim(je.value))
+         ORDER BY c DESC, tag ASC
+         LIMIT ?`,
+      )
+      .all(cap) as Array<{ tag: string; c: number }>
+    return rows.map((r) => ({ tag: r.tag, count: Number(r.c) || 0 }))
+  }
+
+  /**
+   * Human Library browse & grouped search endpoint.
+   * Zero SQLite schema changes; never alters agent fundus_search semantics.
+   */
+  browseLibrary(input: {
+    query?: string
+    type?: LibraryTypeFilter
+    tags?: readonly string[]
+    tagMode?: LibraryTagMode
+    sort?: LibrarySortKey
+    limit?: number
+    offset?: number
+  }): Record<string, unknown> {
+    const rawQuery = String(input.query ?? '').trim()
+    const isSearch = !isBrowseQuery(rawQuery)
+    const type: LibraryTypeFilter =
+      input.type === 'documents' || input.type === 'web' || input.type === 'images'
+        ? input.type
+        : 'all'
+    const tagMode: LibraryTagMode = input.tagMode === 'or' ? 'or' : 'and'
+    const cleanTags = normalizeTags(input.tags ?? [])
+    const limit = Math.min(200, Math.max(1, Number(input.limit ?? 50) || 50))
+    const offset = Math.max(0, Number(input.offset ?? 0) || 0)
+
+    const requestedSort = input.sort
+    const effectiveSort: LibrarySortKey =
+      requestedSort === 'newest' ||
+      requestedSort === 'relevance' ||
+      requestedSort === 'title' ||
+      requestedSort === 'type' ||
+      requestedSort === 'length'
+        ? requestedSort === 'relevance' && !isSearch
+          ? 'newest'
+          : requestedSort
+        : isSearch
+          ? 'relevance'
+          : 'newest'
+
+    const filters: string[] = []
+    const params: Array<string | number | null> = []
+
+    if (type === 'images') {
+      filters.push(`s.source_kind = 'media'`)
+    } else if (type === 'web') {
+      filters.push(`s.source_kind = 'web-mission'`)
+    } else if (type === 'documents') {
+      filters.push(`s.source_kind NOT IN ('media', 'web-mission')`)
+    }
+
+    if (cleanTags.length > 0) {
+      if (tagMode === 'or') {
+        const placeholders = cleanTags.map(() => '?').join(', ')
+        filters.push(
+          `EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) IN (${placeholders}))`,
+        )
+        params.push(...cleanTags)
+      } else {
+        for (const tg of cleanTags) {
+          filters.push(
+            `EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE lower(json_each.value) = ?)`,
+          )
+          params.push(tg)
+        }
+      }
+    }
+
+    const filterSql = filters.length ? `AND ${filters.join(' AND ')}` : ''
+    const stats = this.getStats()
+    const tagFacets = this.listTagFacets(60)
+
+    type SourceJoinRow = {
+      source_id: string
+      source_kind: string
+      title: string
+      citation: string
+      author: string
+      published_date: string
+      license: string
+      origin_url: string
+      tags_json: string
+      byte_length: number
+      passage_count: number
+      updated_at: string
+      first_snippet?: string | null
+      mime_type?: string | null
+      width_px?: number | null
+      height_px?: number | null
+      caption?: string | null
+      attribution?: string | null
+    }
+
+    const toLibraryItem = (
+      r: SourceJoinRow,
+      matchInfo?: {
+        matchCount: number
+        topSnippet: string
+        matchedPassages: LibraryItem['matchedPassages']
+      },
+    ): LibraryItem => {
+      const isMedia = r.source_kind === 'media' || Boolean(r.mime_type)
+      const tags = normalizeTags(JSON.parse(r.tags_json || '[]'))
+      const fallbackSnippet = isMedia
+        ? cleanDisplaySnippet(r.caption ?? '', 200)
+        : cleanDisplaySnippet(r.first_snippet ?? '', 200)
+      return {
+        kind: isMedia ? 'media' : 'source',
+        id: r.source_id,
+        sourceId: r.source_id,
+        sourceKind: (r.source_kind || 'text') as FundusSourceKind,
+        title: r.title,
+        citation: r.citation ?? '',
+        author: r.author ?? '',
+        publishedDate: r.published_date ?? '',
+        license: r.license ?? '',
+        originUrl: r.origin_url ?? '',
+        tags,
+        passageCount: Number(r.passage_count ?? 0),
+        byteLength: Number(r.byte_length ?? 0),
+        updatedAt: r.updated_at ?? '',
+        snippet: matchInfo?.topSnippet || fallbackSnippet,
+        ...(matchInfo && matchInfo.matchCount > 0
+          ? {
+              matchCount: matchInfo.matchCount,
+              matchedPassages: matchInfo.matchedPassages,
+            }
+          : {}),
+        ...(isMedia
+          ? {
+              mimeType: r.mime_type ?? 'application/octet-stream',
+              widthPx: r.width_px ?? null,
+              heightPx: r.height_px ?? null,
+              caption: r.caption ?? '',
+              attribution: r.attribution ?? '',
+            }
+          : {}),
+      }
+    }
+
+    if (!isSearch) {
+      const exactTotal = (
+        this.db
+          .prepare(`SELECT COUNT(*) AS c FROM sources s WHERE 1=1 ${filterSql}`)
+          .get(...params) as { c: number }
+      ).c
+
+      const orderSql =
+        effectiveSort === 'title'
+          ? `lower(s.title) ASC, s.source_id ASC`
+          : effectiveSort === 'type'
+            ? `s.source_kind ASC, lower(s.title) ASC, s.source_id ASC`
+            : effectiveSort === 'length'
+              ? `s.passage_count DESC, s.byte_length DESC, s.source_id ASC`
+              : `s.updated_at DESC, s.source_id ASC`
+
+      const rows = this.db
+        .prepare(
+          `SELECT s.source_id, s.source_kind, s.title, s.citation, s.author, s.published_date,
+                  s.license, s.origin_url, s.tags_json, s.byte_length, s.passage_count, s.updated_at,
+                  (SELECT substr(p.body, 1, 320) FROM passages p WHERE p.source_id = s.source_id ORDER BY p.ordinal ASC LIMIT 1) AS first_snippet,
+                  m.mime_type, m.width_px, m.height_px, m.caption, m.attribution
+           FROM sources s
+           LEFT JOIN media_meta m ON m.source_id = s.source_id
+           WHERE 1=1 ${filterSql}
+           ORDER BY ${orderSql}
+           LIMIT ? OFFSET ?`,
+        )
+        .all(...params, limit + 1, offset) as SourceJoinRow[]
+
+      const hasMore = rows.length > limit
+      const pageRows = rows.slice(0, limit)
+      const items = pageRows.map((r) => toLibraryItem(r))
+
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: false,
+        sort: effectiveSort,
+        totalMatches: exactTotal,
+        returnedCount: items.length,
+        hasMore,
+        items,
+        tagFacets,
+        stats,
+      }
+    }
+
+    // Search mode: FTS5 + substring fallback grouped cleanly under parent source_id
+    const { andExpr, orExpr, tokens } = sanitizeFts5Query(rawQuery)
+    if (!tokens.length) {
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: true,
+        sort: effectiveSort,
+        totalMatches: 0,
+        returnedCount: 0,
+        hasMore: false,
+        items: [],
+        tagFacets,
+        stats,
+      }
+    }
+
+    type FtsMatchRow = {
+      entry_id: string
+      entry_kind: string
+      source_id: string
+      locator: string | null
+      section_heading: string | null
+      quote_sha256: string | null
+      body_text: string | null
+      rank: number
+    }
+
+    const runFts = (expr: string): FtsMatchRow[] =>
+      this.db
+        .prepare(
+          `SELECT f.entry_id, f.entry_kind, f.source_id,
+                  p.locator, p.section_heading, p.quote_sha256,
+                  substr(COALESCE(p.body, m.caption, f.body, s.title), 1, 360) AS body_text,
+                  bm25(fundus_fts, 0, 0, 0, 5.0, 4.0, 3.0, 1.0) AS rank
+           FROM fundus_fts f
+           JOIN sources s ON s.source_id = f.source_id
+           LEFT JOIN passages p ON p.passage_id = f.entry_id
+           LEFT JOIN media_meta m ON m.source_id = f.source_id
+           WHERE fundus_fts MATCH ? ${filterSql}
+           ORDER BY rank ASC, f.entry_id ASC
+           LIMIT 400`,
+        )
+        .all(expr, ...params) as FtsMatchRow[]
+
+    let ftsRows = runFts(andExpr)
+    if (ftsRows.length === 0 && tokens.length > 1) {
+      ftsRows = runFts(orExpr)
+    }
+
+    const rawForGrouping: RawSearchHitForGrouping[] = ftsRows.map((r) => ({
+      entryId: r.entry_id,
+      entryKind: r.entry_kind,
+      sourceId: r.source_id,
+      locator: r.locator ?? '',
+      sectionHeading: r.section_heading ?? '',
+      quoteSha256: r.quote_sha256 ?? '',
+      bodyOrSnippet: r.body_text ?? '',
+      rank: r.rank,
+    }))
+
+    // Substring fallback for compound words (e.g. German compounds)
+    const subToks = substringFallbackTokens(tokens)
+    if (subToks.length > 0 && rawForGrouping.length < 200) {
+      const seenEntries = new Set(rawForGrouping.map((r) => r.entryId))
+      const likePatterns = subToks.map(likeContainsPattern)
+
+      if (type !== 'images') {
+        const bodyClauses = likePatterns
+          .map(() => `(lower(p.body) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`)
+          .join(' OR ')
+        const bodyParams: string[] = []
+        for (const pat of likePatterns) bodyParams.push(pat, pat)
+        const extraPassages = this.db
+          .prepare(
+            `SELECT p.passage_id AS entry_id, 'passage' AS entry_kind, p.source_id,
+                    p.locator, p.section_heading, p.quote_sha256,
+                    substr(p.body, 1, 360) AS body_text
+             FROM passages p
+             JOIN sources s ON s.source_id = p.source_id
+             WHERE (${bodyClauses}) ${filterSql}
+             ORDER BY p.source_id ASC, p.ordinal ASC
+             LIMIT 160`,
+          )
+          .all(...bodyParams, ...params) as Array<Omit<FtsMatchRow, 'rank'>>
+        for (const r of extraPassages) {
+          if (seenEntries.has(r.entry_id)) continue
+          seenEntries.add(r.entry_id)
+          rawForGrouping.push({
+            entryId: r.entry_id,
+            entryKind: 'passage',
+            sourceId: r.source_id,
+            locator: r.locator ?? '',
+            sectionHeading: r.section_heading ?? '',
+            quoteSha256: r.quote_sha256 ?? '',
+            bodyOrSnippet: r.body_text ?? '',
+            rank: 1000,
+          })
+        }
+      }
+
+      if (type === 'all' || type === 'images') {
+        const mediaClauses = likePatterns
+          .map(
+            () =>
+              `(lower(COALESCE(m.caption, '')) LIKE ? ESCAPE '\\' OR lower(s.title) LIKE ? ESCAPE '\\')`,
+          )
+          .join(' OR ')
+        const mediaParams: string[] = []
+        for (const pat of likePatterns) mediaParams.push(pat, pat)
+        const extraMedia = this.db
+          .prepare(
+            `SELECT s.source_id AS entry_id, 'media' AS entry_kind, s.source_id,
+                    '' AS locator, '' AS section_heading, '' AS quote_sha256,
+                    substr(COALESCE(m.caption, s.title), 1, 360) AS body_text
+             FROM media_meta m
+             JOIN sources s ON s.source_id = m.source_id
+             WHERE (${mediaClauses}) ${filterSql}
+             ORDER BY s.source_id ASC
+             LIMIT 80`,
+          )
+          .all(...mediaParams, ...params) as Array<Omit<FtsMatchRow, 'rank'>>
+        for (const r of extraMedia) {
+          if (seenEntries.has(r.entry_id)) continue
+          seenEntries.add(r.entry_id)
+          rawForGrouping.push({
+            entryId: r.entry_id,
+            entryKind: 'media',
+            sourceId: r.source_id,
+            bodyOrSnippet: r.body_text ?? '',
+            rank: 1000,
+          })
+        }
+      }
+    }
+
+    const grouped = groupSearchRowsBySource(rawForGrouping, 5)
+    if (grouped.size === 0) {
+      return {
+        ok: true,
+        query: rawQuery,
+        isSearch: true,
+        sort: effectiveSort,
+        totalMatches: 0,
+        returnedCount: 0,
+        hasMore: false,
+        items: [],
+        tagFacets,
+        stats,
+      }
+    }
+
+    const orderedSourceIds = [...grouped.values()]
+      .sort((a, b) => a.bestRank - b.bestRank || a.sourceId.localeCompare(b.sourceId))
+      .map((g) => g.sourceId)
+
+    const idPlaceholders = orderedSourceIds.map(() => '?').join(', ')
+    const sourceRows = this.db
+      .prepare(
+        `SELECT s.source_id, s.source_kind, s.title, s.citation, s.author, s.published_date,
+                s.license, s.origin_url, s.tags_json, s.byte_length, s.passage_count, s.updated_at,
+                NULL AS first_snippet,
+                m.mime_type, m.width_px, m.height_px, m.caption, m.attribution
+         FROM sources s
+         LEFT JOIN media_meta m ON m.source_id = s.source_id
+         WHERE s.source_id IN (${idPlaceholders})`,
+      )
+      .all(...orderedSourceIds) as SourceJoinRow[]
+
+    const rowById = new Map(sourceRows.map((r) => [r.source_id, r]))
+    const relevanceOrdered: LibraryItem[] = []
+    for (const sid of orderedSourceIds) {
+      const row = rowById.get(sid)
+      const g = grouped.get(sid)
+      if (!row || !g) continue
+      relevanceOrdered.push(
+        toLibraryItem(row, {
+          matchCount: g.matchCount,
+          topSnippet: g.topSnippet,
+          matchedPassages: g.matchedPassages,
+        }),
+      )
+    }
+
+    const sortedAll = sortLibraryItems(relevanceOrdered, effectiveSort)
+    const totalMatches = sortedAll.length
+    const pageItems = sortedAll.slice(offset, offset + limit)
+    const hasMore = offset + limit < totalMatches
+
+    return {
+      ok: true,
+      query: rawQuery,
+      isSearch: true,
+      sort: effectiveSort,
+      totalMatches,
+      returnedCount: pageItems.length,
+      hasMore,
+      items: pageItems,
+      tagFacets,
+      stats,
+    }
   }
 
   read(input: { id: string; includePassages?: boolean }): Record<string, unknown> {

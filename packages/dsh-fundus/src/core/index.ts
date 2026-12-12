@@ -49,6 +49,30 @@ export {
   inflateZipEntry,
 } from './officePdfExtract.ts'
 export { FundusVault, openFundusVault } from './vault.ts'
+export {
+  classifySourceType,
+  matchesTypeFilter,
+  formatKindBadge,
+  cleanDisplaySnippet,
+  formatHumanSize,
+  formatTagLabel,
+  isWorkspaceMatchingTag,
+  matchesTagFilter,
+  groupSearchRowsBySource,
+  sortLibraryItems,
+  orderTagFacets,
+  formatHealthSummary,
+} from './libraryViewModel.ts'
+export type {
+  LibraryTypeFilter,
+  LibrarySortKey,
+  LibraryTagMode,
+  LibraryMatchedPassage,
+  LibraryItem,
+  TagFacet,
+  RawSearchHitForGrouping,
+  GroupedSourceMatches,
+} from './libraryViewModel.ts'
 
 export function probeHealth(): HealthProbe {
   return { ok: true, plugin: PLUGIN, version: VERSION }
