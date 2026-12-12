@@ -33,10 +33,11 @@ describe('Ivory Tower Desktop — Extended Sprint 3 & Track C E2E (4 journeys)',
     const dshHome = join(tmpRoot, 'Ivory Tower', 'dsh-home')
     const coursesRoot = join(tmpRoot, 'IvoryTower', 'Courses')
     const fundusDir = join(tmpRoot, 'fundus-vault')
+    const userDataDir = join(tmpRoot, 'electron-userdata')
     const executablePath = process.env.IVORY_E2E_EXECUTABLE || require('electron')
     const args = process.env.IVORY_E2E_EXECUTABLE
-      ? ['--no-sandbox']
-      : [APP_ROOT, '--no-sandbox']
+      ? [`--user-data-dir=${userDataDir}`, '--no-sandbox']
+      : [APP_ROOT, `--user-data-dir=${userDataDir}`, '--no-sandbox']
 
     electronApp = await electron.launch({
       executablePath,

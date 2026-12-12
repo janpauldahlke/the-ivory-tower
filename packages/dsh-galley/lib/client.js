@@ -3288,7 +3288,8 @@ function ProofView(props) {
             alignItems: "center",
             gap: 4,
             minWidth: 0,
-            flex: 1
+            flex: 1,
+            overflow: "hidden"
           },
           children: sheets.length <= 3 ? sheets.map((sh) => {
             const pr = proofs.find((p) => p.sheetId === sh.id);
@@ -3298,6 +3299,7 @@ function ProofView(props) {
               "button",
               {
                 type: "button",
+                title: sh.title,
                 "data-testid": `galley-sheet-tab-${sh.id}`,
                 onClick: () => {
                   setRenamingSheet(false);
@@ -3307,26 +3309,29 @@ function ProofView(props) {
                 },
                 style: {
                   ...pillBtn(active),
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  flex: "0 1 auto",
+                  minWidth: 0,
                   maxWidth: 220,
                   overflow: "hidden",
-                  textOverflow: "ellipsis",
                   borderColor: hasOverflow ? "#d97706" : active ? "var(--ivory-line-strong, #CFC6B8)" : "transparent"
                 },
                 children: [
-                  sh.title,
-                  " ",
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.62, fontWeight: 400 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }, children: sh.title }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.62, fontWeight: 400, flexShrink: 0 }, children: [
                     "(",
                     pr?.pages ?? 0,
                     isDe ? " S." : "p",
                     ")"
                   ] }),
-                  hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { color: "#d97706", marginLeft: 4 }, children: "\u26A0" }) : null
+                  hasOverflow ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { color: "#d97706", flexShrink: 0 }, children: "\u26A0" }) : null
                 ]
               },
               sh.id
             );
-          }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }, children: [
+          }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%", overflow: "hidden" }, children: [
             /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "button",
               {
@@ -3349,6 +3354,7 @@ function ProofView(props) {
               "button",
               {
                 type: "button",
+                title: activeSheet?.title ?? ui.sheet,
                 "data-testid": "galley-sheet-dropdown-btn",
                 onClick: () => setSheetMenuOpen((v) => !v),
                 style: {
@@ -3356,11 +3362,14 @@ function ProofView(props) {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
-                  maxWidth: 340
+                  flex: "0 1 auto",
+                  minWidth: 0,
+                  maxWidth: 340,
+                  overflow: "hidden"
                 },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: activeSheet?.title ?? ui.sheet }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.65, fontWeight: 400, fontSize: 10 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }, children: activeSheet?.title ?? ui.sheet }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { style: { opacity: 0.65, fontWeight: 400, fontSize: 10, flexShrink: 0 }, children: [
                     activeSheetIndex + 1,
                     "/",
                     sheets.length,
@@ -3368,7 +3377,7 @@ function ProofView(props) {
                     activeProof?.pages ?? 0,
                     isDe ? " S." : "p"
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { opacity: 0.7 }, children: sheetMenuOpen ? "\u25B4" : "\u25BE" })
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { opacity: 0.7, flexShrink: 0 }, children: sheetMenuOpen ? "\u25B4" : "\u25BE" })
                 ]
               }
             ),

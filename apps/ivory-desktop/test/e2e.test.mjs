@@ -69,10 +69,11 @@ describe('Ivory Tower Desktop — Electron E2E Smoke (5 gates)', { timeout: 60_0
     tmpRoot = mkdtempSync(join(tmpdir(), 'ivory-e2e-'))
     const dshHome = join(tmpRoot, 'Ivory Tower', 'dsh-home')
     const coursesRoot = join(tmpRoot, 'IvoryTower', 'Courses')
+    const userDataDir = join(tmpRoot, 'electron-userdata')
     const executablePath = process.env.IVORY_E2E_EXECUTABLE || require('electron')
     const args = process.env.IVORY_E2E_EXECUTABLE
-      ? ['--no-sandbox']
-      : [APP_ROOT, '--no-sandbox']
+      ? [`--user-data-dir=${userDataDir}`, '--no-sandbox']
+      : [APP_ROOT, `--user-data-dir=${userDataDir}`, '--no-sandbox']
 
     electronApp = await electron.launch({
       executablePath,

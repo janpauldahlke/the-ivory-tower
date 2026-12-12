@@ -1240,6 +1240,20 @@ async function bootStudioApp() {
     const readyUrl = await startDshHost({ dshBinPath, dshHome, coursesRoot, shimBinDir })
     activeHostOrigin = new URL(readyUrl).origin
     activeHostReadyUrl = readyUrl
+    // Clear stale 127.0.0.1 auth cookies from prior ephemeral-port launches so
+    // Chromium's host-scoped cookie jar never exceeds Node's 16 KB header limit (HTTP 431).
+    try {
+      const staleCookies = await mainWindow.webContents.session.cookies.get({ domain: '127.0.0.1' })
+      await Promise.all(
+        staleCookies.map((c) => {
+          const host = String(c.domain || '127.0.0.1').replace(/^\./, '')
+          const cookieUrl = `http${c.secure ? 's' : ''}://${host}${c.path || '/'}`
+          return mainWindow.webContents.session.cookies.remove(cookieUrl, c.name).catch(() => {})
+        }),
+      )
+    } catch {
+      // fail-open
+    }
     await mainWindow.loadURL(readyUrl)
     return readyUrl
   }

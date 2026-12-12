@@ -397,6 +397,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
             gap: 4,
             minWidth: 0,
             flex: 1,
+            overflow: 'hidden',
           }}
         >
           {sheets.length <= 3 ? (
@@ -408,6 +409,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
                 <button
                   key={sh.id}
                   type="button"
+                  title={sh.title}
                   data-testid={`galley-sheet-tab-${sh.id}`}
                   onClick={() => {
                     setRenamingSheet(false)
@@ -417,9 +419,13 @@ export function ProofView(props: ProofViewProps): ReactNode {
                   }}
                   style={{
                     ...pillBtn(active),
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    flex: '0 1 auto',
+                    minWidth: 0,
                     maxWidth: 220,
                     overflow: 'hidden',
-                    textOverflow: 'ellipsis',
                     borderColor: hasOverflow
                       ? '#d97706'
                       : active
@@ -427,13 +433,16 @@ export function ProofView(props: ProofViewProps): ReactNode {
                         : 'transparent',
                   }}
                 >
-                  {sh.title} <span style={{ opacity: 0.62, fontWeight: 400 }}>({pr?.pages ?? 0}{isDe ? ' S.' : 'p'})</span>
-                  {hasOverflow ? <span style={{ color: '#d97706', marginLeft: 4 }}>⚠</span> : null}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                    {sh.title}
+                  </span>
+                  <span style={{ opacity: 0.62, fontWeight: 400, flexShrink: 0 }}>({pr?.pages ?? 0}{isDe ? ' S.' : 'p'})</span>
+                  {hasOverflow ? <span style={{ color: '#d97706', flexShrink: 0 }}>⚠</span> : null}
                 </button>
               )
             })
           ) : (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
               <button
                 type="button"
                 title={isDe ? 'Vorheriger Bogen' : 'Previous sheet'}
@@ -452,6 +461,7 @@ export function ProofView(props: ProofViewProps): ReactNode {
               </button>
               <button
                 type="button"
+                title={activeSheet?.title ?? ui.sheet}
                 data-testid="galley-sheet-dropdown-btn"
                 onClick={() => setSheetMenuOpen((v) => !v)}
                 style={{
@@ -459,16 +469,19 @@ export function ProofView(props: ProofViewProps): ReactNode {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
+                  flex: '0 1 auto',
+                  minWidth: 0,
                   maxWidth: 340,
+                  overflow: 'hidden',
                 }}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                   {activeSheet?.title ?? ui.sheet}
                 </span>
-                <span style={{ opacity: 0.65, fontWeight: 400, fontSize: 10 }}>
+                <span style={{ opacity: 0.65, fontWeight: 400, fontSize: 10, flexShrink: 0 }}>
                   {activeSheetIndex + 1}/{sheets.length} · {activeProof?.pages ?? 0}{isDe ? ' S.' : 'p'}
                 </span>
-                <span style={{ opacity: 0.7 }}>{sheetMenuOpen ? '▴' : '▾'}</span>
+                <span style={{ opacity: 0.7, flexShrink: 0 }}>{sheetMenuOpen ? '▴' : '▾'}</span>
               </button>
               <button
                 type="button"
