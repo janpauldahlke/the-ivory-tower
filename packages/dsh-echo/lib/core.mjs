@@ -381,26 +381,27 @@ var STOPWORDS = /* @__PURE__ */ new Set([
   "galley",
   "studio"
 ]);
-var EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
-var SECRET_TOKEN_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{16,})\b/;
-var PHONE_RE = /(?:\+49|0049|\+\d{1,3})[\s./-]?\d{2,5}[\s./-]?\d{3,10}\b/;
-var STUDENT_GRADE_RE = /\b(?:schüler(?:in)?|student)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*[:\-–]?\s*(?:note\s*[1-6]|hat\s+note|\d{1,2}\s*punkte)/i;
+var EMAIL_RE = /(?:^|[\s(<\[,;:])[A-Z0-9ÄÖÜäöüß._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+var SECRET_TOKEN_RE = /(?:\b(?:sk-[A-Za-z0-9_-]{12,}|sk_live_[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|[Bb]earer\s+[A-Za-z0-9._+/=-]{16,})|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+var PHONE_RE = /(?:(?:\+49|0049|\+\d{1,3})[\s./-]?(?:\(0\)[\s./-]?)?\d{2,5}[\s./-]?\d{3,10}|\b0[1-9]\d{1,3}[\s/-]\d{5,10})\b/;
+var STUDENT_GRADE_RE = /(?:\b(?:[Ss]chüler(?:in)?|[Ss]tudent(?:in)?)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*(?:[:\-–]|\b(?:hat|bekommt|erhält|got)\b)?\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?|\d{1,2}\s*[Pp]unkte)|\b[A-ZÄÖÜ][a-zäöüß]+\s+[A-ZÄÖÜ][a-zäöüß]+\s*(?:[:\-–]\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?)|\bhat\s+(?:[Nn]ote\s*[1-6]|\d{1,2}\s*[Pp]unkte)))/;
 function checkZeroPiiAndSecrets(text) {
-  if (EMAIL_RE.test(text)) {
+  const sample = text.length > 2048 ? text.slice(0, 2048) : text;
+  if (EMAIL_RE.test(sample)) {
     return { ok: false, reason: "Email address detected (zero-PII policy)" };
   }
-  if (SECRET_TOKEN_RE.test(text)) {
+  if (SECRET_TOKEN_RE.test(sample)) {
     return { ok: false, reason: "API key or bearer token detected (zero-secrets policy)" };
   }
-  if (PHONE_RE.test(text)) {
+  if (PHONE_RE.test(sample)) {
     return { ok: false, reason: "Phone number detected (zero-PII policy)" };
   }
-  if (STUDENT_GRADE_RE.test(text)) {
+  if (STUDENT_GRADE_RE.test(sample)) {
     return { ok: false, reason: "Student grade / personal data detected (zero-student-PII policy)" };
   }
   return { ok: true };
 }
-var ERROR_SCAR_RE = /\b(?:TypeError|ReferenceError|SyntaxError|ENOENT|EACCES|ERR_INVALID|stack trace|UnhandledPromiseRejection|typst compile error)\b/i;
+var ERROR_SCAR_RE = /(?:\b(?:TypeError|ReferenceError|SyntaxError|RangeError|ENOENT|EACCES|ECONNREFUSED|EPERM|SQLITE_ERROR|ERR_INVALID\w*|stack trace|UnhandledPromiseRejection|typst compile error)\b|\bat\s+\S+\s+\([^)]+:\d+:\d+\))/i;
 function isNegativeErrorScar(text) {
   return ERROR_SCAR_RE.test(text);
 }
@@ -502,7 +503,16 @@ function foldReceipts(traces, receipts) {
     if (r.transition === "STRENGTHEN") {
       if (existing) {
         const nextStrength = typeof r.strengthAfter === "number" ? r.strengthAfter : existing.strength + 1;
-        tracesById.set(r.traceId, { ...existing, strength: nextStrength });
+        tracesById.set(r.traceId, { ...existing, strength: nextStrength, forgotten: false });
+        for (const [sid, seats] of hotBySession.entries()) {
+          let changed = false;
+          const updatedSeats = seats.map((s) => {
+            if (s.traceId !== r.traceId) return s;
+            changed = true;
+            return { ...s, strength: nextStrength };
+          });
+          if (changed) hotBySession.set(sid, updatedSeats);
+        }
       }
       continue;
     }
@@ -555,9 +565,10 @@ function evaluatePins(input) {
   const matchedAnchors = candidate.anchors.filter((a) => querySet.has(a));
   const exactIdHit = queryExactIds.length > 0 && extractExactStudioIds(candidate.verbatim).some((id) => queryExactIds.includes(id));
   const sameCourse = candidate.locus.course === currentCourse;
-  const isStandingCoursePref = candidate.act === "explicit_preference" && sameCourse;
+  const isGlobalStandingPref = config.mode === "full" && candidate.act === "explicit_preference" && candidate.locus.course === "__global__";
+  const isStandingCoursePref = candidate.act === "explicit_preference" && sameCourse || isGlobalStandingPref;
   const pin1Anchors = isStandingCoursePref || exactIdHit || matchedAnchors.length >= config.minSameCourseAnchors;
-  const pin2Scope = sameCourse || config.mode === "full" && candidate.act !== "settled_canon" && matchedAnchors.length >= config.minBridgeAnchors;
+  const pin2Scope = sameCourse || isGlobalStandingPref || config.mode === "full" && candidate.act !== "settled_canon" && matchedAnchors.length >= config.minBridgeAnchors;
   const probationMs = config.probationDays * 864e5;
   const pin3Vitality = candidate.strength >= 1 || Math.max(0, nowMs - candidate.createdAtMs) <= probationMs;
   const alreadySeated = currentSeats.some((s) => s.traceId === candidate.id);
@@ -637,7 +648,7 @@ function stepHotDesk(input) {
       });
       continue;
     }
-    const standingCoursePref = trace.act === "explicit_preference" && trace.locus.course === currentCourse;
+    const standingCoursePref = trace.act === "explicit_preference" && (trace.locus.course === currentCourse || config.mode === "full" && trace.locus.course === "__global__");
     const hit = standingCoursePref || trace.anchors.some((a) => querySet.has(a));
     const nextMiss = hit ? 0 : seat.missStreak + 1;
     if (nextMiss >= config.stickyMissTurns) {
@@ -718,12 +729,40 @@ function stepHotDesk(input) {
       });
       continue;
     }
-    const victimIdx = seats.findIndex(
-      (s) => s.missStreak > 0 && (trace.locus.course === currentCourse && s.course !== currentCourse || trace.locus.course === currentCourse === (s.course === currentCourse) && trace.strength > s.strength)
-    );
+    let victimIdx = -1;
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i];
+      const eligible = s.missStreak > 0 && (trace.locus.course === currentCourse && s.course !== currentCourse || trace.locus.course === currentCourse === (s.course === currentCourse) && trace.strength > s.strength);
+      if (!eligible) continue;
+      if (victimIdx < 0) {
+        victimIdx = i;
+        continue;
+      }
+      const cur = seats[victimIdx];
+      const sCross = s.course !== currentCourse ? 1 : 0;
+      const curCross = cur.course !== currentCourse ? 1 : 0;
+      if (sCross !== curCross) {
+        if (sCross > curCross) victimIdx = i;
+        continue;
+      }
+      if (s.strength !== cur.strength) {
+        if (s.strength < cur.strength) victimIdx = i;
+        continue;
+      }
+      if (s.missStreak !== cur.missStreak) {
+        if (s.missStreak > cur.missStreak) victimIdx = i;
+        continue;
+      }
+      if (s.traceId.localeCompare(cur.traceId) < 0) {
+        victimIdx = i;
+      }
+    }
     if (victimIdx >= 0) {
       const victim = seats[victimIdx];
       seats.splice(victimIdx, 1);
+      const victimTrace = tracesById.get(victim.traceId);
+      const victimGrp = victimTrace?.locus.packetId ?? victimTrace?.locus.sessionId ?? victim.traceId;
+      packetCounts.set(victimGrp, Math.max(0, (packetCounts.get(victimGrp) ?? 1) - 1));
       newReceipts.push({
         seq: ++seq,
         ts,
@@ -865,6 +904,7 @@ var EchoVault = class {
   }
   setMode(mode) {
     if (mode === "off" || mode === "course-only" || mode === "full") {
+      if (mode === this.config.mode) return this.config.mode;
       this.config = { ...this.config, mode };
       this.lastTipBySession.clear();
     }
@@ -1023,6 +1063,15 @@ var EchoVault = class {
           const updated = { ...existing2, strength: nextStrength };
           this.tracesById.set(existing2.id, updated);
           this.upsertTraceIntoSqlite(updated);
+          for (const [sid, seats] of this.hotBySession.entries()) {
+            let changed = false;
+            const nextSeats = seats.map((s) => {
+              if (s.traceId !== existing2.id) return s;
+              changed = true;
+              return { ...s, strength: nextStrength };
+            });
+            if (changed) this.hotBySession.set(sid, nextSeats);
+          }
           return {
             ok: true,
             code: "DUPLICATE_STRENGTHENED",
@@ -1034,8 +1083,8 @@ var EchoVault = class {
     }
     const id = deterministicTraceId(course, act, verbatim);
     const existing = this.tracesById.get(id);
-    if (existing && !existing.forgotten) {
-      const nextStrength = existing.strength + 1;
+    if (existing) {
+      const nextStrength = existing.forgotten ? 1 : existing.strength + 1;
       const receipt = {
         seq: ++this.lastSeq,
         ts,
@@ -1045,16 +1094,25 @@ var EchoVault = class {
         transition: "STRENGTHEN",
         traceId: id,
         strengthAfter: nextStrength,
-        reason: "Duplicate affirmative preference reinforced"
+        reason: existing.forgotten ? "Re-remembered previously forgotten trace" : "Duplicate affirmative preference reinforced"
       };
       appendJsonl(this.receiptsPath, receipt);
-      const updated = { ...existing, strength: nextStrength };
+      const updated = { ...existing, strength: nextStrength, forgotten: false };
       this.tracesById.set(id, updated);
       this.upsertTraceIntoSqlite(updated);
+      for (const [sid, seats] of this.hotBySession.entries()) {
+        let changed = false;
+        const nextSeats = seats.map((s) => {
+          if (s.traceId !== id) return s;
+          changed = true;
+          return { ...s, strength: nextStrength };
+        });
+        if (changed) this.hotBySession.set(sid, nextSeats);
+      }
       return {
         ok: true,
-        code: "DUPLICATE_STRENGTHENED",
-        trace: existing,
+        code: existing.forgotten ? "RECORDED" : "DUPLICATE_STRENGTHENED",
+        trace: updated,
         strength: nextStrength
       };
     }

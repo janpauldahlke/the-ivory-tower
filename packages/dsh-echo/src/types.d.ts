@@ -6,7 +6,7 @@ declare module '@deepseek-ai/cordis' {
     error?(...args: unknown[]): void
   }
 
-  export interface HttpRequestLike {
+  export interface HttpRequestLike extends AsyncIterable<Buffer | string> {
     readonly method?: string
     readonly url?: string
     readonly headers?: Readonly<Record<string, string | string[] | undefined>>
@@ -14,9 +14,10 @@ declare module '@deepseek-ai/cordis' {
   }
 
   export interface HttpResponseLike {
-    statusCode: number
-    setHeader(name: string, value: string): void
-    end(body?: string | Uint8Array): void
+    statusCode?: number
+    setHeader?(name: string, value: string): void
+    writeHead(statusCode: number, headers?: Record<string, string | number>): unknown
+    end(body?: string | Buffer): unknown
   }
 
   export interface WebServerServiceLike {

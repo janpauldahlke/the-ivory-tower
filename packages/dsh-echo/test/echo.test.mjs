@@ -10,6 +10,7 @@ import {
   computeNormalizedBm25,
   extractAnchors,
   foldReceipts,
+  isNegativeErrorScar,
   renderTransientTip,
 } from '../lib/core.mjs'
 import { apply as applyHost, createEchoService } from '../lib/index.js'
@@ -354,4 +355,210 @@ test('computeNormalizedBm25 stays bounded in [0, 1] and renderTransientTip enfor
   }))
   const rendered = renderTransientTip(hugeTraces, 200)
   assert.ok(rendered.estimatedTokens <= 200)
+})
+
+test('HTTP routes (/api/echo/{health,mode,forget}) use host-kit and expose observerErrors + enabled', async () => {
+  const dir = makeTempVaultDir()
+  const routes = new Map()
+  const listeners = new Map()
+  const disposers = []
+  const warnings = []
+
+  const ctx = {
+    logger: () => ({
+      debug() {},
+      info() {},
+      warn(msg) {
+        warnings.push(String(msg))
+      },
+      error() {},
+    }),
+    provide: () => () => {},
+    inject: (deps, cb) => {
+      if (deps.includes('webServer')) {
+        cb({
+          webServer: {
+            register(route) {
+              routes.set(route.path, route.handler)
+              return () => {}
+            },
+          },
+          effect: (fn) => {
+            const d = fn()
+            if (typeof d === 'function') disposers.push(d)
+          },
+        })
+      }
+    },
+    effect: (fn) => {
+      const d = fn()
+      if (typeof d === 'function') disposers.push(d)
+    },
+    on: (ev, fn) => {
+      const arr = listeners.get(ev) ?? []
+      arr.push(fn)
+      listeners.set(ev, arr)
+      return () => {}
+    },
+  }
+
+  applyHost(ctx, { vaultDir: dir, mode: 'course-only' })
+
+  const callRoute = async (path, { method = 'GET', body } = {}) => {
+    const handler = routes.get(path)
+    assert.ok(handler, `missing route ${path}`)
+    let statusCode = 0
+    let headers = {}
+    let rawBody = ''
+    const req = {
+      method,
+      url: path,
+      async *[Symbol.asyncIterator]() {
+        if (body !== undefined) {
+          yield Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8')
+        }
+      },
+    }
+    const res = {
+      writeHead(code, h = {}) {
+        statusCode = code
+        headers = h
+      },
+      end(chunk = '') {
+        rawBody = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+      },
+    }
+    await handler(req, res)
+    return { statusCode, headers, json: rawBody ? JSON.parse(rawBody) : null }
+  }
+
+  try {
+    // 1. Initial health check: enabled=true, observerErrors=0, lastObserverError=null
+    const h1 = await callRoute('/api/echo/health')
+    assert.equal(h1.statusCode, 200)
+    assert.equal(h1.json.ok, true)
+    assert.equal(h1.json.mode, 'course-only')
+    assert.equal(h1.json.enabled, true)
+    assert.equal(h1.json.observerErrors, 0)
+    assert.equal(h1.json.lastObserverError, null)
+
+    // 2. Toggle mode -> off via POST /api/echo/mode
+    const mOff = await callRoute('/api/echo/mode', { method: 'POST', body: { mode: 'off' } })
+    assert.equal(mOff.statusCode, 200)
+    assert.equal(mOff.json.mode, 'off')
+    assert.equal(mOff.json.enabled, false)
+
+    const h2 = await callRoute('/api/echo/health')
+    assert.equal(h2.json.enabled, false)
+
+    // 3. Malformed JSON returns 400 INVALID_JSON via host-kit readJsonBody
+    const bad = await callRoute('/api/echo/mode', { method: 'POST', body: '{not-json' })
+    assert.equal(bad.statusCode, 400)
+    assert.equal(bad.json.code, 'INVALID_JSON')
+
+    // 4. Re-enable and trigger a passive observer error -> tracked on /api/echo/health (fail-open, never fail-silent)
+    await callRoute('/api/echo/mode', { method: 'POST', body: { mode: 'course-only' } })
+    const preStep = listeners.get('agent/pre-step')[0]
+    const throwingAgent = {
+      get sessionId() {
+        throw new Error('simulated agent proxy failure')
+      },
+    }
+    const decision = await preStep(
+      { agent: throwingAgent, messages: [], turn: 1 },
+      async () => ({ kind: 'enter', messages: [] }),
+    )
+    assert.equal(decision.kind, 'enter')
+    assert.equal(decision.messages.length, 0)
+
+    const h3 = await callRoute('/api/echo/health')
+    assert.equal(h3.json.observerErrors, 1)
+    assert.equal(h3.json.lastObserverError?.site, 'agent/pre-step')
+    assert.match(h3.json.lastObserverError?.message ?? '', /simulated agent proxy failure/)
+    assert.ok(warnings.some((w) => w.includes('agent/pre-step')))
+  } finally {
+    for (const d of disposers) d()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Review regressions: re-remember after FORGET rebuild parity, global standing prefs, PII/anti-scar edge cases, and no-op setMode', () => {
+  // 1. PII & Anti-Scar edge cases
+  assert.equal(checkZeroPiiAndSecrets('Schüler erhalten 2 Punkte pro Teilaufgabe.').ok, true)
+  assert.equal(checkZeroPiiAndSecrets('Max Mustermann: Note 2').ok, false)
+  assert.equal(checkZeroPiiAndSecrets('Lisa Weber hat 14 Punkte').ok, false)
+  assert.equal(checkZeroPiiAndSecrets('Kontakt: müller@schule.de').ok, false)
+  assert.equal(checkZeroPiiAndSecrets('Telefon 0170 9876543').ok, false)
+  assert.equal(checkZeroPiiAndSecrets('Auth bearer abcdefghijklmnop1234').ok, false)
+  assert.equal(isNegativeErrorScar('ERR_INVALID_ARG_TYPE: expected string'), true)
+  assert.equal(isNegativeErrorScar('    at handleRequest (server.ts:42:9)'), true)
+
+  const dir = makeTempVaultDir()
+  const v1 = new EchoVault({ vaultDir: dir, mode: 'full' })
+  try {
+    // 2. Re-remembering a forgotten trace survives delete + foldReceipts() rebuild
+    const rec = v1.remember({
+      rule: 'Immer eine kompakte Quellenbox rechts oben.',
+      course: 'geschichte-9',
+      sessionId: 's1',
+    })
+    assert.equal(rec.ok, true)
+    const id = rec.trace.id
+    assert.equal(v1.forget(id, { sessionId: 's1', course: 'geschichte-9', turn: 1 }).ok, true)
+    assert.equal(v1.list({ course: 'geschichte-9' }).length, 0)
+
+    const reRec = v1.remember({
+      rule: 'Immer eine kompakte Quellenbox rechts oben.',
+      course: 'geschichte-9',
+      sessionId: 's2',
+    })
+    assert.equal(reRec.ok, true)
+    assert.equal(reRec.code, 'RECORDED')
+    assert.equal(v1.list({ course: 'geschichte-9' }).length, 1)
+
+    // 3. Global standing preference wakes up on Turn 1 in mode='full' and survives off-topic turns
+    const gRec = v1.remember({
+      rule: 'Alle Arbeitsblätter nutzen konsistente Du-Ansprache.',
+      course: 'geschichte-9',
+      sessionId: 's2',
+      scope: 'global',
+    })
+    assert.equal(gRec.ok, true)
+    const t1 = v1.evaluateTurn({
+      sessionId: 'sess-global',
+      course: 'biologie-8',
+      queryText: 'Erstelle eine kurze Einleitung zur Fotosynthese.',
+      turn: 1,
+    })
+    assert.equal(t1.hotTraces.length, 1)
+    assert.match(t1.tipText, /Du-Ansprache/)
+
+    // No-op setMode('full') MUST NOT clear lastTipBySession
+    v1.setMode('full')
+    const t2 = v1.evaluateTurn({
+      sessionId: 'sess-global',
+      course: 'biologie-8',
+      queryText: 'Mach das Datum oben kleiner.',
+      turn: 2,
+    })
+    assert.equal(t2.tipChanged, false)
+    assert.equal(t2.hotTraces.length, 1)
+
+    // Rebuild from JSONL after deleting echo.sqlite: re-remembered trace stays active!
+    v1.close()
+    unlinkSync(join(dir, 'echo.sqlite'))
+    const v2 = new EchoVault({ vaultDir: dir, mode: 'full' })
+    try {
+      const rebuilt = v2.list({ course: 'geschichte-9' })
+      assert.equal(rebuilt.length, 2) // 1 re-remembered course trace + 1 global preference
+      const restored = rebuilt.find((t) => t.id === id)
+      assert.ok(restored)
+      assert.equal(restored.forgotten, false)
+    } finally {
+      v2.close()
+    }
+  } finally {
+    v1.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -8,7 +8,7 @@
 
 Most agent memory systems fail because they dump facts, error logs, and user habits into one noisy vector store. In The Ivory Tower (**ADR-001**), memory is strictly partitioned by **ownership** and **prompt footprint**:
 
-| Studio Organ | Owner | Prompt Budget | Responsibility |
+| Studio Module | Owner | Prompt Budget | Responsibility |
 |---|---|---:|---|
 | `dsh-fundus` | **User Content** | On-demand via tools | Documents (`.docx`, `.odt`, `.pdf`, `.md`), media & verbatim `quoteSha256` ground truth |
 | `dsh-morgue` | **Compliance** | **`0` tokens (never injects)** | Tamper-evident SHA-256 `ledger.jsonl` & pure Redux replay |
@@ -96,3 +96,11 @@ node packages/dsh-echo/test/live-ab-benchmark.mjs
 pnpm --filter dsh-echo run build
 pnpm --filter dsh-echo run test
 ```
+
+---
+
+## License
+
+Licensed under the **[GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](./LICENSE)**.
+
+Commercial licenses — for closed-source distribution, proprietary/enterprise white-labeling, hosted institutional deployments without AGPL copyleft obligations, or App Store distribution — are available on request. Contact **Jan Paul Dahlke** at **`jandareal@gmail.com`**.

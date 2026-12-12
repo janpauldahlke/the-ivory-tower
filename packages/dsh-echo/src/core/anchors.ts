@@ -47,11 +47,16 @@ const STOPWORDS = new Set([
   'create', 'write', 'build', 'generate', 'export', 'document', 'file', 'galley', 'studio',
 ])
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
-const SECRET_TOKEN_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{16,})\b/
-const PHONE_RE = /(?:\+49|0049|\+\d{1,3})[\s./-]?\d{2,5}[\s./-]?\d{3,10}\b/
-// Student grade / personal evaluation patterns (zero student PII law)
-const STUDENT_GRADE_RE = /\b(?:schüler(?:in)?|student)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*[:\-–]?\s*(?:note\s*[1-6]|hat\s+note|\d{1,2}\s*punkte)/i
+const EMAIL_RE = /(?:^|[\s(<\[,;:])[A-Z0-9ÄÖÜäöüß._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
+const SECRET_TOKEN_RE =
+  /(?:\b(?:sk-[A-Za-z0-9_-]{12,}|sk_live_[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|[Bb]earer\s+[A-Za-z0-9._+/=-]{16,})|-----BEGIN [A-Z ]*PRIVATE KEY-----)/
+const PHONE_RE =
+  /(?:(?:\+49|0049|\+\d{1,3})[\s./-]?(?:\(0\)[\s./-]?)?\d{2,5}[\s./-]?\d{3,10}|\b0[1-9]\d{1,3}[\s/-]\d{5,10})\b/
+// Student grade / personal evaluation patterns (zero student PII law).
+// Intentionally case-sensitive on proper names so generic rubric rules like
+// "Schüler erhalten 2 Punkte pro Teilaufgabe" are NOT falsely rejected.
+const STUDENT_GRADE_RE =
+  /(?:\b(?:[Ss]chüler(?:in)?|[Ss]tudent(?:in)?)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*(?:[:\-–]|\b(?:hat|bekommt|erhält|got)\b)?\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?|\d{1,2}\s*[Pp]unkte)|\b[A-ZÄÖÜ][a-zäöüß]+\s+[A-ZÄÖÜ][a-zäöüß]+\s*(?:[:\-–]\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?)|\bhat\s+(?:[Nn]ote\s*[1-6]|\d{1,2}\s*[Pp]unkte)))/
 
 export interface PiiCheckResult {
   readonly ok: boolean
@@ -59,16 +64,17 @@ export interface PiiCheckResult {
 }
 
 export function checkZeroPiiAndSecrets(text: string): PiiCheckResult {
-  if (EMAIL_RE.test(text)) {
+  const sample = text.length > 2048 ? text.slice(0, 2048) : text
+  if (EMAIL_RE.test(sample)) {
     return { ok: false, reason: 'Email address detected (zero-PII policy)' }
   }
-  if (SECRET_TOKEN_RE.test(text)) {
+  if (SECRET_TOKEN_RE.test(sample)) {
     return { ok: false, reason: 'API key or bearer token detected (zero-secrets policy)' }
   }
-  if (PHONE_RE.test(text)) {
+  if (PHONE_RE.test(sample)) {
     return { ok: false, reason: 'Phone number detected (zero-PII policy)' }
   }
-  if (STUDENT_GRADE_RE.test(text)) {
+  if (STUDENT_GRADE_RE.test(sample)) {
     return { ok: false, reason: 'Student grade / personal data detected (zero-student-PII policy)' }
   }
   return { ok: true }
@@ -78,7 +84,8 @@ export function checkZeroPiiAndSecrets(text: string): PiiCheckResult {
  * Rule #1 Affirmative Craft Guard:
  * Rejects raw crash/error stack traces or negative scar dumps.
  */
-const ERROR_SCAR_RE = /\b(?:TypeError|ReferenceError|SyntaxError|ENOENT|EACCES|ERR_INVALID|stack trace|UnhandledPromiseRejection|typst compile error)\b/i
+const ERROR_SCAR_RE =
+  /(?:\b(?:TypeError|ReferenceError|SyntaxError|RangeError|ENOENT|EACCES|ECONNREFUSED|EPERM|SQLITE_ERROR|ERR_INVALID\w*|stack trace|UnhandledPromiseRejection|typst compile error)\b|\bat\s+\S+\s+\([^)]+:\d+:\d+\))/i
 
 export function isNegativeErrorScar(text: string): boolean {
   return ERROR_SCAR_RE.test(text)

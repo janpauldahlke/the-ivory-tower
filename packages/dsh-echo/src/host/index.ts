@@ -10,6 +10,11 @@
  */
 import type { Context, WebServerServiceLike } from '@deepseek-ai/cordis'
 import {
+  createObserverErrorTracker,
+  safeGet,
+  withOptionalService,
+} from 'the-ivory-tower/host-kit'
+import {
   API_ROUTES,
   DEFAULT_ECHO_PARAMS,
   PLUGIN,
@@ -70,50 +75,10 @@ interface ToolsServiceLike {
   }): () => void
 }
 
-function safeGet<T>(ctx: Context, key: string): T | undefined {
-  try {
-    if (typeof ctx.get === 'function') {
-      const viaGet = ctx.get<T>(key)
-      if (viaGet !== undefined) return viaGet
-    }
-  } catch {
-    /* ignore */
-  }
-  if (typeof ctx.inject !== 'function') {
-    try {
-      return (ctx as Record<string, unknown>)[key] as T | undefined
-    } catch {
-      return undefined
-    }
-  }
-  return undefined
-}
-
-function withOptionalService<T extends object>(
-  ctx: Context,
-  serviceName: string,
-  fn: (innerCtx: Context, svc: T) => void,
-): void {
-  if (typeof ctx.inject === 'function') {
-    ctx.inject([serviceName], (innerCtx) => {
-      let svc: T | undefined
-      try {
-        svc =
-          ((innerCtx as Record<string, unknown>)[serviceName] as T | undefined) ??
-          safeGet<T>(innerCtx, serviceName)
-      } catch {
-        svc = safeGet<T>(innerCtx, serviceName)
-      }
-      if (svc) fn(innerCtx, svc)
-    })
-  } else {
-    const svc = safeGet<T>(ctx, serviceName)
-    if (svc) fn(ctx, svc)
-  }
-}
-
 export function apply(ctx: Context, rawConfig?: EchoConfig): void {
-  const service = createEchoService(rawConfig)
+  const effectiveConfig = rawConfig ?? safeGet<EchoConfig>(ctx, 'config')
+  const service = createEchoService(effectiveConfig)
+  const observerErrors = createObserverErrorTracker(ctx, PLUGIN)
 
   // Ensure SQLite handle closes cleanly on plugin unload/HMR
   ctx.effect(() => () => service.close(), 'echo: close sqlite')
@@ -203,12 +168,12 @@ export function apply(ctx: Context, rawConfig?: EchoConfig): void {
   })
 
   // 3. Install KV-cache-safe `agent/pre-step` + passive affirmative observers
-  installEchoHooks(ctx, service)
+  installEchoHooks(ctx, service, observerErrors)
 
   // 4. Register HTTP endpoints on `ctx.webServer`
   withOptionalService<WebServerServiceLike>(ctx, 'webServer', (innerCtx, webServer) => {
     if (typeof webServer.register !== 'function') return
-    const handlers = createEchoHttpHandlers(service)
+    const handlers = createEchoHttpHandlers(service, observerErrors)
     const d1 = webServer.register({ kind: 'exact', path: API_ROUTES.health, handler: handlers.health })
     const d2 = webServer.register({ kind: 'exact', path: API_ROUTES.state, handler: handlers.state })
     const d3 = webServer.register({ kind: 'exact', path: API_ROUTES.mode, handler: handlers.mode })

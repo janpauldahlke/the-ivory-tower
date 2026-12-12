@@ -147,6 +147,7 @@ export class EchoVault {
 
   setMode(mode: EchoOperatingMode): EchoOperatingMode {
     if (mode === 'off' || mode === 'course-only' || mode === 'full') {
+      if (mode === this.config.mode) return this.config.mode
       this.config = { ...this.config, mode }
       // Reset lastTip cache so next turn cleanly reflects mode change
       this.lastTipBySession.clear()
@@ -331,6 +332,15 @@ export class EchoVault {
           const updated: EchoFoldedTrace = { ...existing, strength: nextStrength }
           this.tracesById.set(existing.id, updated)
           this.upsertTraceIntoSqlite(updated)
+          for (const [sid, seats] of this.hotBySession.entries()) {
+            let changed = false
+            const nextSeats = seats.map((s) => {
+              if (s.traceId !== existing.id) return s
+              changed = true
+              return { ...s, strength: nextStrength }
+            })
+            if (changed) this.hotBySession.set(sid, nextSeats)
+          }
           return {
             ok: true,
             code: 'DUPLICATE_STRENGTHENED',
@@ -343,8 +353,8 @@ export class EchoVault {
 
     const id = deterministicTraceId(course, act, verbatim)
     const existing = this.tracesById.get(id)
-    if (existing && !existing.forgotten) {
-      const nextStrength = existing.strength + 1
+    if (existing) {
+      const nextStrength = existing.forgotten ? 1 : existing.strength + 1
       const receipt: EchoReceipt = {
         seq: ++this.lastSeq,
         ts,
@@ -354,16 +364,27 @@ export class EchoVault {
         transition: 'STRENGTHEN',
         traceId: id,
         strengthAfter: nextStrength,
-        reason: 'Duplicate affirmative preference reinforced',
+        reason: existing.forgotten
+          ? 'Re-remembered previously forgotten trace'
+          : 'Duplicate affirmative preference reinforced',
       }
       appendJsonl(this.receiptsPath, receipt)
-      const updated: EchoFoldedTrace = { ...existing, strength: nextStrength }
+      const updated: EchoFoldedTrace = { ...existing, strength: nextStrength, forgotten: false }
       this.tracesById.set(id, updated)
       this.upsertTraceIntoSqlite(updated)
+      for (const [sid, seats] of this.hotBySession.entries()) {
+        let changed = false
+        const nextSeats = seats.map((s) => {
+          if (s.traceId !== id) return s
+          changed = true
+          return { ...s, strength: nextStrength }
+        })
+        if (changed) this.hotBySession.set(sid, nextSeats)
+      }
       return {
         ok: true,
-        code: 'DUPLICATE_STRENGTHENED',
-        trace: existing,
+        code: existing.forgotten ? 'RECORDED' : 'DUPLICATE_STRENGTHENED',
+        trace: updated,
         strength: nextStrength,
       }
     }

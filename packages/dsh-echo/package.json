@@ -61,13 +61,14 @@
     "@types/node": "^22.0.0",
     "dsh-build-tools": "workspace:*",
     "esbuild": "0.25.12",
+    "the-ivory-tower": "workspace:*",
     "typescript": "5.9.3"
   },
   "author": {
     "name": "Jan (HagbardCeline)",
     "email": "janpauldahlke@gmail.com"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "engines": {
     "node": ">=22"
   }

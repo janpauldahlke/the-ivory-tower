@@ -1,3 +1,134 @@
+// ../../lib/host-kit.js
+var DEFAULT_MAX_JSON_BODY_BYTES = 256 * 1024;
+function safeGet(ctx, key) {
+  if (!ctx || typeof ctx !== "object") return void 0;
+  try {
+    if (typeof ctx.get === "function") {
+      const viaGet = ctx.get(key);
+      if (viaGet !== void 0) return viaGet;
+    }
+  } catch {
+  }
+  if (typeof ctx.inject !== "function") {
+    try {
+      return ctx[key];
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function withOptionalService(ctx, serviceName, fn) {
+  if (!ctx || typeof ctx !== "object") return;
+  if (typeof ctx.inject === "function") {
+    ctx.inject([serviceName], (innerCtx) => {
+      let svc;
+      try {
+        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
+      } catch {
+        svc = safeGet(innerCtx, serviceName);
+      }
+      if (svc) fn(innerCtx, svc);
+    });
+  } else {
+    const svc = safeGet(ctx, serviceName);
+    if (svc) fn(ctx, svc);
+  }
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(body, "utf8")
+  });
+  res.end(body);
+}
+var JsonBodyError = class extends Error {
+  constructor(statusCode, code, message) {
+    super(message);
+    this.name = "JsonBodyError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+};
+async function readJsonBody(req, opts = {}) {
+  const maxBytes = typeof opts.maxBytes === "number" && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0 ? opts.maxBytes : DEFAULT_MAX_JSON_BODY_BYTES;
+  const allowEmpty = opts.allowEmpty === true;
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw new JsonBodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request body exceeds ${maxBytes} bytes`
+      );
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (raw.length === 0) {
+    if (allowEmpty) return {};
+    throw new JsonBodyError(400, "EMPTY_BODY", "Request body must not be empty");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new JsonBodyError(400, "INVALID_JSON", "Malformed JSON body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new JsonBodyError(400, "NOT_AN_OBJECT", "JSON body must be a plain object");
+  }
+  return parsed;
+}
+function createObserverErrorTracker(ctx, scope, opts = {}) {
+  const maxBurstLogs = typeof opts.maxBurstLogs === "number" && Number.isFinite(opts.maxBurstLogs) && opts.maxBurstLogs > 0 ? opts.maxBurstLogs : 5;
+  const throttleMs = typeof opts.throttleMs === "number" && Number.isFinite(opts.throttleMs) && opts.throttleMs >= 0 ? opts.throttleMs : 3e4;
+  let count = 0;
+  let last = null;
+  const siteState = /* @__PURE__ */ new Map();
+  const emitWarn = (site, message) => {
+    try {
+      const logger = typeof ctx?.logger === "function" ? ctx.logger(scope) : ctx?.logger;
+      if (logger && typeof logger.warn === "function") {
+        logger.warn(`[${scope}] observer error at ${site}: ${message}`);
+      }
+    } catch {
+    }
+  };
+  return {
+    record(site, err) {
+      count += 1;
+      const siteKey = String(site || "unknown");
+      const message = err instanceof Error ? err.message : String(err);
+      last = { at: (/* @__PURE__ */ new Date()).toISOString(), site: siteKey, message };
+      const now = Date.now();
+      const state = siteState.get(siteKey) ?? { logged: 0, lastWarnAt: 0 };
+      if (state.logged < maxBurstLogs || now - state.lastWarnAt >= throttleMs) {
+        state.logged += 1;
+        state.lastWarnAt = now;
+        siteState.set(siteKey, state);
+        emitWarn(siteKey, message);
+      }
+    },
+    snapshot() {
+      return {
+        observerErrors: count,
+        lastObserverError: last ? { ...last } : null
+      };
+    },
+    reset() {
+      count = 0;
+      last = null;
+      siteState.clear();
+    }
+  };
+}
+
 // src/shared/types.ts
 var PLUGIN = "dsh-echo";
 var VERSION = "0.1.0";
@@ -381,26 +512,27 @@ var STOPWORDS = /* @__PURE__ */ new Set([
   "galley",
   "studio"
 ]);
-var EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
-var SECRET_TOKEN_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{16,})\b/;
-var PHONE_RE = /(?:\+49|0049|\+\d{1,3})[\s./-]?\d{2,5}[\s./-]?\d{3,10}\b/;
-var STUDENT_GRADE_RE = /\b(?:schüler(?:in)?|student)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*[:\-–]?\s*(?:note\s*[1-6]|hat\s+note|\d{1,2}\s*punkte)/i;
+var EMAIL_RE = /(?:^|[\s(<\[,;:])[A-Z0-9ÄÖÜäöüß._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+var SECRET_TOKEN_RE = /(?:\b(?:sk-[A-Za-z0-9_-]{12,}|sk_live_[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|[Bb]earer\s+[A-Za-z0-9._+/=-]{16,})|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+var PHONE_RE = /(?:(?:\+49|0049|\+\d{1,3})[\s./-]?(?:\(0\)[\s./-]?)?\d{2,5}[\s./-]?\d{3,10}|\b0[1-9]\d{1,3}[\s/-]\d{5,10})\b/;
+var STUDENT_GRADE_RE = /(?:\b(?:[Ss]chüler(?:in)?|[Ss]tudent(?:in)?)\s+[A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)?\s*(?:[:\-–]|\b(?:hat|bekommt|erhält|got)\b)?\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?|\d{1,2}\s*[Pp]unkte)|\b[A-ZÄÖÜ][a-zäöüß]+\s+[A-ZÄÖÜ][a-zäöüß]+\s*(?:[:\-–]\s*(?:[Nn]ote\s*[1-6]|[Gg]rade\s*[A-F][+-]?)|\bhat\s+(?:[Nn]ote\s*[1-6]|\d{1,2}\s*[Pp]unkte)))/;
 function checkZeroPiiAndSecrets(text) {
-  if (EMAIL_RE.test(text)) {
+  const sample = text.length > 2048 ? text.slice(0, 2048) : text;
+  if (EMAIL_RE.test(sample)) {
     return { ok: false, reason: "Email address detected (zero-PII policy)" };
   }
-  if (SECRET_TOKEN_RE.test(text)) {
+  if (SECRET_TOKEN_RE.test(sample)) {
     return { ok: false, reason: "API key or bearer token detected (zero-secrets policy)" };
   }
-  if (PHONE_RE.test(text)) {
+  if (PHONE_RE.test(sample)) {
     return { ok: false, reason: "Phone number detected (zero-PII policy)" };
   }
-  if (STUDENT_GRADE_RE.test(text)) {
+  if (STUDENT_GRADE_RE.test(sample)) {
     return { ok: false, reason: "Student grade / personal data detected (zero-student-PII policy)" };
   }
   return { ok: true };
 }
-var ERROR_SCAR_RE = /\b(?:TypeError|ReferenceError|SyntaxError|ENOENT|EACCES|ERR_INVALID|stack trace|UnhandledPromiseRejection|typst compile error)\b/i;
+var ERROR_SCAR_RE = /(?:\b(?:TypeError|ReferenceError|SyntaxError|RangeError|ENOENT|EACCES|ECONNREFUSED|EPERM|SQLITE_ERROR|ERR_INVALID\w*|stack trace|UnhandledPromiseRejection|typst compile error)\b|\bat\s+\S+\s+\([^)]+:\d+:\d+\))/i;
 function isNegativeErrorScar(text) {
   return ERROR_SCAR_RE.test(text);
 }
@@ -502,7 +634,16 @@ function foldReceipts(traces, receipts) {
     if (r.transition === "STRENGTHEN") {
       if (existing) {
         const nextStrength = typeof r.strengthAfter === "number" ? r.strengthAfter : existing.strength + 1;
-        tracesById.set(r.traceId, { ...existing, strength: nextStrength });
+        tracesById.set(r.traceId, { ...existing, strength: nextStrength, forgotten: false });
+        for (const [sid, seats] of hotBySession.entries()) {
+          let changed = false;
+          const updatedSeats = seats.map((s) => {
+            if (s.traceId !== r.traceId) return s;
+            changed = true;
+            return { ...s, strength: nextStrength };
+          });
+          if (changed) hotBySession.set(sid, updatedSeats);
+        }
       }
       continue;
     }
@@ -555,9 +696,10 @@ function evaluatePins(input) {
   const matchedAnchors = candidate.anchors.filter((a) => querySet.has(a));
   const exactIdHit = queryExactIds.length > 0 && extractExactStudioIds(candidate.verbatim).some((id) => queryExactIds.includes(id));
   const sameCourse = candidate.locus.course === currentCourse;
-  const isStandingCoursePref = candidate.act === "explicit_preference" && sameCourse;
+  const isGlobalStandingPref = config.mode === "full" && candidate.act === "explicit_preference" && candidate.locus.course === "__global__";
+  const isStandingCoursePref = candidate.act === "explicit_preference" && sameCourse || isGlobalStandingPref;
   const pin1Anchors = isStandingCoursePref || exactIdHit || matchedAnchors.length >= config.minSameCourseAnchors;
-  const pin2Scope = sameCourse || config.mode === "full" && candidate.act !== "settled_canon" && matchedAnchors.length >= config.minBridgeAnchors;
+  const pin2Scope = sameCourse || isGlobalStandingPref || config.mode === "full" && candidate.act !== "settled_canon" && matchedAnchors.length >= config.minBridgeAnchors;
   const probationMs = config.probationDays * 864e5;
   const pin3Vitality = candidate.strength >= 1 || Math.max(0, nowMs - candidate.createdAtMs) <= probationMs;
   const alreadySeated = currentSeats.some((s) => s.traceId === candidate.id);
@@ -637,7 +779,7 @@ function stepHotDesk(input) {
       });
       continue;
     }
-    const standingCoursePref = trace.act === "explicit_preference" && trace.locus.course === currentCourse;
+    const standingCoursePref = trace.act === "explicit_preference" && (trace.locus.course === currentCourse || config.mode === "full" && trace.locus.course === "__global__");
     const hit = standingCoursePref || trace.anchors.some((a) => querySet.has(a));
     const nextMiss = hit ? 0 : seat.missStreak + 1;
     if (nextMiss >= config.stickyMissTurns) {
@@ -718,12 +860,40 @@ function stepHotDesk(input) {
       });
       continue;
     }
-    const victimIdx = seats.findIndex(
-      (s) => s.missStreak > 0 && (trace.locus.course === currentCourse && s.course !== currentCourse || trace.locus.course === currentCourse === (s.course === currentCourse) && trace.strength > s.strength)
-    );
+    let victimIdx = -1;
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i];
+      const eligible = s.missStreak > 0 && (trace.locus.course === currentCourse && s.course !== currentCourse || trace.locus.course === currentCourse === (s.course === currentCourse) && trace.strength > s.strength);
+      if (!eligible) continue;
+      if (victimIdx < 0) {
+        victimIdx = i;
+        continue;
+      }
+      const cur = seats[victimIdx];
+      const sCross = s.course !== currentCourse ? 1 : 0;
+      const curCross = cur.course !== currentCourse ? 1 : 0;
+      if (sCross !== curCross) {
+        if (sCross > curCross) victimIdx = i;
+        continue;
+      }
+      if (s.strength !== cur.strength) {
+        if (s.strength < cur.strength) victimIdx = i;
+        continue;
+      }
+      if (s.missStreak !== cur.missStreak) {
+        if (s.missStreak > cur.missStreak) victimIdx = i;
+        continue;
+      }
+      if (s.traceId.localeCompare(cur.traceId) < 0) {
+        victimIdx = i;
+      }
+    }
     if (victimIdx >= 0) {
       const victim = seats[victimIdx];
       seats.splice(victimIdx, 1);
+      const victimTrace = tracesById.get(victim.traceId);
+      const victimGrp = victimTrace?.locus.packetId ?? victimTrace?.locus.sessionId ?? victim.traceId;
+      packetCounts.set(victimGrp, Math.max(0, (packetCounts.get(victimGrp) ?? 1) - 1));
       newReceipts.push({
         seq: ++seq,
         ts,
@@ -865,6 +1035,7 @@ var EchoVault = class {
   }
   setMode(mode) {
     if (mode === "off" || mode === "course-only" || mode === "full") {
+      if (mode === this.config.mode) return this.config.mode;
       this.config = { ...this.config, mode };
       this.lastTipBySession.clear();
     }
@@ -1023,6 +1194,15 @@ var EchoVault = class {
           const updated = { ...existing2, strength: nextStrength };
           this.tracesById.set(existing2.id, updated);
           this.upsertTraceIntoSqlite(updated);
+          for (const [sid, seats] of this.hotBySession.entries()) {
+            let changed = false;
+            const nextSeats = seats.map((s) => {
+              if (s.traceId !== existing2.id) return s;
+              changed = true;
+              return { ...s, strength: nextStrength };
+            });
+            if (changed) this.hotBySession.set(sid, nextSeats);
+          }
           return {
             ok: true,
             code: "DUPLICATE_STRENGTHENED",
@@ -1034,8 +1214,8 @@ var EchoVault = class {
     }
     const id = deterministicTraceId(course, act, verbatim);
     const existing = this.tracesById.get(id);
-    if (existing && !existing.forgotten) {
-      const nextStrength = existing.strength + 1;
+    if (existing) {
+      const nextStrength = existing.forgotten ? 1 : existing.strength + 1;
       const receipt = {
         seq: ++this.lastSeq,
         ts,
@@ -1045,16 +1225,25 @@ var EchoVault = class {
         transition: "STRENGTHEN",
         traceId: id,
         strengthAfter: nextStrength,
-        reason: "Duplicate affirmative preference reinforced"
+        reason: existing.forgotten ? "Re-remembered previously forgotten trace" : "Duplicate affirmative preference reinforced"
       };
       appendJsonl(this.receiptsPath, receipt);
-      const updated = { ...existing, strength: nextStrength };
+      const updated = { ...existing, strength: nextStrength, forgotten: false };
       this.tracesById.set(id, updated);
       this.upsertTraceIntoSqlite(updated);
+      for (const [sid, seats] of this.hotBySession.entries()) {
+        let changed = false;
+        const nextSeats = seats.map((s) => {
+          if (s.traceId !== id) return s;
+          changed = true;
+          return { ...s, strength: nextStrength };
+        });
+        if (changed) this.hotBySession.set(sid, nextSeats);
+      }
       return {
         ok: true,
-        code: "DUPLICATE_STRENGTHENED",
-        trace: existing,
+        code: existing.forgotten ? "RECORDED" : "DUPLICATE_STRENGTHENED",
+        trace: updated,
         strength: nextStrength
       };
     }
@@ -1349,7 +1538,7 @@ function flattenInlineBody(body) {
   }
   return parts.join("").replace(/\s+/g, " ").trim();
 }
-function readGalleyAnnotationText(cwd, packetId, annotationId) {
+function readGalleyAnnotationText(cwd, packetId, annotationId, observerErrors) {
   try {
     const file = join2(cwd, ".dsh", "galley", packetId, "annotations.json");
     if (!existsSync2(file)) return "";
@@ -1357,17 +1546,19 @@ function readGalleyAnnotationText(cwd, packetId, annotationId) {
     if (!Array.isArray(arr)) return "";
     const match = arr.find((a) => a && typeof a === "object" && a.id === annotationId);
     return match ? flattenInlineBody(match.body) : "";
-  } catch {
+  } catch (err) {
+    observerErrors?.record("readGalleyAnnotationText", err);
     return "";
   }
 }
-function readGalleyPacketTitle(cwd, packetId) {
+function readGalleyPacketTitle(cwd, packetId, observerErrors) {
   try {
     const file = join2(cwd, ".dsh", "galley", packetId, "packet.json");
     if (!existsSync2(file)) return "";
     const pkt = JSON.parse(readFileSync2(file, "utf8"));
     return typeof pkt?.title === "string" ? pkt.title.trim() : "";
-  } catch {
+  } catch (err) {
+    observerErrors?.record("readGalleyPacketTitle", err);
     return "";
   }
 }
@@ -1411,8 +1602,8 @@ function buildEchoTipMessage(text, course, turn) {
     }
   };
 }
-function installEchoHooks(ctx, service) {
-  const lastEvalBySession = /* @__PURE__ */ new Map();
+function installEchoHooks(ctx, service, observerErrors = createObserverErrorTracker(ctx, PLUGIN)) {
+  const lastEvalTurnBySession = /* @__PURE__ */ new Map();
   const disposePreStep = ctx.on(
     "agent/pre-step",
     async (payload, next) => {
@@ -1422,16 +1613,15 @@ function installEchoHooks(ctx, service) {
       try {
         const { sessionId, course } = extractSessionAndCourse(payload?.agent);
         if (!sessionId || !course) return decision;
-        const turn = typeof payload?.turn === "number" ? payload.turn : 1;
-        const traceCount = service.list({ course }).length;
-        const prev = lastEvalBySession.get(sessionId);
-        if (prev && prev.turn === turn && prev.traceCount === traceCount) {
+        const turn = typeof payload?.turn === "number" ? payload.turn : typeof payload?.agent?.turn === "number" ? payload.agent.turn : 1;
+        const prevTurn = lastEvalTurnBySession.get(sessionId);
+        if (prevTurn === turn) {
           return decision;
         }
-        lastEvalBySession.set(sessionId, { turn, traceCount });
-        if (lastEvalBySession.size > 128) {
-          const oldest = lastEvalBySession.keys().next().value;
-          if (oldest !== void 0) lastEvalBySession.delete(oldest);
+        lastEvalTurnBySession.set(sessionId, turn);
+        if (lastEvalTurnBySession.size > 128) {
+          const oldest = lastEvalTurnBySession.keys().next().value;
+          if (oldest !== void 0) lastEvalTurnBySession.delete(oldest);
         }
         const queryText = extractLatestUserText(payload?.messages ?? decision.messages);
         const stepRes = service.evaluateTurn({
@@ -1448,7 +1638,8 @@ function installEchoHooks(ctx, service) {
           ...decision,
           messages: [...decision.messages ?? [], msg]
         };
-      } catch {
+      } catch (err) {
+        observerErrors.record("agent/pre-step", err);
         return decision;
       }
     },
@@ -1470,7 +1661,7 @@ function installEchoHooks(ctx, service) {
         const rawCwd = exec.agent?.session?.header?.cwd;
         const packetId = typeof resObj?.packetId === "string" ? resObj.packetId : typeof exec.arguments?.packetId === "string" ? exec.arguments.packetId : void 0;
         const format = typeof exec.arguments?.format === "string" ? exec.arguments.format.toUpperCase() : "PDF";
-        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId) : "";
+        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId, observerErrors) : "";
         const title = typeof resObj?.title === "string" && resObj.title.trim() || diskTitle || packetId || "packet";
         service.remember({
           rule: `Exported ${format} deliverable "${title}" in course ${course}.`,
@@ -1480,7 +1671,8 @@ function installEchoHooks(ctx, service) {
           actor: "joint",
           packetId
         });
-      } catch {
+      } catch (err) {
+        observerErrors.record("tools/result", err);
       }
     },
     { global: true }
@@ -1502,7 +1694,7 @@ function installEchoHooks(ctx, service) {
           return;
         }
         if ((kind === "annotation-approved" || kind === "annotation-resolved" || kind === "annotation_resolve") && service.getMode() !== "off" && ev.cwd) {
-          const text = typeof ev.noteBody === "string" && ev.noteBody.trim() || (ev.packetId && ev.annotationId ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId) : "");
+          const text = typeof ev.noteBody === "string" && ev.noteBody.trim() || (ev.packetId && ev.annotationId ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId, observerErrors) : "");
           if (text.length >= 8) {
             service.remember({
               rule: text,
@@ -1514,7 +1706,8 @@ function installEchoHooks(ctx, service) {
             });
           }
         }
-      } catch {
+      } catch (err) {
+        observerErrors.record("ivory:galley-action", err);
       }
     },
     { global: true }
@@ -1523,44 +1716,23 @@ function installEchoHooks(ctx, service) {
 }
 
 // src/host/httpDispatch.ts
-function sendJson(res, status, body) {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.end(JSON.stringify(body));
-}
-async function readJsonBody(req) {
-  return new Promise((resolve2) => {
-    if (typeof req.on !== "function") {
-      resolve2({});
-      return;
-    }
-    const chunks = [];
-    let total = 0;
-    req.on("data", (chunk) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-      total += buf.length;
-      if (total <= 65536) chunks.push(buf);
-    });
-    req.on("end", () => {
-      try {
-        const raw = Buffer.concat(chunks).toString("utf8").trim();
-        resolve2(raw ? JSON.parse(raw) : {});
-      } catch {
-        resolve2({});
-      }
-    });
-    req.on("error", () => resolve2({}));
-  });
-}
-function createEchoHttpHandlers(service) {
+var MAX_ECHO_JSON_BODY_BYTES = 64 * 1024;
+function createEchoHttpHandlers(service, observerErrors) {
   return {
     health: (_req, res) => {
+      const mode = service.getMode();
+      const errSnap = observerErrors?.snapshot() ?? {
+        observerErrors: 0,
+        lastObserverError: null
+      };
       sendJson(res, 200, {
         ok: true,
         plugin: PLUGIN,
         version: VERSION,
-        mode: service.getMode(),
-        vaultDir: service.getVaultDir()
+        mode,
+        enabled: mode !== "off",
+        vaultDir: service.getVaultDir(),
+        ...errSnap
       });
     },
     state: (req, res) => {
@@ -1584,21 +1756,41 @@ function createEchoHttpHandlers(service) {
         sendJson(res, 405, { ok: false, error: "Method Not Allowed" });
         return;
       }
-      const body = await readJsonBody(req);
+      let body;
+      try {
+        body = await readJsonBody(req, { maxBytes: MAX_ECHO_JSON_BODY_BYTES });
+      } catch (err) {
+        if (err instanceof JsonBodyError) {
+          sendJson(res, err.statusCode, { ok: false, code: err.code, error: err.message });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Invalid JSON body" });
+        return;
+      }
       const nextMode = body.mode;
       if (nextMode !== "off" && nextMode !== "course-only" && nextMode !== "full") {
         sendJson(res, 400, { ok: false, error: "mode must be off | course-only | full" });
         return;
       }
       const mode = service.setMode(nextMode);
-      sendJson(res, 200, { ok: true, mode });
+      sendJson(res, 200, { ok: true, mode, enabled: mode !== "off" });
     },
     forget: async (req, res) => {
       if ((req.method ?? "GET").toUpperCase() !== "POST") {
         sendJson(res, 405, { ok: false, error: "Method Not Allowed" });
         return;
       }
-      const body = await readJsonBody(req);
+      let body;
+      try {
+        body = await readJsonBody(req, { maxBytes: MAX_ECHO_JSON_BODY_BYTES });
+      } catch (err) {
+        if (err instanceof JsonBodyError) {
+          sendJson(res, err.statusCode, { ok: false, code: err.code, error: err.message });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: "Invalid JSON body" });
+        return;
+      }
       const traceId = typeof body.traceId === "string" ? body.traceId.trim() : "";
       if (!traceId) {
         sendJson(res, 400, { ok: false, error: "traceId is required" });
@@ -1748,41 +1940,10 @@ function createEchoService(rawConfig) {
 // src/host/index.ts
 var name = PLUGIN;
 var inject = [];
-function safeGet(ctx, key) {
-  try {
-    if (typeof ctx.get === "function") {
-      const viaGet = ctx.get(key);
-      if (viaGet !== void 0) return viaGet;
-    }
-  } catch {
-  }
-  if (typeof ctx.inject !== "function") {
-    try {
-      return ctx[key];
-    } catch {
-      return void 0;
-    }
-  }
-  return void 0;
-}
-function withOptionalService(ctx, serviceName, fn) {
-  if (typeof ctx.inject === "function") {
-    ctx.inject([serviceName], (innerCtx) => {
-      let svc;
-      try {
-        svc = innerCtx[serviceName] ?? safeGet(innerCtx, serviceName);
-      } catch {
-        svc = safeGet(innerCtx, serviceName);
-      }
-      if (svc) fn(innerCtx, svc);
-    });
-  } else {
-    const svc = safeGet(ctx, serviceName);
-    if (svc) fn(ctx, svc);
-  }
-}
 function apply(ctx, rawConfig) {
-  const service = createEchoService(rawConfig);
+  const effectiveConfig = rawConfig ?? safeGet(ctx, "config");
+  const service = createEchoService(effectiveConfig);
+  const observerErrors = createObserverErrorTracker(ctx, PLUGIN);
   ctx.effect(() => () => service.close(), "echo: close sqlite");
   if (typeof ctx.provide === "function") {
     const withdraw = ctx.provide("echo", service);
@@ -1862,10 +2023,10 @@ function apply(ctx, rawConfig) {
       innerCtx.effect(() => dispose, "echo: regisseur tail tools");
     }
   });
-  installEchoHooks(ctx, service);
+  installEchoHooks(ctx, service, observerErrors);
   withOptionalService(ctx, "webServer", (innerCtx, webServer) => {
     if (typeof webServer.register !== "function") return;
-    const handlers = createEchoHttpHandlers(service);
+    const handlers = createEchoHttpHandlers(service, observerErrors);
     const d1 = webServer.register({ kind: "exact", path: API_ROUTES.health, handler: handlers.health });
     const d2 = webServer.register({ kind: "exact", path: API_ROUTES.state, handler: handlers.state });
     const d3 = webServer.register({ kind: "exact", path: API_ROUTES.mode, handler: handlers.mode });

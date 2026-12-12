@@ -12,7 +12,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { sanitizeCourseSlug, type EchoServiceLike } from '../core/index.ts'
+import {
+  createObserverErrorTracker,
+  type ObserverErrorTracker,
+} from 'the-ivory-tower/host-kit'
+import { PLUGIN, sanitizeCourseSlug, type EchoServiceLike } from '../core/index.ts'
 
 function flattenInlineBody(body: unknown): string {
   if (typeof body === 'string') return body.trim()
@@ -28,7 +32,12 @@ function flattenInlineBody(body: unknown): string {
   return parts.join('').replace(/\s+/g, ' ').trim()
 }
 
-function readGalleyAnnotationText(cwd: string, packetId: string, annotationId: string): string {
+function readGalleyAnnotationText(
+  cwd: string,
+  packetId: string,
+  annotationId: string,
+  observerErrors?: ObserverErrorTracker,
+): string {
   try {
     const file = join(cwd, '.dsh', 'galley', packetId, 'annotations.json')
     if (!existsSync(file)) return ''
@@ -36,18 +45,24 @@ function readGalleyAnnotationText(cwd: string, packetId: string, annotationId: s
     if (!Array.isArray(arr)) return ''
     const match = arr.find((a: unknown) => a && typeof a === 'object' && (a as { id?: string }).id === annotationId)
     return match ? flattenInlineBody((match as { body?: unknown }).body) : ''
-  } catch {
+  } catch (err) {
+    observerErrors?.record('readGalleyAnnotationText', err)
     return ''
   }
 }
 
-function readGalleyPacketTitle(cwd: string, packetId: string): string {
+function readGalleyPacketTitle(
+  cwd: string,
+  packetId: string,
+  observerErrors?: ObserverErrorTracker,
+): string {
   try {
     const file = join(cwd, '.dsh', 'galley', packetId, 'packet.json')
     if (!existsSync(file)) return ''
     const pkt = JSON.parse(readFileSync(file, 'utf8')) as { title?: unknown }
     return typeof pkt?.title === 'string' ? pkt.title.trim() : ''
-  } catch {
+  } catch (err) {
+    observerErrors?.record('readGalleyPacketTitle', err)
     return ''
   }
 }
@@ -133,10 +148,15 @@ function buildEchoTipMessage(text: string, course: string, turn: number) {
   }
 }
 
-export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
-  // Track last evaluated (turn, traceCount) per session so multi-step tool loops
-  // within the same human turn NEVER falsely increment Pin-4 sticky `missStreak`.
-  const lastEvalBySession = new Map<string, { turn: number; traceCount: number }>()
+export function installEchoHooks(
+  ctx: Context,
+  service: EchoServiceLike,
+  observerErrors: ObserverErrorTracker = createObserverErrorTracker(ctx, PLUGIN),
+): void {
+  // Track last evaluated turn per session so multi-step tool loops within the same
+  // human turn NEVER falsely increment Pin-4 sticky `missStreak` (even if a tool call
+  // adds a trace mid-turn).
+  const lastEvalTurnBySession = new Map<string, number>()
 
   // 1. KV-Cache-Safe `agent/pre-step` tail-delta injector (MUST delegate via `await next()`)
   const disposePreStep = ctx.on(
@@ -153,16 +173,20 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
         const { sessionId, course } = extractSessionAndCourse(payload?.agent)
         if (!sessionId || !course) return decision
 
-        const turn = typeof payload?.turn === 'number' ? payload.turn : 1
-        const traceCount = service.list({ course }).length
-        const prev = lastEvalBySession.get(sessionId)
-        if (prev && prev.turn === turn && prev.traceCount === traceCount) {
+        const turn =
+          typeof payload?.turn === 'number'
+            ? payload.turn
+            : typeof payload?.agent?.turn === 'number'
+              ? payload.agent.turn
+              : 1
+        const prevTurn = lastEvalTurnBySession.get(sessionId)
+        if (prevTurn === turn) {
           return decision
         }
-        lastEvalBySession.set(sessionId, { turn, traceCount })
-        if (lastEvalBySession.size > 128) {
-          const oldest = lastEvalBySession.keys().next().value
-          if (oldest !== undefined) lastEvalBySession.delete(oldest)
+        lastEvalTurnBySession.set(sessionId, turn)
+        if (lastEvalTurnBySession.size > 128) {
+          const oldest = lastEvalTurnBySession.keys().next().value
+          if (oldest !== undefined) lastEvalTurnBySession.delete(oldest)
         }
 
         const queryText = extractLatestUserText(payload?.messages ?? decision.messages)
@@ -183,7 +207,8 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
           ...decision,
           messages: [...(decision.messages ?? []), msg],
         }
-      } catch {
+      } catch (err) {
+        observerErrors.record('agent/pre-step', err)
         return decision
       }
     },
@@ -227,7 +252,7 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
               : undefined
         const format =
           typeof exec.arguments?.format === 'string' ? exec.arguments.format.toUpperCase() : 'PDF'
-        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId) : ''
+        const diskTitle = rawCwd && packetId ? readGalleyPacketTitle(rawCwd, packetId, observerErrors) : ''
         const title =
           (typeof resObj?.title === 'string' && resObj.title.trim()) ||
           diskTitle ||
@@ -242,8 +267,8 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
           actor: 'joint',
           packetId,
         })
-      } catch {
-        /* passive observer must never throw */
+      } catch (err) {
+        observerErrors.record('tools/result', err)
       }
     },
     { global: true },
@@ -285,7 +310,7 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
           const text =
             (typeof ev.noteBody === 'string' && ev.noteBody.trim()) ||
             (ev.packetId && ev.annotationId
-              ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId)
+              ? readGalleyAnnotationText(ev.cwd, ev.packetId, ev.annotationId, observerErrors)
               : '')
           if (text.length >= 8) {
             service.remember({
@@ -298,8 +323,8 @@ export function installEchoHooks(ctx: Context, service: EchoServiceLike): void {
             })
           }
         }
-      } catch {
-        /* passive observer must never throw */
+      } catch (err) {
+        observerErrors.record('ivory:galley-action', err)
       }
     },
     { global: true },

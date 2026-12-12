@@ -106,7 +106,16 @@ export function foldReceipts(
       if (existing) {
         const nextStrength =
           typeof r.strengthAfter === 'number' ? r.strengthAfter : existing.strength + 1
-        tracesById.set(r.traceId, { ...existing, strength: nextStrength })
+        tracesById.set(r.traceId, { ...existing, strength: nextStrength, forgotten: false })
+        for (const [sid, seats] of hotBySession.entries()) {
+          let changed = false
+          const updatedSeats = seats.map((s) => {
+            if (s.traceId !== r.traceId) return s
+            changed = true
+            return { ...s, strength: nextStrength }
+          })
+          if (changed) hotBySession.set(sid, updatedSeats)
+        }
       }
       continue
     }
@@ -177,9 +186,14 @@ export function evaluatePins(input: {
     extractExactStudioIds(candidate.verbatim).some((id) => queryExactIds.includes(id))
 
   const sameCourse = candidate.locus.course === currentCourse
-  const isStandingCoursePref = candidate.act === 'explicit_preference' && sameCourse
+  const isGlobalStandingPref =
+    config.mode === 'full' &&
+    candidate.act === 'explicit_preference' &&
+    candidate.locus.course === '__global__'
+  const isStandingCoursePref =
+    (candidate.act === 'explicit_preference' && sameCourse) || isGlobalStandingPref
 
-  // Pin 1: Standing course preference wakes up on Turn 1 automatically; otherwise >= minSameCourseAnchors or exact ID
+  // Pin 1: Standing course/global preference wakes up on Turn 1 automatically; otherwise >= minSameCourseAnchors or exact ID
   const pin1Anchors =
     isStandingCoursePref ||
     exactIdHit ||
@@ -188,6 +202,7 @@ export function evaluatePins(input: {
   // Pin 2: Strict course fence in 'course-only'; cross-course craft bridge in 'full' requires >= minBridgeAnchors & never settled_canon
   const pin2Scope =
     sameCourse ||
+    isGlobalStandingPref ||
     (config.mode === 'full' &&
       candidate.act !== 'settled_canon' &&
       matchedAnchors.length >= config.minBridgeAnchors)
@@ -315,7 +330,9 @@ export function stepHotDesk(input: StepHotDeskInput): StepHotDeskOutput {
     }
 
     const standingCoursePref =
-      trace.act === 'explicit_preference' && trace.locus.course === currentCourse
+      trace.act === 'explicit_preference' &&
+      (trace.locus.course === currentCourse ||
+        (config.mode === 'full' && trace.locus.course === '__global__'))
     const hit = standingCoursePref || trace.anchors.some((a) => querySet.has(a))
     const nextMiss = hit ? 0 : seat.missStreak + 1
 
@@ -409,17 +426,45 @@ export function stepHotDesk(input: StepHotDeskInput): StepHotDeskOutput {
       continue
     }
 
-    // Displace a decaying incumbent (missStreak > 0) if candidate is strictly stronger
-    const victimIdx = seats.findIndex(
-      (s) =>
+    // Displace the weakest / most-decayed eligible incumbent (missStreak > 0) fairly
+    let victimIdx = -1
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i]!
+      const eligible =
         s.missStreak > 0 &&
         ((trace.locus.course === currentCourse && s.course !== currentCourse) ||
-          (trace.locus.course === currentCourse) === (s.course === currentCourse) &&
-            trace.strength > s.strength),
-    )
+          ((trace.locus.course === currentCourse) === (s.course === currentCourse) &&
+            trace.strength > s.strength))
+      if (!eligible) continue
+      if (victimIdx < 0) {
+        victimIdx = i
+        continue
+      }
+      const cur = seats[victimIdx]!
+      const sCross = s.course !== currentCourse ? 1 : 0
+      const curCross = cur.course !== currentCourse ? 1 : 0
+      if (sCross !== curCross) {
+        if (sCross > curCross) victimIdx = i
+        continue
+      }
+      if (s.strength !== cur.strength) {
+        if (s.strength < cur.strength) victimIdx = i
+        continue
+      }
+      if (s.missStreak !== cur.missStreak) {
+        if (s.missStreak > cur.missStreak) victimIdx = i
+        continue
+      }
+      if (s.traceId.localeCompare(cur.traceId) < 0) {
+        victimIdx = i
+      }
+    }
     if (victimIdx >= 0) {
       const victim = seats[victimIdx]!
       seats.splice(victimIdx, 1)
+      const victimTrace = tracesById.get(victim.traceId)
+      const victimGrp = victimTrace?.locus.packetId ?? victimTrace?.locus.sessionId ?? victim.traceId
+      packetCounts.set(victimGrp, Math.max(0, (packetCounts.get(victimGrp) ?? 1) - 1))
       newReceipts.push({
         seq: ++seq,
         ts,
