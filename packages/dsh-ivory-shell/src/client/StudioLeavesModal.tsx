@@ -28,7 +28,11 @@ import {
   type IvoryLocale,
   type IvoryMessageKey,
 } from '../shared/i18n.ts'
-import { openRightTabSafe } from './deskClient.ts'
+import {
+  getIvoryDesktopBridge,
+  openRightTabSafe,
+  type IvoryDesktopUpdateCheckResult,
+} from './deskClient.ts'
 
 export interface StudioLeavesModalProps {
   readonly ctx: Context
@@ -228,6 +232,32 @@ export function StudioLeavesModal({
   const [loading, setLoading] = useState(false)
   const [controlBusyId, setControlBusyId] = useState<string | null>(null)
   const [controlError, setControlError] = useState<string | null>(null)
+  const [updateState, setUpdateState] = useState<IvoryDesktopUpdateCheckResult | null>(null)
+  const [updateChecking, setUpdateChecking] = useState(false)
+
+  const desktopBridge = getIvoryDesktopBridge()
+  const hasDesktopUpdater = typeof desktopBridge?.checkForUpdates === 'function'
+
+  const runUpdateCheck = async (force: boolean): Promise<void> => {
+    const bridge = getIvoryDesktopBridge()
+    if (typeof bridge?.checkForUpdates !== 'function') return
+    setUpdateChecking(true)
+    try {
+      const res = await bridge.checkForUpdates({ force })
+      if (res && typeof res === 'object') {
+        setUpdateState(res)
+      }
+    } catch (err) {
+      setUpdateState({
+        ok: false,
+        status: 'error',
+        currentVersion: '',
+        error: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setUpdateChecking(false)
+    }
+  }
 
   const commitSnapshots = (next: Readonly<Record<string, StudioLeafSnapshot>>): void => {
     setSnapshotsById(next)
@@ -261,6 +291,9 @@ export function StudioLeavesModal({
       setSelectedId(descriptors[0]?.id ?? '')
     }
     void refreshAll()
+    if (typeof getIvoryDesktopBridge()?.checkForUpdates === 'function') {
+      void runUpdateCheck(false)
+    }
     return undefined
   }, [open, initialSelectedId])
 
@@ -645,6 +678,68 @@ export function StudioLeavesModal({
             ) : null}
           </div>
         </div>
+
+        {hasDesktopUpdater ? (
+          <div className="ivory-leaves-footer" data-testid="ivory-leaves-update-row">
+            <span
+              className="ivory-leaves-update-status"
+              data-testid="ivory-leaves-update-status"
+              data-status={updateState?.status ?? (updateChecking ? 'checking' : 'idle')}
+              title={updateState?.error || updateState?.releaseNotesSummary || undefined}
+            >
+              {updateChecking
+                ? translate(locale, 'leavesUpdateChecking')
+                : updateState?.status === 'up-to-date'
+                  ? `${translate(locale, 'leavesUpdateUpToDate')}${
+                      updateState.currentVersion
+                        ? ` · v${updateState.currentVersion.replace(/^v/i, '')}`
+                        : ''
+                    }`
+                  : updateState?.status === 'error'
+                    ? translate(locale, 'leavesUpdateError')
+                    : updateState?.status === 'update-available' && updateState.currentVersion
+                      ? `v${updateState.currentVersion.replace(/^v/i, '')}`
+                      : ''}
+            </span>
+            {updateState?.status === 'update-available' ? (
+              <button
+                type="button"
+                className="ivory-leaves-update-pill"
+                data-testid="ivory-leaves-update-btn"
+                onClick={() => {
+                  const targetUrl = updateState.downloadUrl || updateState.releaseUrl
+                  if (!targetUrl) return
+                  const openExternal = getIvoryDesktopBridge()?.openExternalUrl
+                  if (typeof openExternal === 'function') {
+                    void openExternal(targetUrl)
+                    return
+                  }
+                  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+                    window.open(targetUrl, '_blank', 'noopener,noreferrer')
+                  }
+                }}
+              >
+                {translate(locale, 'leavesUpdateAvailablePill', {
+                  version: (updateState.latestVersion || '').replace(/^v/i, ''),
+                })}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ivory-btn"
+                data-testid="ivory-leaves-check-updates-btn"
+                disabled={updateChecking}
+                onClick={() => {
+                  void runUpdateCheck(true)
+                }}
+              >
+                {updateChecking
+                  ? translate(locale, 'leavesUpdateChecking')
+                  : translate(locale, 'leavesCheckUpdatesAction')}
+              </button>
+            )}
+          </div>
+        ) : null}
       </aside>
     </div>
   )

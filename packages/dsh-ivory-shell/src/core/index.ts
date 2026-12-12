@@ -93,6 +93,16 @@ export {
 } from './diagnostics.ts'
 
 export {
+  SUPPORT_EMAIL,
+  GITHUB_NEW_ISSUE_URL,
+  MAX_REPORT_LINK_CHARS,
+  scrubReportText,
+  buildGithubIssueUrl,
+  buildSupportMailtoUrl,
+  type ReportLinkInput,
+} from './reportLinks.ts'
+
+export {
   CREATE_COURSE_SCHEMA,
   REPORT_ISSUE_SCHEMA,
   CREATE_COURSE_SEARCH_TERMS,

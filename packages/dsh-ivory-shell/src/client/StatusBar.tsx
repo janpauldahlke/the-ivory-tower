@@ -9,6 +9,7 @@ import type { SlotStandardPropsLike } from '@deepseek-ai/dsh-client-ui-slots'
 import { API_ROUTES } from '../shared/types.ts'
 import { STATUS_DOT_GLYPHS, translate, type IvoryLocale } from '../shared/i18n.ts'
 import type { DeskDocumentSummary, LiveStageActivity, LiveStageOrgan } from '../shared/types.ts'
+import { buildGithubIssueUrl, buildSupportMailtoUrl } from '../core/reportLinks.ts'
 import {
   UI_ZOOM_FACTORS,
   applyUiZoomFactor,
@@ -134,6 +135,26 @@ function formatZoomPercent(factor: UiZoomFactor): string {
   return `${Math.round(factor * 100)}%`
 }
 
+function extractBundleName(bundleDir?: string | null): string | undefined {
+  if (typeof bundleDir !== 'string' || bundleDir.trim().length === 0) return undefined
+  const trimmed = bundleDir.trim().replace(/[\\/]+$/, '')
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  const base = idx >= 0 ? trimmed.slice(idx + 1) : trimmed
+  return base.length > 0 ? base : undefined
+}
+
+interface SubmittedReportSnapshot {
+  readonly title: string
+  readonly summary: string
+  readonly steps: string
+  readonly bundleDir?: string
+  readonly ticketPath?: string
+  readonly bundleName?: string
+  readonly appVersion?: string
+  readonly platform?: string
+  readonly arch?: string
+}
+
 export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
   return function IvoryStatusBar(props: SlotStandardPropsLike) {
     const locale = useIvoryLocale(ctx)
@@ -164,6 +185,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
     const [reportBusy, setReportBusy] = useState(false)
     const [reportDone, setReportDone] = useState(false)
     const [reportError, setReportError] = useState<string | null>(null)
+    const [submittedReport, setSubmittedReport] = useState<SubmittedReportSnapshot | null>(null)
     const prevOrganRef = useRef<LiveStageOrgan | null>(null)
     const pausedForTurnRef = useRef<string | null>(null)
 
@@ -304,6 +326,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       setReportOpen(true)
       setReportDone(false)
       setReportError(null)
+      setSubmittedReport(null)
       setReportTitle('')
       setReportSummary('')
       setReportSteps('')
@@ -326,13 +349,15 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
       if (reportBusy || typeof globalThis.fetch !== 'function') return
       const title = reportTitle.trim()
       const summary = reportSummary.trim()
+      const steps = reportSteps.trim()
       if (!title || !summary) return
       setReportBusy(true)
       setReportError(null)
       try {
+        const bridge = getIvoryDesktopBridge()
         let pngBase64: string | undefined
         if (attachScreenshot) {
-          const capture = getIvoryDesktopBridge()?.captureWindowScreenshot
+          const capture = bridge?.captureWindowScreenshot
           if (typeof capture === 'function') {
             const shot = await capture()
             if (typeof shot === 'string' && shot.length > 0) {
@@ -346,7 +371,7 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
           body: JSON.stringify({
             title,
             summary,
-            ...(reportSteps.trim() ? { stepsToReproduce: reportSteps.trim() } : {}),
+            ...(steps ? { stepsToReproduce: steps } : {}),
             ...(runtime.activeCwd ? { cwd: runtime.activeCwd } : {}),
             ...(pngBase64 ? { pngBase64 } : {}),
           }),
@@ -362,12 +387,111 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
           setReportError(msg)
           return
         }
+        let bundleDir: string | undefined
+        let ticketPath: string | undefined
+        try {
+          const okBody = (await res.json()) as { bundleDir?: unknown; ticketPath?: unknown }
+          if (typeof okBody?.bundleDir === 'string' && okBody.bundleDir.trim()) {
+            bundleDir = okBody.bundleDir.trim()
+          }
+          if (typeof okBody?.ticketPath === 'string' && okBody.ticketPath.trim()) {
+            ticketPath = okBody.ticketPath.trim()
+          }
+        } catch {
+          /* ignore non-JSON body */
+        }
+        let appVersion: string | undefined
+        if (typeof bridge?.getAppVersion === 'function') {
+          try {
+            const v = await bridge.getAppVersion()
+            if (typeof v === 'string' && v.trim()) appVersion = v.trim()
+          } catch {
+            /* optional bridge */
+          }
+        }
+        setSubmittedReport({
+          title,
+          summary,
+          steps,
+          bundleDir,
+          ticketPath,
+          bundleName: extractBundleName(bundleDir),
+          appVersion,
+          platform: bridge?.platform,
+          arch: bridge?.arch,
+        })
         setReportDone(true)
       } catch (err) {
         setReportError(err instanceof Error ? err.message : String(err))
       } finally {
         setReportBusy(false)
       }
+    }
+
+    const handleOpenGithubIssue = (): void => {
+      if (!submittedReport) return
+      const url = buildGithubIssueUrl({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || undefined,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName,
+      })
+      const openExternal = getIvoryDesktopBridge()?.openExternalUrl
+      if (typeof openExternal === 'function') {
+        void openExternal(url)
+        return
+      }
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
+    }
+
+    const handleSendReportEmail = (): void => {
+      if (!submittedReport) return
+      const url = buildSupportMailtoUrl({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || undefined,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName,
+      })
+      const openExternal = getIvoryDesktopBridge()?.openExternalUrl
+      if (typeof openExternal === 'function') {
+        void openExternal(url)
+        return
+      }
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.href = url
+      }
+    }
+
+    const handleRevealReportFolder = (): void => {
+      if (typeof globalThis.fetch !== 'function') return
+      const coursesRoot = deskStore.getSnapshot().coursesRoot
+      const bundleName = submittedReport?.bundleName
+      const payload =
+        coursesRoot && bundleName
+          ? { cwd: coursesRoot, subpath: `_diagnostics/${bundleName}` }
+          : submittedReport?.bundleDir
+            ? { cwd: submittedReport.bundleDir }
+            : coursesRoot
+              ? { cwd: coursesRoot, subpath: '_diagnostics' }
+              : null
+      if (!payload) return
+      void globalThis
+        .fetch(API_ROUTES.REVEAL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        .catch(() => {
+          /* non-fatal */
+        })
     }
 
     const [layoutRatio, setLayoutRatio] = useState<'workbench-70' | 'workbench-50' | 'workbench-full'>(() => {
@@ -639,7 +763,41 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
             <div className="ivory-report-modal" role="dialog" aria-modal="true">
               <div className="ivory-report-modal-title">{translate(locale, 'reportIssueTitle')}</div>
               {reportDone ? (
-                <p className="ivory-report-done">{translate(locale, 'reportIssueDone')}</p>
+                <>
+                  <p className="ivory-report-done">{translate(locale, 'reportIssueDone')}</p>
+                  {submittedReport?.bundleName ? (
+                    <div className="ivory-report-bundle-path" data-testid="ivory-report-bundle-name">
+                      <span>{translate(locale, 'reportIssueBundleLabel')}: </span>
+                      <code>{submittedReport.bundleName}</code>
+                    </div>
+                  ) : null}
+                  <div className="ivory-report-optin-actions">
+                    <button
+                      type="button"
+                      className="ivory-btn"
+                      data-testid="ivory-report-github-btn"
+                      onClick={handleOpenGithubIssue}
+                    >
+                      {translate(locale, 'reportIssueOpenGithub')}
+                    </button>
+                    <button
+                      type="button"
+                      className="ivory-btn"
+                      data-testid="ivory-report-email-btn"
+                      onClick={handleSendReportEmail}
+                    >
+                      {translate(locale, 'reportIssueSendEmail')}
+                    </button>
+                    <button
+                      type="button"
+                      className="ivory-btn"
+                      data-testid="ivory-report-reveal-btn"
+                      onClick={handleRevealReportFolder}
+                    >
+                      {translate(locale, 'reportIssueOpenFolder')}
+                    </button>
+                  </div>
+                </>
               ) : (
                 <>
                   <label className="ivory-report-label">
@@ -717,7 +875,9 @@ export function createStatusBar(ctx: Context, deskStore: IvoryDeskStore) {
                   disabled={reportBusy}
                   onClick={() => setReportOpen(false)}
                 >
-                  {translate(locale, 'reportIssueCancel')}
+                  {reportDone
+                    ? translate(locale, 'reportIssueClose')
+                    : translate(locale, 'reportIssueCancel')}
                 </button>
               </div>
             </div>

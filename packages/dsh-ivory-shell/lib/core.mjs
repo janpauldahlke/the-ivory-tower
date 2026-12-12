@@ -75,8 +75,13 @@ var EN_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Attach screenshot",
   reportIssueSubmit: "Send report",
   reportIssueCancel: "Cancel",
+  reportIssueClose: "Close",
   reportIssueWorking: "Writing\u2026",
   reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
+  reportIssueBundleLabel: "Saved folder",
+  reportIssueOpenGithub: "Open GitHub Issue",
+  reportIssueSendEmail: "Send via Email",
+  reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
   paperFocusLabel: "Full",
@@ -125,7 +130,12 @@ var EN_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
   leafControlHeadless: "Headless",
-  leafControlPill: "Pill"
+  leafControlPill: "Pill",
+  leavesCheckUpdatesAction: "Check for updates",
+  leavesUpdateChecking: "Checking\u2026",
+  leavesUpdateUpToDate: "Up to date",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update check failed"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -190,8 +200,13 @@ var DE_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Bildschirmfoto anh\xE4ngen",
   reportIssueSubmit: "Bericht senden",
   reportIssueCancel: "Abbrechen",
+  reportIssueClose: "Schlie\xDFen",
   reportIssueWorking: "Schreibt\u2026",
   reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
+  reportIssueBundleLabel: "Gespeicherter Ordner",
+  reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
+  reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
   paperFocusLabel: "Vollbild",
@@ -240,7 +255,12 @@ var DE_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
   leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt"
+  leafControlPill: "Kompakt",
+  leavesCheckUpdatesAction: "Nach Updates suchen",
+  leavesUpdateChecking: "Pr\xFCft\u2026",
+  leavesUpdateUpToDate: "Aktuell",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update-Pr\xFCfung fehlgeschlagen"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -1497,10 +1517,33 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
 }
 
 .ivory-report-done {
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ivory-ink);
+}
+
+.ivory-report-bundle-path {
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
+  word-break: break-all;
+}
+
+.ivory-report-bundle-path code {
+  color: var(--ivory-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.ivory-report-optin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 /* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
@@ -2034,6 +2077,52 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   justify-content: flex-end;
   gap: 8px;
 }
+
+.ivory-leaves-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-update-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ivory-leaves-update-status[data-status="error"] {
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-update-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+
+.ivory-leaves-update-pill:hover:not(:disabled) {
+  opacity: 0.88;
+}
 `.trim();
 }
 
@@ -2349,6 +2438,125 @@ async function writeIssueReport(coursesRoot, input) {
     screenshotSaved,
     ...screenshotWarning ? { screenshotWarning } : {}
   };
+}
+
+// src/core/reportLinks.ts
+var SUPPORT_EMAIL = "support@the-ivory-tower.app";
+var GITHUB_NEW_ISSUE_URL = "https://github.com/janpauldahlke/the-ivory-tower/issues/new";
+var MAX_REPORT_LINK_CHARS = 1800;
+var REPORT_SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\bBearer\s+[A-Za-z0-9._\-+=/]{8,}/gi,
+  /\b(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|serperApiKey)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi,
+  /(?:^|[\s"'])(?:\.env|\.credentials\.ya?ml)(?:$|[\s"'])/gim,
+  /(?:OPENAI|ANTHROPIC|DEEPSEEK|HF|HUGGINGFACE|AWS|GOOGLE|PAULINE|SERPER)[_A-Z0-9]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi
+];
+var REPORT_JSON_SECRET_VALUE_RE = /"(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|password|serperApiKey)"\s*:\s*"[^"]+"/gi;
+function scrubReportText(raw) {
+  if (typeof raw !== "string" || raw.length === 0) return "";
+  let out = raw;
+  for (const pattern of REPORT_SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  out = out.replace(REPORT_JSON_SECRET_VALUE_RE, (match) => {
+    const colon = match.indexOf(":");
+    if (colon < 0) return '"[REDACTED]"';
+    return `${match.slice(0, colon + 1)} "[REDACTED]"`;
+  });
+  return out;
+}
+function sanitizeLine(raw) {
+  if (typeof raw !== "string") return "";
+  return scrubReportText(raw).replace(/\s+/g, " ").trim();
+}
+function sanitizeBlock(raw) {
+  if (typeof raw !== "string") return "";
+  return scrubReportText(raw).trim();
+}
+function buildReportBody(input) {
+  const version = sanitizeLine(input.appVersion) || "unknown";
+  const platform = sanitizeLine(input.platform);
+  const arch = sanitizeLine(input.arch);
+  const envLine = platform ? arch ? `${platform} (${arch})` : platform : arch ? `unknown (${arch})` : "unknown";
+  const summary = sanitizeBlock(input.summary);
+  const steps = sanitizeBlock(input.stepsToReproduce);
+  const bundleName = sanitizeLine(input.bundleName);
+  const lines = [
+    `Version: ${version}`,
+    `Platform: ${envLine}`,
+    "",
+    "## Summary",
+    summary || "(none)"
+  ];
+  if (steps) {
+    lines.push("", "## Steps to reproduce", steps);
+  }
+  lines.push(
+    "",
+    bundleName ? `Local scrubbed diagnostics bundle saved under: _diagnostics/${bundleName}` : "Local scrubbed diagnostics bundle saved under: _diagnostics/"
+  );
+  return lines.join("\n");
+}
+var TRUNCATION_SUFFIX = "\n\n... (truncated)";
+function safeSliceUtf16(str, end) {
+  if (end <= 0) return "";
+  if (end >= str.length) return str;
+  const last = str.charCodeAt(end - 1);
+  if (last >= 55296 && last <= 56319) {
+    return str.slice(0, end - 1);
+  }
+  return str.slice(0, end);
+}
+function fitEncodedUrl(buildUrl, rawTitle, rawBody, maxChars) {
+  let title = safeSliceUtf16(rawTitle, 140).trim() || "Issue report";
+  const full = buildUrl(title, rawBody);
+  if (full.length <= maxChars) return full;
+  while (title.length > 1 && buildUrl(title, "").length > maxChars) {
+    title = safeSliceUtf16(title, Math.max(1, Math.floor(title.length * 0.75))).trim();
+  }
+  if (buildUrl(title, "").length > maxChars) {
+    return buildUrl("", "").slice(0, maxChars);
+  }
+  const suffixFits = buildUrl(title, TRUNCATION_SUFFIX).length <= maxChars;
+  const suffix = suffixFits ? TRUNCATION_SUFFIX : "";
+  let lo = 0;
+  let hi = rawBody.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${safeSliceUtf16(rawBody, mid).trimEnd()}${suffix}`;
+    if (buildUrl(title, candidate).length <= maxChars) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const truncatedBody = `${safeSliceUtf16(rawBody, lo).trimEnd()}${suffix}`;
+  const finalUrl = buildUrl(title, truncatedBody);
+  return finalUrl.length <= maxChars ? finalUrl : buildUrl(title, "");
+}
+function buildGithubIssueUrl(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const body = buildReportBody(input);
+  return fitEncodedUrl(
+    (t, b) => {
+      const qs = new URLSearchParams({ title: t, body: b }).toString();
+      return `${GITHUB_NEW_ISSUE_URL}?${qs}`;
+    },
+    title,
+    body,
+    MAX_REPORT_LINK_CHARS
+  );
+}
+function buildSupportMailtoUrl(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const subject = `[Ivory Tower] ${title}`;
+  const body = buildReportBody(input);
+  return fitEncodedUrl(
+    (s, b) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`,
+    subject,
+    body,
+    MAX_REPORT_LINK_CHARS
+  );
 }
 
 // src/core/tailTools.ts
@@ -3052,11 +3260,13 @@ export {
   DIAGNOSTICS_DIRNAME,
   DiagnosticError,
   EN_MESSAGES,
+  GITHUB_NEW_ISSUE_URL,
   IVORY_MESSAGES,
   IVORY_PALETTE,
   IVORY_THEME_TOKENS,
   MAX_COURSE_SLUG_LENGTH,
   MAX_PNG_BYTES,
+  MAX_REPORT_LINK_CHARS,
   MAX_TRAJECTORY_EVENTS,
   MINI_SPRIG_LEAF_PATH,
   MINI_SPRIG_VEIN_PATH,
@@ -3067,12 +3277,15 @@ export {
   REPORT_ISSUE_SCHEMA,
   REPORT_ISSUE_SEARCH_TERMS,
   STATUS_DOT_GLYPHS,
+  SUPPORT_EMAIL,
   VERSION,
   buildBotanicalTreeLayout,
   buildDeskSnapshot,
+  buildGithubIssueUrl,
   buildIvoryStylesheet,
   buildLeafSnapshot,
   buildMiniSprigLayout,
+  buildSupportMailtoUrl,
   collectTrajectoryTail,
   computeLeafBranchLayout,
   createIvoryTailToolProvider,
@@ -3091,6 +3304,7 @@ export {
   resolveLeafLabel,
   resolveStarterCards,
   sanitizeTrajectoryTail,
+  scrubReportText,
   slugifyCourseTitle,
   summarizeGalleyPacket,
   summarizeLeaves,

@@ -127,8 +127,13 @@ var EN_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Attach screenshot",
   reportIssueSubmit: "Send report",
   reportIssueCancel: "Cancel",
+  reportIssueClose: "Close",
   reportIssueWorking: "Writing\u2026",
   reportIssueDone: "Diagnostic bundle saved under Courses/_diagnostics.",
+  reportIssueBundleLabel: "Saved folder",
+  reportIssueOpenGithub: "Open GitHub Issue",
+  reportIssueSendEmail: "Send via Email",
+  reportIssueOpenFolder: "Open Report Folder",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Interface scale",
   paperFocusLabel: "Full",
@@ -177,7 +182,12 @@ var EN_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Course only",
   leafControlFull: "Full",
   leafControlHeadless: "Headless",
-  leafControlPill: "Pill"
+  leafControlPill: "Pill",
+  leavesCheckUpdatesAction: "Check for updates",
+  leavesUpdateChecking: "Checking\u2026",
+  leavesUpdateUpToDate: "Up to date",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update check failed"
 });
 var DE_MESSAGES = Object.freeze({
   // Shelf header & courses
@@ -242,8 +252,13 @@ var DE_MESSAGES = Object.freeze({
   reportIssueAttachScreenshot: "Bildschirmfoto anh\xE4ngen",
   reportIssueSubmit: "Bericht senden",
   reportIssueCancel: "Abbrechen",
+  reportIssueClose: "Schlie\xDFen",
   reportIssueWorking: "Schreibt\u2026",
   reportIssueDone: "Diagnostik-Paket unter Courses/_diagnostics gespeichert.",
+  reportIssueBundleLabel: "Gespeicherter Ordner",
+  reportIssueOpenGithub: "GitHub Issue \xF6ffnen",
+  reportIssueSendEmail: "Per E-Mail senden",
+  reportIssueOpenFolder: "Bericht-Ordner \xF6ffnen",
   uiScaleLabel: "Aa",
   uiScaleTooltip: "Oberfl\xE4chengr\xF6\xDFe",
   paperFocusLabel: "Vollbild",
@@ -292,7 +307,12 @@ var DE_MESSAGES = Object.freeze({
   leafControlCourseOnly: "Nur Kurs",
   leafControlFull: "Voll",
   leafControlHeadless: "Kopflos",
-  leafControlPill: "Kompakt"
+  leafControlPill: "Kompakt",
+  leavesCheckUpdatesAction: "Nach Updates suchen",
+  leavesUpdateChecking: "Pr\xFCft\u2026",
+  leavesUpdateUpToDate: "Aktuell",
+  leavesUpdateAvailablePill: "Update v{version}",
+  leavesUpdateError: "Update-Pr\xFCfung fehlgeschlagen"
 });
 var IVORY_MESSAGES = Object.freeze({
   en: EN_MESSAGES,
@@ -983,10 +1003,33 @@ form:has([data-ivory-readonly-lock="true"]) textarea {
 }
 
 .ivory-report-done {
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ivory-ink);
+}
+
+.ivory-report-bundle-path {
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  border-radius: var(--ivory-radius);
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 11.5px;
+  color: var(--ivory-ink-muted);
+  word-break: break-all;
+}
+
+.ivory-report-bundle-path code {
+  color: var(--ivory-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.ivory-report-optin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 /* \u2500\u2500 2026 Workbench-Center Layout (70/30 default & 50/50 balanced) \u2014 Zero-Fork CSS Grid Swap \u2500\u2500 */
@@ -1520,6 +1563,52 @@ html[data-ivory-layout^="workbench-"] :has(> [data-rightbar-col]):not([data-righ
   justify-content: flex-end;
   gap: 8px;
 }
+
+.ivory-leaves-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ivory-line);
+  background: var(--ivory-desk);
+  font-size: 12px;
+  color: var(--ivory-ink-muted);
+}
+
+.ivory-leaves-update-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ivory-leaves-update-status[data-status="error"] {
+  color: var(--ivory-correction);
+}
+
+.ivory-leaves-update-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ivory-verified);
+  background: var(--ivory-verified-soft);
+  color: var(--ivory-verified);
+  font-family: var(--ivory-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+
+.ivory-leaves-update-pill:hover:not(:disabled) {
+  opacity: 0.88;
+}
 `.trim();
 }
 
@@ -1811,6 +1900,8 @@ var UI_ZOOM_STORAGE_KEY = "ivory-shell:ui-zoom";
 var UI_ZOOM_FACTORS = Object.freeze([0.85, 0.9, 1, 1.1, 1.25, 1.4]);
 function getIvoryDesktopBridge() {
   try {
+    const winBridge = typeof window !== "undefined" ? window.__IVORY_DESKTOP__ : void 0;
+    if (winBridge) return winBridge;
     return globalThis.__IVORY_DESKTOP__;
   } catch {
     return void 0;
@@ -2978,6 +3069,30 @@ function StudioLeavesModal({
   const [loading, setLoading] = (0, import_react3.useState)(false);
   const [controlBusyId, setControlBusyId] = (0, import_react3.useState)(null);
   const [controlError, setControlError] = (0, import_react3.useState)(null);
+  const [updateState, setUpdateState] = (0, import_react3.useState)(null);
+  const [updateChecking, setUpdateChecking] = (0, import_react3.useState)(false);
+  const desktopBridge = getIvoryDesktopBridge();
+  const hasDesktopUpdater = typeof desktopBridge?.checkForUpdates === "function";
+  const runUpdateCheck = async (force) => {
+    const bridge = getIvoryDesktopBridge();
+    if (typeof bridge?.checkForUpdates !== "function") return;
+    setUpdateChecking(true);
+    try {
+      const res = await bridge.checkForUpdates({ force });
+      if (res && typeof res === "object") {
+        setUpdateState(res);
+      }
+    } catch (err) {
+      setUpdateState({
+        ok: false,
+        status: "error",
+        currentVersion: "",
+        error: err instanceof Error ? err.message : String(err)
+      });
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
   const commitSnapshots = (next) => {
     setSnapshotsById(next);
     onSnapshotsChange?.(next);
@@ -3005,6 +3120,9 @@ function StudioLeavesModal({
       setSelectedId(descriptors[0]?.id ?? "");
     }
     void refreshAll();
+    if (typeof getIvoryDesktopBridge()?.checkForUpdates === "function") {
+      void runUpdateCheck(false);
+    }
     return void 0;
   }, [open, initialSelectedId]);
   (0, import_react3.useEffect)(() => {
@@ -3348,7 +3466,54 @@ function StudioLeavesModal({
                   }
                 ) : null
               ] })
-            ] })
+            ] }),
+            hasDesktopUpdater ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ivory-leaves-footer", "data-testid": "ivory-leaves-update-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "span",
+                {
+                  className: "ivory-leaves-update-status",
+                  "data-testid": "ivory-leaves-update-status",
+                  "data-status": updateState?.status ?? (updateChecking ? "checking" : "idle"),
+                  title: updateState?.error || updateState?.releaseNotesSummary || void 0,
+                  children: updateChecking ? translate(locale, "leavesUpdateChecking") : updateState?.status === "up-to-date" ? `${translate(locale, "leavesUpdateUpToDate")}${updateState.currentVersion ? ` \xB7 v${updateState.currentVersion.replace(/^v/i, "")}` : ""}` : updateState?.status === "error" ? translate(locale, "leavesUpdateError") : updateState?.status === "update-available" && updateState.currentVersion ? `v${updateState.currentVersion.replace(/^v/i, "")}` : ""
+                }
+              ),
+              updateState?.status === "update-available" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-leaves-update-pill",
+                  "data-testid": "ivory-leaves-update-btn",
+                  onClick: () => {
+                    const targetUrl = updateState.downloadUrl || updateState.releaseUrl;
+                    if (!targetUrl) return;
+                    const openExternal = getIvoryDesktopBridge()?.openExternalUrl;
+                    if (typeof openExternal === "function") {
+                      void openExternal(targetUrl);
+                      return;
+                    }
+                    if (typeof window !== "undefined" && typeof window.open === "function") {
+                      window.open(targetUrl, "_blank", "noopener,noreferrer");
+                    }
+                  },
+                  children: translate(locale, "leavesUpdateAvailablePill", {
+                    version: (updateState.latestVersion || "").replace(/^v/i, "")
+                  })
+                }
+              ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ivory-btn",
+                  "data-testid": "ivory-leaves-check-updates-btn",
+                  disabled: updateChecking,
+                  onClick: () => {
+                    void runUpdateCheck(true);
+                  },
+                  children: updateChecking ? translate(locale, "leavesUpdateChecking") : translate(locale, "leavesCheckUpdatesAction")
+                }
+              )
+            ] }) : null
           ]
         }
       )
@@ -3866,6 +4031,127 @@ function createStagedBanner(ctx, deskStore) {
 
 // src/client/StatusBar.tsx
 var import_react7 = require("react");
+
+// src/core/reportLinks.ts
+var SUPPORT_EMAIL = "support@the-ivory-tower.app";
+var GITHUB_NEW_ISSUE_URL = "https://github.com/janpauldahlke/the-ivory-tower/issues/new";
+var MAX_REPORT_LINK_CHARS = 1800;
+var REPORT_SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\bBearer\s+[A-Za-z0-9._\-+=/]{8,}/gi,
+  /\b(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|serperApiKey)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi,
+  /(?:^|[\s"'])(?:\.env|\.credentials\.ya?ml)(?:$|[\s"'])/gim,
+  /(?:OPENAI|ANTHROPIC|DEEPSEEK|HF|HUGGINGFACE|AWS|GOOGLE|PAULINE|SERPER)[_A-Z0-9]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*['"]?[^\s'",}{]+['"]?/gi
+];
+var REPORT_JSON_SECRET_VALUE_RE = /"(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|password|serperApiKey)"\s*:\s*"[^"]+"/gi;
+function scrubReportText(raw) {
+  if (typeof raw !== "string" || raw.length === 0) return "";
+  let out = raw;
+  for (const pattern of REPORT_SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  out = out.replace(REPORT_JSON_SECRET_VALUE_RE, (match) => {
+    const colon = match.indexOf(":");
+    if (colon < 0) return '"[REDACTED]"';
+    return `${match.slice(0, colon + 1)} "[REDACTED]"`;
+  });
+  return out;
+}
+function sanitizeLine(raw) {
+  if (typeof raw !== "string") return "";
+  return scrubReportText(raw).replace(/\s+/g, " ").trim();
+}
+function sanitizeBlock(raw) {
+  if (typeof raw !== "string") return "";
+  return scrubReportText(raw).trim();
+}
+function buildReportBody(input) {
+  const version = sanitizeLine(input.appVersion) || "unknown";
+  const platform = sanitizeLine(input.platform);
+  const arch = sanitizeLine(input.arch);
+  const envLine = platform ? arch ? `${platform} (${arch})` : platform : arch ? `unknown (${arch})` : "unknown";
+  const summary = sanitizeBlock(input.summary);
+  const steps = sanitizeBlock(input.stepsToReproduce);
+  const bundleName = sanitizeLine(input.bundleName);
+  const lines = [
+    `Version: ${version}`,
+    `Platform: ${envLine}`,
+    "",
+    "## Summary",
+    summary || "(none)"
+  ];
+  if (steps) {
+    lines.push("", "## Steps to reproduce", steps);
+  }
+  lines.push(
+    "",
+    bundleName ? `Local scrubbed diagnostics bundle saved under: _diagnostics/${bundleName}` : "Local scrubbed diagnostics bundle saved under: _diagnostics/"
+  );
+  return lines.join("\n");
+}
+var TRUNCATION_SUFFIX = "\n\n... (truncated)";
+function safeSliceUtf16(str, end) {
+  if (end <= 0) return "";
+  if (end >= str.length) return str;
+  const last = str.charCodeAt(end - 1);
+  if (last >= 55296 && last <= 56319) {
+    return str.slice(0, end - 1);
+  }
+  return str.slice(0, end);
+}
+function fitEncodedUrl(buildUrl, rawTitle, rawBody, maxChars) {
+  let title = safeSliceUtf16(rawTitle, 140).trim() || "Issue report";
+  const full = buildUrl(title, rawBody);
+  if (full.length <= maxChars) return full;
+  while (title.length > 1 && buildUrl(title, "").length > maxChars) {
+    title = safeSliceUtf16(title, Math.max(1, Math.floor(title.length * 0.75))).trim();
+  }
+  if (buildUrl(title, "").length > maxChars) {
+    return buildUrl("", "").slice(0, maxChars);
+  }
+  const suffixFits = buildUrl(title, TRUNCATION_SUFFIX).length <= maxChars;
+  const suffix = suffixFits ? TRUNCATION_SUFFIX : "";
+  let lo = 0;
+  let hi = rawBody.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${safeSliceUtf16(rawBody, mid).trimEnd()}${suffix}`;
+    if (buildUrl(title, candidate).length <= maxChars) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const truncatedBody = `${safeSliceUtf16(rawBody, lo).trimEnd()}${suffix}`;
+  const finalUrl = buildUrl(title, truncatedBody);
+  return finalUrl.length <= maxChars ? finalUrl : buildUrl(title, "");
+}
+function buildGithubIssueUrl(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const body = buildReportBody(input);
+  return fitEncodedUrl(
+    (t, b) => {
+      const qs = new URLSearchParams({ title: t, body: b }).toString();
+      return `${GITHUB_NEW_ISSUE_URL}?${qs}`;
+    },
+    title,
+    body,
+    MAX_REPORT_LINK_CHARS
+  );
+}
+function buildSupportMailtoUrl(input) {
+  const title = sanitizeLine(input.title) || "Issue report";
+  const subject = `[Ivory Tower] ${title}`;
+  const body = buildReportBody(input);
+  return fitEncodedUrl(
+    (s, b) => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`,
+    subject,
+    body,
+    MAX_REPORT_LINK_CHARS
+  );
+}
+
+// src/client/StatusBar.tsx
 var import_jsx_runtime7 = require("react/jsx-runtime");
 var AUTO_FOLLOW_STORAGE_KEY = "ivory-shell:auto-follow";
 var VALID_ORGANS = /* @__PURE__ */ new Set(["web-missions", "fundus", "plates", "galley"]);
@@ -3948,6 +4234,13 @@ function parseLiveActivity(raw) {
 function formatZoomPercent(factor) {
   return `${Math.round(factor * 100)}%`;
 }
+function extractBundleName(bundleDir) {
+  if (typeof bundleDir !== "string" || bundleDir.trim().length === 0) return void 0;
+  const trimmed = bundleDir.trim().replace(/[\\/]+$/, "");
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const base = idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+  return base.length > 0 ? base : void 0;
+}
 function createStatusBar(ctx, deskStore) {
   return function IvoryStatusBar(props) {
     const locale = useIvoryLocale(ctx);
@@ -3976,6 +4269,7 @@ function createStatusBar(ctx, deskStore) {
     const [reportBusy, setReportBusy] = (0, import_react7.useState)(false);
     const [reportDone, setReportDone] = (0, import_react7.useState)(false);
     const [reportError, setReportError] = (0, import_react7.useState)(null);
+    const [submittedReport, setSubmittedReport] = (0, import_react7.useState)(null);
     const prevOrganRef = (0, import_react7.useRef)(null);
     const pausedForTurnRef = (0, import_react7.useRef)(null);
     (0, import_react7.useEffect)(() => {
@@ -4091,6 +4385,7 @@ function createStatusBar(ctx, deskStore) {
       setReportOpen(true);
       setReportDone(false);
       setReportError(null);
+      setSubmittedReport(null);
       setReportTitle("");
       setReportSummary("");
       setReportSteps("");
@@ -4110,13 +4405,15 @@ function createStatusBar(ctx, deskStore) {
       if (reportBusy || typeof globalThis.fetch !== "function") return;
       const title = reportTitle.trim();
       const summary = reportSummary.trim();
+      const steps = reportSteps.trim();
       if (!title || !summary) return;
       setReportBusy(true);
       setReportError(null);
       try {
+        const bridge = getIvoryDesktopBridge();
         let pngBase64;
         if (attachScreenshot) {
-          const capture = getIvoryDesktopBridge()?.captureWindowScreenshot;
+          const capture = bridge?.captureWindowScreenshot;
           if (typeof capture === "function") {
             const shot = await capture();
             if (typeof shot === "string" && shot.length > 0) {
@@ -4130,7 +4427,7 @@ function createStatusBar(ctx, deskStore) {
           body: JSON.stringify({
             title,
             summary,
-            ...reportSteps.trim() ? { stepsToReproduce: reportSteps.trim() } : {},
+            ...steps ? { stepsToReproduce: steps } : {},
             ...runtime.activeCwd ? { cwd: runtime.activeCwd } : {},
             ...pngBase64 ? { pngBase64 } : {}
           })
@@ -4145,12 +4442,96 @@ function createStatusBar(ctx, deskStore) {
           setReportError(msg);
           return;
         }
+        let bundleDir;
+        let ticketPath;
+        try {
+          const okBody = await res.json();
+          if (typeof okBody?.bundleDir === "string" && okBody.bundleDir.trim()) {
+            bundleDir = okBody.bundleDir.trim();
+          }
+          if (typeof okBody?.ticketPath === "string" && okBody.ticketPath.trim()) {
+            ticketPath = okBody.ticketPath.trim();
+          }
+        } catch {
+        }
+        let appVersion;
+        if (typeof bridge?.getAppVersion === "function") {
+          try {
+            const v = await bridge.getAppVersion();
+            if (typeof v === "string" && v.trim()) appVersion = v.trim();
+          } catch {
+          }
+        }
+        setSubmittedReport({
+          title,
+          summary,
+          steps,
+          bundleDir,
+          ticketPath,
+          bundleName: extractBundleName(bundleDir),
+          appVersion,
+          platform: bridge?.platform,
+          arch: bridge?.arch
+        });
         setReportDone(true);
       } catch (err) {
         setReportError(err instanceof Error ? err.message : String(err));
       } finally {
         setReportBusy(false);
       }
+    };
+    const handleOpenGithubIssue = () => {
+      if (!submittedReport) return;
+      const url = buildGithubIssueUrl({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || void 0,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName
+      });
+      const openExternal = getIvoryDesktopBridge()?.openExternalUrl;
+      if (typeof openExternal === "function") {
+        void openExternal(url);
+        return;
+      }
+      if (typeof window !== "undefined" && typeof window.open === "function") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    };
+    const handleSendReportEmail = () => {
+      if (!submittedReport) return;
+      const url = buildSupportMailtoUrl({
+        title: submittedReport.title,
+        summary: submittedReport.summary,
+        stepsToReproduce: submittedReport.steps || void 0,
+        appVersion: submittedReport.appVersion,
+        platform: submittedReport.platform,
+        arch: submittedReport.arch,
+        bundleName: submittedReport.bundleName
+      });
+      const openExternal = getIvoryDesktopBridge()?.openExternalUrl;
+      if (typeof openExternal === "function") {
+        void openExternal(url);
+        return;
+      }
+      if (typeof window !== "undefined" && window.location) {
+        window.location.href = url;
+      }
+    };
+    const handleRevealReportFolder = () => {
+      if (typeof globalThis.fetch !== "function") return;
+      const coursesRoot = deskStore.getSnapshot().coursesRoot;
+      const bundleName = submittedReport?.bundleName;
+      const payload = coursesRoot && bundleName ? { cwd: coursesRoot, subpath: `_diagnostics/${bundleName}` } : submittedReport?.bundleDir ? { cwd: submittedReport.bundleDir } : coursesRoot ? { cwd: coursesRoot, subpath: "_diagnostics" } : null;
+      if (!payload) return;
+      void globalThis.fetch(API_ROUTES.REVEAL, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(payload)
+      }).catch(() => {
+      });
     };
     const [layoutRatio, setLayoutRatio] = (0, import_react7.useState)(() => {
       try {
@@ -4378,7 +4759,48 @@ function createStatusBar(ctx, deskStore) {
           },
           children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "ivory-report-modal", role: "dialog", "aria-modal": "true", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "ivory-report-modal-title", children: translate(locale, "reportIssueTitle") }),
-            reportDone ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "ivory-report-done", children: translate(locale, "reportIssueDone") }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+            reportDone ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "ivory-report-done", children: translate(locale, "reportIssueDone") }),
+              submittedReport?.bundleName ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "ivory-report-bundle-path", "data-testid": "ivory-report-bundle-name", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                  translate(locale, "reportIssueBundleLabel"),
+                  ": "
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("code", { children: submittedReport.bundleName })
+              ] }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "ivory-report-optin-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
+                    "data-testid": "ivory-report-github-btn",
+                    onClick: handleOpenGithubIssue,
+                    children: translate(locale, "reportIssueOpenGithub")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
+                    "data-testid": "ivory-report-email-btn",
+                    onClick: handleSendReportEmail,
+                    children: translate(locale, "reportIssueSendEmail")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ivory-btn",
+                    "data-testid": "ivory-report-reveal-btn",
+                    onClick: handleRevealReportFolder,
+                    children: translate(locale, "reportIssueOpenFolder")
+                  }
+                )
+              ] })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "ivory-report-label", children: [
                 translate(locale, "reportIssueTitleField"),
                 /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
@@ -4458,7 +4880,7 @@ function createStatusBar(ctx, deskStore) {
                   "data-testid": "ivory-report-cancel",
                   disabled: reportBusy,
                   onClick: () => setReportOpen(false),
-                  children: translate(locale, "reportIssueCancel")
+                  children: reportDone ? translate(locale, "reportIssueClose") : translate(locale, "reportIssueCancel")
                 }
               )
             ] })

@@ -332,7 +332,24 @@ export const UI_ZOOM_STORAGE_KEY = 'ivory-shell:ui-zoom'
 export const UI_ZOOM_FACTORS = Object.freeze([0.85, 0.9, 1, 1.1, 1.25, 1.4] as const)
 export type UiZoomFactor = (typeof UI_ZOOM_FACTORS)[number]
 
+export interface IvoryDesktopUpdateCheckResult {
+  readonly ok: boolean
+  readonly status: 'up-to-date' | 'update-available' | 'error'
+  readonly currentVersion: string
+  readonly latestVersion?: string
+  readonly releaseUrl?: string
+  readonly downloadUrl?: string
+  readonly releaseNotesSummary?: string
+  readonly error?: string
+}
+
 export interface IvoryDesktopBridge {
+  readonly isDesktop?: boolean
+  readonly platform?: string
+  readonly arch?: string
+  readonly getAppVersion?: () => Promise<string>
+  readonly checkForUpdates?: (opts?: { force?: boolean }) => Promise<IvoryDesktopUpdateCheckResult>
+  readonly openExternalUrl?: (url: string) => Promise<{ readonly ok: boolean; readonly error?: string }>
   setCourseTitle?(title: string): void
   setZoomFactor?(factor: number): void
   captureWindowScreenshot?(): Promise<string | null | undefined> | string | null | undefined
@@ -340,6 +357,11 @@ export interface IvoryDesktopBridge {
 
 export function getIvoryDesktopBridge(): IvoryDesktopBridge | undefined {
   try {
+    const winBridge =
+      typeof window !== 'undefined'
+        ? (window as unknown as { __IVORY_DESKTOP__?: IvoryDesktopBridge }).__IVORY_DESKTOP__
+        : undefined
+    if (winBridge) return winBridge
     return (globalThis as { __IVORY_DESKTOP__?: IvoryDesktopBridge }).__IVORY_DESKTOP__
   } catch {
     return undefined
