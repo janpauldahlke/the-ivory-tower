@@ -1,6 +1,6 @@
 # Ivory Tower Desktop (`apps/ivory-desktop`)
 
-Zero-fork Electron desktop wrapper (`v0.3.0`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **11 Ivory Tower Studio modules** (plus headless MIT `dsh-cache-pilot@0.1.2`) into a single self-contained desktop application (static-FUSE3 `.AppImage` & `.deb` on Linux, Apple Silicon `.dmg` on macOS, and `.exe` NSIS installer on Windows).
+Zero-fork Electron desktop wrapper (`v0.3.0`) packaging **`@deepseek-ai/dsh@0.2.2-rc.5`** together with all **11 Ivory Tower Studio modules** (plus headless MIT `dsh-cache-pilot@0.2.0`) into a single self-contained desktop application (static-FUSE3 `.AppImage` & `.deb` on Linux, Apple Silicon `.dmg` on macOS, and `.exe` NSIS installer on Windows).
 
 ## Architecture
 
@@ -8,7 +8,7 @@ Zero-fork Electron desktop wrapper (`v0.3.0`) packaging **`@deepseek-ai/dsh@0.2.
    - The Electron main process (`src/main.mjs`) never loads native Studio modules in-process.
    - Instead, it spawns `process.execPath` with `ELECTRON_RUN_AS_NODE=1` (`Node 24.9+` embedded inside `electron@44.11.6`) running `@deepseek-ai/dsh` (`web --port 0 --no-open`) on an ephemeral localhost port, and loads the authenticated URL inside a `#FAF7F2` Paper-themed `BrowserWindow`.
 2. **Pre-Seeded, Symlink-Free Studio Profile (`scripts/stage-runtime.mjs` + `src/profile-merge.mjs` + `scripts/after-pack.mjs`):**
-   - At build time, `stage-runtime.mjs` materializes flat, hoisted copies of `@deepseek-ai/dsh`, all `11` packed `packages/dsh-*` Studio tarballs, and headless `dsh-cache-pilot@0.1.2`.
+   - At build time, `stage-runtime.mjs` materializes flat, hoisted copies of `@deepseek-ai/dsh`, all `11` packed `packages/dsh-*` Studio tarballs, and headless `dsh-cache-pilot@0.2.0`.
    - On first launch (zero Node, `pnpm`, Python, or Chrome required), `main.mjs` seeds `app.getPath('userData')/dsh-home` and opens `~/IvoryTower/Courses` (outside macOS TCC / iCloud `~/Documents`).
    - Curated default providers live inside mutable `profiles/web/cordis.patch.yml` (never locked by a home-patch override), and `src/profile-merge.mjs` preserves user-added providers (`Settings → Models`) across version upgrades.
    - Lightweight cross-OS update checks (`src/update-checker.mjs`) and coherent EN/DE shell localization (`src/i18n.mjs`) run with zero external dependencies.

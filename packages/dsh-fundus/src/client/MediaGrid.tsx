@@ -2,7 +2,7 @@
  * dsh-fundus — MediaGrid (Images tab), MediaRowCard (interleaved in All tab),
  * and MediaLightbox (native browser top-layer <dialog>).
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatKindBadge, formatTagLabel, type LibraryItem } from '../core/libraryViewModel.ts'
 import { t, type LocaleCode } from '../shared/i18n.ts'
 import { insertFundusRefInComposer } from './composerRef.ts'
@@ -199,6 +199,12 @@ export interface MediaLightboxProps {
   busy: boolean
   onClose: () => void
   onInsertIntoGalley: (item: LibraryItem) => void
+  onSaveMedia?: (input: {
+    sourceId: string
+    title: string
+    caption: string
+    tags: string[]
+  }) => Promise<boolean>
 }
 
 export function MediaLightbox({
@@ -208,10 +214,25 @@ export function MediaLightbox({
   busy,
   onClose,
   onInsertIntoGalley,
+  onSaveMedia,
 }: MediaLightboxProps) {
   const dialogRef = useRef<{ showModal?: () => void; close?: () => void; open?: boolean } | null>(
     null,
   )
+  const [editing, setEditing] = useState(false)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [draftCaption, setDraftCaption] = useState('')
+  const [draftTags, setDraftTags] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (item) {
+      setEditing(false)
+      setDraftTitle(item.title)
+      setDraftCaption(item.caption ?? '')
+      setDraftTags(item.tags.filter((tg) => tg !== 'chat-attachment').join(', '))
+    }
+  }, [item])
 
   useEffect(() => {
     const dlg = dialogRef.current
@@ -268,6 +289,15 @@ export function MediaLightbox({
               >
                 💬 {t(locale, 'citeInChat')}
               </button>
+              {onSaveMedia ? (
+                <button
+                  type="button"
+                  className="dsh-fundus-btn"
+                  onClick={() => setEditing((v) => !v)}
+                >
+                  ✎ {t(locale, 'editTags')}
+                </button>
+              ) : null}
               <button type="button" className="dsh-fundus-btn" onClick={onClose}>
                 ✕ {t(locale, 'closeLightbox')}
               </button>
@@ -283,17 +313,90 @@ export function MediaLightbox({
             {item.license ? ` · ${item.license}` : ''}
             {item.attribution ? ` · ${item.attribution}` : ''}
           </div>
-          {item.caption && item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() ? (
-            <div className="dsh-fundus-snippet">{item.caption}</div>
-          ) : null}
-          {item.tags.length > 0 ? (
-            <div className="dsh-fundus-meta">
-              {item.tags
-                .filter((tg) => tg !== 'chat-attachment')
-                .map(formatTagLabel)
-                .join(', ')}
-            </div>
-          ) : null}
+          {editing && onSaveMedia ? (
+            <form
+              style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}
+              onSubmit={async (e: { preventDefault: () => void }) => {
+                e.preventDefault()
+                if (!draftTitle.trim()) return
+                setSaving(true)
+                const preservedChat = item.tags.includes('chat-attachment') ? ['chat-attachment'] : []
+                const parsedTags = [
+                  ...preservedChat,
+                  ...draftTags
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                ]
+                const ok = await onSaveMedia({
+                  sourceId: item.sourceId,
+                  title: draftTitle.trim(),
+                  caption: draftCaption.trim(),
+                  tags: parsedTags,
+                })
+                setSaving(false)
+                if (ok) setEditing(false)
+              }}
+            >
+              <label style={{ fontSize: 11 }}>
+                {t(locale, 'fieldTitle')}
+                <input
+                  type="text"
+                  value={draftTitle}
+                  onChange={(e: { target: { value: string } }) => setDraftTitle(e.target.value)}
+                  style={{ width: '100%', padding: '4px 6px', marginTop: 2, fontSize: 12 }}
+                />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                {t(locale, 'fieldCaption')}
+                <textarea
+                  rows={2}
+                  value={draftCaption}
+                  onChange={(e: { target: { value: string } }) => setDraftCaption(e.target.value)}
+                  style={{ width: '100%', padding: '4px 6px', marginTop: 2, fontSize: 12 }}
+                />
+              </label>
+              <label style={{ fontSize: 11 }}>
+                {t(locale, 'fieldTags')}
+                <input
+                  type="text"
+                  value={draftTags}
+                  onChange={(e: { target: { value: string } }) => setDraftTags(e.target.value)}
+                  style={{ width: '100%', padding: '4px 6px', marginTop: 2, fontSize: 12 }}
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="submit"
+                  className="dsh-fundus-btn dsh-fundus-btn-accent"
+                  disabled={saving || !draftTitle.trim()}
+                >
+                  {t(locale, 'saveTags')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-fundus-btn"
+                  onClick={() => setEditing(false)}
+                >
+                  {t(locale, 'cancelEdit')}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              {item.caption && item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() ? (
+                <div className="dsh-fundus-snippet">{item.caption}</div>
+              ) : null}
+              {item.tags.length > 0 ? (
+                <div className="dsh-fundus-meta">
+                  {item.tags
+                    .filter((tg) => tg !== 'chat-attachment')
+                    .map(formatTagLabel)
+                    .join(', ')}
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
     </dialog>

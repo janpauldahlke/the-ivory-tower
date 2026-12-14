@@ -86,7 +86,20 @@ var STRINGS = {
     loadingPassages: "Loading\u2026",
     noPassages: "No text passages stored for this source.",
     loadMore: "Load more",
-    openSourceUrl: "Open link"
+    openSourceUrl: "Open link",
+    autoTagLocalBtn: "Auto-tag {count} image(s) (Local $0)",
+    autoTagCloudBtn: "Auto-tag {count} image(s) (Cloud)",
+    autoTagRunning: "Tagging {done}/{total}\u2026",
+    autoTagCancel: "Cancel",
+    autoTagDoneNotice: "Tagged {tagged} image(s)",
+    autoTagNoVisionHint: "No vision model active \u2014 click an image to edit tags manually, or enable a local vision model for $0 auto-tagging.",
+    editTags: "Edit tags",
+    saveTags: "Save",
+    cancelEdit: "Cancel",
+    fieldTitle: "Title",
+    fieldCaption: "Caption / Description",
+    fieldTags: "Tags (comma-separated)",
+    savedNotice: "Saved metadata \u2713"
   },
   de: {
     tabTitle: "Quellen & Medien",
@@ -141,7 +154,20 @@ var STRINGS = {
     loadingPassages: "L\xE4dt\u2026",
     noPassages: "Keine Textabschnitte f\xFCr diese Quelle gespeichert.",
     loadMore: "Mehr laden",
-    openSourceUrl: "Link \xF6ffnen"
+    openSourceUrl: "Link \xF6ffnen",
+    autoTagLocalBtn: "{count} Bild(er) automatisch taggen (Lokal 0 $)",
+    autoTagCloudBtn: "{count} Bild(er) automatisch taggen (Cloud)",
+    autoTagRunning: "Tagge {done}/{total}\u2026",
+    autoTagCancel: "Abbrechen",
+    autoTagDoneNotice: "{tagged} Bild(er) getaggt",
+    autoTagNoVisionHint: "Kein Vision-Modell aktiv \u2014 Bild anklicken zum manuellen Taggen oder lokales Vision-Modell f\xFCr 0-$ Auto-Tagging aktivieren.",
+    editTags: "Tags bearbeiten",
+    saveTags: "Speichern",
+    cancelEdit: "Abbrechen",
+    fieldTitle: "Titel",
+    fieldCaption: "Bildbeschreibung",
+    fieldTags: "Tags (kommagetrennt)",
+    savedNotice: "Metadaten gespeichert \u2713"
   }
 };
 function t(locale, key) {
@@ -547,11 +573,25 @@ function MediaLightbox({
   canInsert,
   busy,
   onClose,
-  onInsertIntoGalley
+  onInsertIntoGalley,
+  onSaveMedia
 }) {
   const dialogRef = (0, import_react2.useRef)(
     null
   );
+  const [editing, setEditing] = (0, import_react2.useState)(false);
+  const [draftTitle, setDraftTitle] = (0, import_react2.useState)("");
+  const [draftCaption, setDraftCaption] = (0, import_react2.useState)("");
+  const [draftTags, setDraftTags] = (0, import_react2.useState)("");
+  const [saving, setSaving] = (0, import_react2.useState)(false);
+  (0, import_react2.useEffect)(() => {
+    if (item) {
+      setEditing(false);
+      setDraftTitle(item.title);
+      setDraftCaption(item.caption ?? "");
+      setDraftTags(item.tags.filter((tg) => tg !== "chat-attachment").join(", "));
+    }
+  }, [item]);
   (0, import_react2.useEffect)(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
@@ -608,6 +648,18 @@ function MediaLightbox({
                 ]
               }
             ),
+            onSaveMedia ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-fundus-btn",
+                onClick: () => setEditing((v) => !v),
+                children: [
+                  "\u270E ",
+                  t(locale, "editTags")
+                ]
+              }
+            ) : null,
             /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", className: "dsh-fundus-btn", onClick: onClose, children: [
               "\u2715 ",
               t(locale, "closeLightbox")
@@ -627,8 +679,91 @@ function MediaLightbox({
           item.license ? ` \xB7 ${item.license}` : "",
           item.attribution ? ` \xB7 ${item.attribution}` : ""
         ] }),
-        item.caption && item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-snippet", children: item.caption }) : null,
-        item.tags.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-meta", children: item.tags.filter((tg) => tg !== "chat-attachment").map(formatTagLabel).join(", ") }) : null
+        editing && onSaveMedia ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+          "form",
+          {
+            style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 6 },
+            onSubmit: async (e) => {
+              e.preventDefault();
+              if (!draftTitle.trim()) return;
+              setSaving(true);
+              const preservedChat = item.tags.includes("chat-attachment") ? ["chat-attachment"] : [];
+              const parsedTags = [
+                ...preservedChat,
+                ...draftTags.split(",").map((s) => s.trim()).filter(Boolean)
+              ];
+              const ok = await onSaveMedia({
+                sourceId: item.sourceId,
+                title: draftTitle.trim(),
+                caption: draftCaption.trim(),
+                tags: parsedTags
+              });
+              setSaving(false);
+              if (ok) setEditing(false);
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { style: { fontSize: 11 }, children: [
+                t(locale, "fieldTitle"),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "input",
+                  {
+                    type: "text",
+                    value: draftTitle,
+                    onChange: (e) => setDraftTitle(e.target.value),
+                    style: { width: "100%", padding: "4px 6px", marginTop: 2, fontSize: 12 }
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { style: { fontSize: 11 }, children: [
+                t(locale, "fieldCaption"),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "textarea",
+                  {
+                    rows: 2,
+                    value: draftCaption,
+                    onChange: (e) => setDraftCaption(e.target.value),
+                    style: { width: "100%", padding: "4px 6px", marginTop: 2, fontSize: 12 }
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { style: { fontSize: 11 }, children: [
+                t(locale, "fieldTags"),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "input",
+                  {
+                    type: "text",
+                    value: draftTags,
+                    onChange: (e) => setDraftTags(e.target.value),
+                    style: { width: "100%", padding: "4px 6px", marginTop: 2, fontSize: 12 }
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { display: "flex", gap: 6 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "button",
+                  {
+                    type: "submit",
+                    className: "dsh-fundus-btn dsh-fundus-btn-accent",
+                    disabled: saving || !draftTitle.trim(),
+                    children: t(locale, "saveTags")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-fundus-btn",
+                    onClick: () => setEditing(false),
+                    children: t(locale, "cancelEdit")
+                  }
+                )
+              ] })
+            ]
+          }
+        ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+          item.caption && item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-snippet", children: item.caption }) : null,
+          item.tags.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "dsh-fundus-meta", children: item.tags.filter((tg) => tg !== "chat-attachment").map(formatTagLabel).join(", ") }) : null
+        ] })
       ] }) : null
     }
   );
@@ -967,6 +1102,95 @@ function FundusPane(props = {}) {
     null
   );
   const [unimportedMissions, setUnimportedMissions] = (0, import_react4.useState)([]);
+  const [visionStatus, setVisionStatus] = (0, import_react4.useState)(null);
+  const [selectedVisionModelId, setSelectedVisionModelId] = (0, import_react4.useState)("");
+  const [autoTagging, setAutoTagging] = (0, import_react4.useState)(false);
+  const fetchVisionStatus = (0, import_react4.useCallback)(async () => {
+    try {
+      const res = await fetch("/api/fundus/vision/status");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.ok) {
+        setVisionStatus(data);
+        setSelectedVisionModelId((cur) => {
+          if (cur && data.models.some((m) => m.id === cur)) return cur;
+          return data.preferredLocal?.id ?? data.preferredCloud?.id ?? "";
+        });
+      }
+    } catch {
+    }
+  }, []);
+  (0, import_react4.useEffect)(() => {
+    if (typeFilter === "images") {
+      void fetchVisionStatus();
+    }
+  }, [typeFilter, fetchVisionStatus]);
+  const handleAutoTag = (0, import_react4.useCallback)(async () => {
+    if (!visionStatus || autoTagging) return;
+    const chosen = visionStatus.models.find((m) => m.id === selectedVisionModelId) ?? visionStatus.preferredLocal ?? visionStatus.preferredCloud;
+    if (!chosen) return;
+    setAutoTagging(true);
+    const pollId = setInterval(() => {
+      void fetchVisionStatus();
+    }, 1500);
+    try {
+      const res = await fetch("/api/fundus/media/auto-tag", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider: chosen.provider, model: chosen.model })
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setNotice(t(locale, "autoTagDoneNotice").replace("{tagged}", String(data.tagged ?? 0)));
+      } else if (data?.message) {
+        setNotice(data.message);
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      clearInterval(pollId);
+      setAutoTagging(false);
+      void fetchVisionStatus();
+      void refreshNowRef.current?.();
+    }
+  }, [visionStatus, autoTagging, selectedVisionModelId, fetchVisionStatus, locale]);
+  const handleCancelAutoTag = (0, import_react4.useCallback)(async () => {
+    try {
+      await fetch("/api/fundus/media/auto-tag", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cancel: true })
+      });
+    } catch {
+    }
+  }, []);
+  const handleSaveMedia = (0, import_react4.useCallback)(
+    async (input) => {
+      try {
+        const res = await fetch("/api/fundus/media/update", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input)
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          setNotice(data?.message ?? "Failed to save metadata");
+          return false;
+        }
+        setLightboxItem(
+          (cur) => cur && cur.sourceId === input.sourceId ? { ...cur, title: input.title, caption: input.caption, tags: input.tags } : cur
+        );
+        setNotice(t(locale, "savedNotice"));
+        void refreshNowRef.current?.();
+        void fetchVisionStatus();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [locale, fetchVisionStatus]
+  );
+  const refreshNowRef = (0, import_react4.useRef)(null);
   const isSearch = query.trim().length > 0 && query.trim() !== "*";
   const effectiveSort = isSearch && !userPickedSort ? "relevance" : !isSearch && sortBy === "relevance" ? "newest" : sortBy;
   const timerRef = (0, import_react4.useRef)(null);
@@ -1038,6 +1262,9 @@ function FundusPane(props = {}) {
     });
     void loadUnimportedMissions(resolvedCwd);
   }, [fetchLibrary, loadUnimportedMissions, resolvedCwd]);
+  refreshNowRef.current = async () => {
+    refreshAll();
+  };
   (0, import_react4.useEffect)(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
@@ -1518,6 +1745,68 @@ function FundusPane(props = {}) {
       ) : null
     ] }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsh-fundus-list", children: [
+      typeFilter === "images" && visionStatus && (visionStatus.untaggedCount > 0 || autoTagging || visionStatus.progress.running) ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "div",
+        {
+          style: {
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 8px",
+            marginBottom: 6,
+            borderRadius: 6,
+            border: "1px solid var(--f-line)",
+            background: "var(--f-desk)",
+            fontSize: 11.5
+          },
+          children: autoTagging || visionStatus.progress.running ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: t(locale, "autoTagRunning").replace("{done}", String(visionStatus.progress.done)).replace("{total}", String(visionStatus.progress.total || visionStatus.untaggedCount)) }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-fundus-btn",
+                onClick: () => void handleCancelAutoTag(),
+                children: t(locale, "autoTagCancel")
+              }
+            )
+          ] }) : visionStatus.tier === "local" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "dsh-fundus-btn dsh-fundus-btn-accent",
+              onClick: () => void handleAutoTag(),
+              children: [
+                "\u2728 ",
+                t(locale, "autoTagLocalBtn").replace("{count}", String(visionStatus.untaggedCount))
+              ]
+            }
+          ) : visionStatus.tier === "cloud" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+              "select",
+              {
+                value: selectedVisionModelId,
+                onChange: (e) => setSelectedVisionModelId(e.target.value),
+                className: "dsh-fundus-sort",
+                children: visionStatus.models.map((m) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: m.id, children: m.label }, m.id))
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-fundus-btn",
+                onClick: () => void handleAutoTag(),
+                children: [
+                  "\u2728 ",
+                  t(locale, "autoTagCloudBtn").replace("{count}", String(visionStatus.untaggedCount))
+                ]
+              }
+            )
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { style: { opacity: 0.78 }, children: t(locale, "autoTagNoVisionHint") })
+        }
+      ) : null,
       items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsh-fundus-empty-box", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsh-fundus-empty", children: hasActiveFilters ? t(locale, "emptyFiltered") : t(locale, "empty") }),
         hasActiveFilters ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsh-fundus-btn", onClick: resetFilters, children: t(locale, "resetFilters") }) : null
@@ -1581,7 +1870,8 @@ function FundusPane(props = {}) {
         canInsert: canInsertMedia,
         busy,
         onClose: () => setLightboxItem(null),
-        onInsertIntoGalley: (it) => void handleInsertMediaIntoGalley(it)
+        onInsertIntoGalley: (it) => void handleInsertMediaIntoGalley(it),
+        onSaveMedia: handleSaveMedia
       }
     )
   ] });

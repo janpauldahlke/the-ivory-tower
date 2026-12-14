@@ -8,6 +8,7 @@ import {
 } from '../core/libraryViewModel.ts'
 import type { FundusVault } from '../core/vault.ts'
 import { VERSION, PLUGIN } from '../shared/types.ts'
+import type { FundusVisionController } from './vision.ts'
 
 function readBody(req: IncomingMessage, limit = 16 * 1024 * 1024): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -36,7 +37,7 @@ export type ShelfBadgeRefresh = () => void
 
 export function createFundusHttpHandler(
   vault: FundusVault,
-  opts?: { onMutate?: ShelfBadgeRefresh },
+  opts?: { onMutate?: ShelfBadgeRefresh; vision?: FundusVisionController },
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     try {
@@ -267,6 +268,91 @@ export function createFundusHttpHandler(
         return
       }
 
+      if (method === 'GET' && path === '/api/fundus/vision/status') {
+        if (!opts?.vision) {
+          sendJson(res, 200, {
+            ok: true,
+            tier: 'none',
+            models: [],
+            preferredLocal: null,
+            preferredCloud: null,
+            untaggedCount: vault.listUntaggedMedia().length,
+            progress: { running: false, done: 0, total: 0, tagged: 0, failed: 0, model: '' },
+          })
+          return
+        }
+        const status = await opts.vision.getStatus()
+        sendJson(res, 200, status)
+        return
+      }
+
+      if (method === 'POST' && path === '/api/fundus/media/auto-tag') {
+        let body: Record<string, unknown>
+        try {
+          const raw = await readBody(req)
+          body = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>
+        } catch {
+          sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' })
+          return
+        }
+        if (!opts?.vision) {
+          sendJson(res, 400, {
+            ok: false,
+            code: 'NO_VISION_MODEL',
+            message: 'No vision controller mounted',
+          })
+          return
+        }
+        if (body.cancel === true) {
+          sendJson(res, 200, opts.vision.cancel())
+          return
+        }
+        const result = await opts.vision.runBatch({
+          provider: typeof body.provider === 'string' ? body.provider.trim() : undefined,
+          model: typeof body.model === 'string' ? body.model.trim() : undefined,
+          sourceIds: Array.isArray(body.sourceIds)
+            ? (body.sourceIds as unknown[]).map((s) => String(s))
+            : undefined,
+          force: Boolean(body.force),
+        })
+        sendJson(res, result.ok ? 200 : 400, result)
+        return
+      }
+
+      if (method === 'POST' && path === '/api/fundus/media/update') {
+        let body: Record<string, unknown>
+        try {
+          const raw = await readBody(req)
+          body = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>
+        } catch {
+          sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' })
+          return
+        }
+        const sourceId = typeof body.sourceId === 'string' ? body.sourceId.trim() : ''
+        const title = typeof body.title === 'string' ? body.title.trim() : ''
+        const caption = typeof body.caption === 'string' ? body.caption.trim() : ''
+        if (!sourceId || !title) {
+          sendJson(res, 400, {
+            ok: false,
+            code: 'MISSING_FIELDS',
+            message: 'sourceId and title are required',
+          })
+          return
+        }
+        const tags = Array.isArray(body.tags)
+          ? (body.tags as unknown[]).map((x) => String(x).trim()).filter(Boolean)
+          : undefined
+        const result = vault.tagMedia({
+          sourceId,
+          title,
+          caption,
+          tags,
+        })
+        if (result.ok) opts?.onMutate?.()
+        sendJson(res, result.ok ? 200 : 400, result)
+        return
+      }
+
       sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: `No route ${method} ${path}` })
     } catch (err) {
       sendJson(res, 500, {
@@ -286,7 +372,7 @@ export function attachFundusRoutes(
     handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
   }) => () => void,
   vault: FundusVault,
-  opts?: { onMutate?: ShelfBadgeRefresh },
+  opts?: { onMutate?: ShelfBadgeRefresh; vision?: FundusVisionController },
 ): () => void {
   const handler = createFundusHttpHandler(vault, opts)
   const paths = [
@@ -297,6 +383,9 @@ export function attachFundusRoutes(
     '/api/fundus/blob',
     '/api/fundus/unimported-missions',
     '/api/fundus/ingest',
+    '/api/fundus/vision/status',
+    '/api/fundus/media/auto-tag',
+    '/api/fundus/media/update',
   ]
   const disposers = paths.map((path) =>
     register({
