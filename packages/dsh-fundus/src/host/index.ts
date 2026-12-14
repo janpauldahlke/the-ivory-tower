@@ -17,6 +17,11 @@ import type {
   StudioTailToolExecContext,
 } from '../shared/types.ts'
 import { attachFundusRoutes } from './httpDispatch.ts'
+import {
+  createFundusVisionController,
+  type AttachmentsServiceLike,
+  type LlmServiceLike,
+} from './vision.ts'
 
 export const name = PLUGIN
 export const inject: string[] = []
@@ -223,10 +228,29 @@ function attachIvoryShell(ctx: Context, vault: FundusVault): () => void {
 }
 
 function attachHttp(ctx: Context, vault: FundusVault, onMutate: () => void): void {
+  let llmSvc: LlmServiceLike | undefined = safeGet<LlmServiceLike>(ctx, 'llm')
+  let attachmentsSvc: AttachmentsServiceLike | undefined = safeGet<AttachmentsServiceLike>(
+    ctx,
+    'attachments',
+  )
+  withOptionalService<LlmServiceLike>(ctx, 'llm', (_inner, svc) => {
+    llmSvc = svc
+  })
+  withOptionalService<AttachmentsServiceLike>(ctx, 'attachments', (_inner, svc) => {
+    attachmentsSvc = svc
+  })
+
+  const vision = createFundusVisionController(vault, () => ({
+    llm: llmSvc ?? safeGet<LlmServiceLike>(ctx, 'llm'),
+    attachments: attachmentsSvc ?? safeGet<AttachmentsServiceLike>(ctx, 'attachments'),
+    onMutate,
+  }))
+
   withOptionalService<WebServerServiceLike>(ctx, 'webServer', (innerCtx, webServer) => {
     if (!webServer.register) return
     const unregister = attachFundusRoutes(webServer.register.bind(webServer), vault, {
       onMutate,
+      vision,
     })
     innerCtx.effect(() => unregister, 'fundus: /api/fundus/*')
   })

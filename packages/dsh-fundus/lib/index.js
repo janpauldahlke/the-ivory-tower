@@ -2212,6 +2212,192 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
       this.visionAdapters.delete(adapter.id);
     };
   }
+  listUntaggedMedia(opts) {
+    const force = Boolean(opts?.force);
+    const idFilter = Array.isArray(opts?.sourceIds) && opts.sourceIds.length > 0 ? new Set(opts.sourceIds.map((s) => String(s).trim()).filter(Boolean)) : null;
+    const rows = this.db.prepare(
+      `SELECT s.source_id, s.title, s.blob_rel_path, s.tags_json,
+                m.mime_type, m.caption, m.vision_status
+         FROM sources s
+         INNER JOIN media_meta m ON m.source_id = s.source_id
+         WHERE m.mime_type != 'image/svg+xml'
+         ORDER BY s.created_at DESC`
+    ).all();
+    const out = [];
+    for (const r of rows) {
+      if (idFilter && !idFilter.has(r.source_id)) continue;
+      const caption = String(r.caption || "").trim();
+      const title = String(r.title || "").trim();
+      const vStatus = String(r.vision_status || "none");
+      const alreadyTagged = vStatus === "done" || caption.length > 0 && caption.toLowerCase() !== title.toLowerCase();
+      if (!force && alreadyTagged) continue;
+      let tags = [];
+      try {
+        const parsed = JSON.parse(r.tags_json || "[]");
+        if (Array.isArray(parsed)) tags = parsed.map((t) => String(t));
+      } catch {
+        tags = [];
+      }
+      out.push({
+        sourceId: r.source_id,
+        title,
+        mimeType: r.mime_type,
+        blobRelPath: r.blob_rel_path,
+        tags,
+        caption,
+        visionStatus: vStatus
+      });
+    }
+    return out;
+  }
+  applyVisionResult(input) {
+    const existing = this.db.prepare("SELECT * FROM sources WHERE source_id = ?").get(input.sourceId);
+    if (!existing) {
+      return { ok: false, code: "NOT_FOUND", message: `Unknown source ${input.sourceId}` };
+    }
+    const media = this.db.prepare("SELECT * FROM media_meta WHERE source_id = ?").get(input.sourceId);
+    if (!media) {
+      return { ok: false, code: "NOT_MEDIA", message: `Source ${input.sourceId} is not media` };
+    }
+    let existingTags = [];
+    try {
+      const parsed = JSON.parse(String(existing.tags_json || "[]"));
+      if (Array.isArray(parsed)) existingTags = parsed.map((x) => String(x));
+    } catch {
+      existingTags = [];
+    }
+    const mergedTags = normalizeTags([...existingTags, ...input.suggestedTags ?? []]);
+    const description = String(input.description || "").trim();
+    const caption = String(input.caption || description).trim();
+    const ocrText = String(input.ocrText || "").trim();
+    const model = String(input.model || "").trim();
+    const existingTitle = String(existing.title || "").trim();
+    const nextTitle = typeof input.title === "string" && input.title.trim().length > 0 ? input.title.trim() : existingTitle || "Image";
+    const now = nowIso();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare(
+        `UPDATE sources
+           SET title = ?, tags_json = ?, updated_at = ?
+           WHERE source_id = ?`
+      ).run(nextTitle, JSON.stringify(mergedTags), now, input.sourceId);
+      this.db.prepare(
+        `UPDATE media_meta
+           SET caption = ?, vision_status = 'done', vision_description = ?, ocr_text = ?, vision_model = ?
+           WHERE source_id = ?`
+      ).run(caption, description, ocrText, model, input.sourceId);
+      this.db.prepare("DELETE FROM fundus_fts WHERE source_id = ?").run(input.sourceId);
+      const ftsBody = [description, ocrText, String(media.attribution || "")].filter(Boolean).join("\n");
+      this.db.prepare(
+        `INSERT INTO fundus_fts (entry_id, entry_kind, source_id, title, tags_text, caption_or_heading, body)
+           VALUES (?, 'media', ?, ?, ?, ?, ?)`
+      ).run(input.sourceId, input.sourceId, nextTitle, mergedTags.join(" "), caption, ftsBody);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+    return {
+      ok: true,
+      sourceId: input.sourceId,
+      title: nextTitle,
+      caption,
+      tags: mergedTags,
+      visionModel: model
+    };
+  }
+  async autoTagMediaBatch(opts) {
+    const adapter = opts?.adapter ?? Array.from(this.visionAdapters.values())[0];
+    if (!adapter) {
+      return {
+        ok: false,
+        code: "NO_VISION_ADAPTER",
+        message: "No vision adapter available",
+        total: 0,
+        tagged: 0,
+        failed: 0,
+        cancelled: false,
+        model: "",
+        errors: []
+      };
+    }
+    const items = this.listUntaggedMedia({
+      force: opts?.force,
+      sourceIds: opts?.sourceIds
+    });
+    const total = items.length;
+    let done = 0;
+    let tagged = 0;
+    let failed = 0;
+    let cancelled = false;
+    let model = "";
+    const errors = [];
+    for (const item of items) {
+      if (opts?.signal?.aborted) {
+        cancelled = true;
+        break;
+      }
+      opts?.onProgress?.({ done, total, tagged, failed, currentSourceId: item.sourceId });
+      try {
+        const bytes = this.blobs.readBlob(item.blobRelPath);
+        if (!bytes) {
+          throw new Error("Blob missing on disk");
+        }
+        const res = await adapter.describeMedia({
+          bytes,
+          mimeType: item.mimeType,
+          filename: item.title,
+          hintTitle: item.title,
+          signal: opts?.signal
+        });
+        model = res.model || model;
+        const desc = String(res.description || "").trim();
+        if (!desc) {
+          throw new Error("Vision model returned empty description");
+        }
+        const looksGeneric = /^(img|dsc|pxl|photo|image|screenshot|wa|pic|file|upload)[-_ \d.]*(\.[a-z0-9]{2,5})?$/i.test(
+          item.title
+        ) || /\.(png|jpe?g|webp|gif)$/i.test(item.title);
+        const derivedTitle = looksGeneric ? desc.split(/[.!?\n]/)[0].trim().slice(0, 72) || item.title : item.title;
+        this.applyVisionResult({
+          sourceId: item.sourceId,
+          title: derivedTitle,
+          caption: desc,
+          description: desc,
+          ocrText: res.ocrText,
+          suggestedTags: res.suggestedTags,
+          model: res.model
+        });
+        tagged += 1;
+      } catch (err) {
+        if (opts?.signal?.aborted) {
+          cancelled = true;
+          break;
+        }
+        failed += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        errors.push({ sourceId: item.sourceId, message });
+        try {
+          this.db.prepare("UPDATE media_meta SET vision_status = 'failed' WHERE source_id = ?").run(item.sourceId);
+        } catch {
+        }
+      }
+      done += 1;
+      opts?.onProgress?.({ done, total, tagged, failed });
+    }
+    return {
+      ok: true,
+      total,
+      tagged,
+      failed,
+      cancelled,
+      model,
+      errors
+    };
+  }
   setGalleyAdapter(galley) {
     this.galleyAdapter = galley;
   }
@@ -4198,7 +4384,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fundus_fts USING fts5(
         name: "fundus_tag_media",
         owner: PLUGIN,
         category: "archive-intake",
-        description: "Ingest or retag media (PNG/JPEG/GIF/WebP/SVG) in the Fundus archive.",
+        description: "Ingest or retag media (PNG/JPEG/GIF/WebP/SVG) in the Fundus archive. GUARDRAIL: Never call read_image on more than 4 images inside a long authoring session \u2014 for bulk tagging (>4 images), use the Fundus Auto-tag action or a fresh zero-history subagent.",
         searchTerms: ["media", "image", "caption", "tag"],
         parametersSchema: {
           type: "object",
@@ -4585,6 +4771,84 @@ function createFundusHttpHandler(vault, opts) {
         sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
+      if (method === "GET" && path === "/api/fundus/vision/status") {
+        if (!opts?.vision) {
+          sendJson(res, 200, {
+            ok: true,
+            tier: "none",
+            models: [],
+            preferredLocal: null,
+            preferredCloud: null,
+            untaggedCount: vault.listUntaggedMedia().length,
+            progress: { running: false, done: 0, total: 0, tagged: 0, failed: 0, model: "" }
+          });
+          return;
+        }
+        const status = await opts.vision.getStatus();
+        sendJson(res, 200, status);
+        return;
+      }
+      if (method === "POST" && path === "/api/fundus/media/auto-tag") {
+        let body;
+        try {
+          const raw = await readBody(req);
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          sendJson(res, 400, { ok: false, code: "BAD_REQUEST", message: "Invalid JSON" });
+          return;
+        }
+        if (!opts?.vision) {
+          sendJson(res, 400, {
+            ok: false,
+            code: "NO_VISION_MODEL",
+            message: "No vision controller mounted"
+          });
+          return;
+        }
+        if (body.cancel === true) {
+          sendJson(res, 200, opts.vision.cancel());
+          return;
+        }
+        const result = await opts.vision.runBatch({
+          provider: typeof body.provider === "string" ? body.provider.trim() : void 0,
+          model: typeof body.model === "string" ? body.model.trim() : void 0,
+          sourceIds: Array.isArray(body.sourceIds) ? body.sourceIds.map((s) => String(s)) : void 0,
+          force: Boolean(body.force)
+        });
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+      if (method === "POST" && path === "/api/fundus/media/update") {
+        let body;
+        try {
+          const raw = await readBody(req);
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          sendJson(res, 400, { ok: false, code: "BAD_REQUEST", message: "Invalid JSON" });
+          return;
+        }
+        const sourceId = typeof body.sourceId === "string" ? body.sourceId.trim() : "";
+        const title = typeof body.title === "string" ? body.title.trim() : "";
+        const caption = typeof body.caption === "string" ? body.caption.trim() : "";
+        if (!sourceId || !title) {
+          sendJson(res, 400, {
+            ok: false,
+            code: "MISSING_FIELDS",
+            message: "sourceId and title are required"
+          });
+          return;
+        }
+        const tags = Array.isArray(body.tags) ? body.tags.map((x) => String(x).trim()).filter(Boolean) : void 0;
+        const result = vault.tagMedia({
+          sourceId,
+          title,
+          caption,
+          tags
+        });
+        if (result.ok) opts?.onMutate?.();
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
       sendJson(res, 404, { ok: false, code: "NOT_FOUND", message: `No route ${method} ${path}` });
     } catch (err) {
       sendJson(res, 500, {
@@ -4604,7 +4868,10 @@ function attachFundusRoutes(register, vault, opts) {
     "/api/fundus/item",
     "/api/fundus/blob",
     "/api/fundus/unimported-missions",
-    "/api/fundus/ingest"
+    "/api/fundus/ingest",
+    "/api/fundus/vision/status",
+    "/api/fundus/media/auto-tag",
+    "/api/fundus/media/update"
   ];
   const disposers = paths.map(
     (path) => register({
@@ -4617,6 +4884,291 @@ function attachFundusRoutes(register, vault, opts) {
   );
   return () => {
     for (const d of disposers) d();
+  };
+}
+
+// src/host/vision.ts
+var VISION_PROMPT = [
+  "Describe this image concisely for a searchable personal research & teaching archive.",
+  "Reply with ONLY a compact JSON object (no markdown fences) with these keys:",
+  '- "description": 1-2 clear sentences describing the subject, setting, and key visual details.',
+  '- "ocrText": exact visible text/labels in the image, or "" if none.',
+  '- "tags": array of 3-6 short lowercase keyword tags (e.g. ["cafe", "diagram", "street"]).'
+].join("\n");
+function isLocalVisionProvider(provider, baseUrl) {
+  const p = provider.trim().toLowerCase();
+  const u = (baseUrl ?? "").trim().toLowerCase();
+  if (p.includes("local") || p.includes("ollama") || p.includes("llama") || p.includes("vllm") || p.includes("lmstudio")) {
+    return true;
+  }
+  if (u.includes("127.0.0.1") || u.includes("localhost") || u.includes("0.0.0.0") || u.includes("[::1]")) {
+    return true;
+  }
+  return false;
+}
+function parseVisionJsonResponse(rawText) {
+  const cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/i, "").trim();
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]);
+      const desc = typeof parsed.description === "string" && parsed.description.trim() || typeof parsed.caption === "string" && parsed.caption.trim() || "";
+      const ocrText = typeof parsed.ocrText === "string" ? parsed.ocrText.trim() : "";
+      const rawTags = Array.isArray(parsed.tags) ? parsed.tags : Array.isArray(parsed.suggestedTags) ? parsed.suggestedTags : [];
+      const suggestedTags = rawTags.map((t) => String(t).trim().toLowerCase()).filter((t) => t.length > 0 && t.length <= 40).slice(0, 8);
+      if (desc) {
+        return { description: desc, ocrText, suggestedTags };
+      }
+    } catch {
+    }
+  }
+  return {
+    description: cleaned.slice(0, 500),
+    ocrText: "",
+    suggestedTags: []
+  };
+}
+async function discoverVisionModels(llm) {
+  if (!llm) {
+    return { tier: "none", models: [], preferredLocal: null, preferredCloud: null };
+  }
+  const rawEntries = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addEntry = (item, fallbackProvider, fallbackBaseUrl) => {
+    const provider = typeof item.provider === "string" && item.provider.trim() || fallbackProvider || "";
+    const model = typeof item.model === "string" && item.model.trim() || typeof item.id === "string" && item.id.trim() || "";
+    if (!provider || !model) return;
+    const key = `${provider}:${model}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rawEntries.push({
+      provider,
+      model,
+      label: typeof item.label === "string" && item.label.trim() || typeof item.name === "string" && item.name.trim() || `${model} (${provider})`,
+      baseUrl: item.baseUrl ?? fallbackBaseUrl,
+      inputModalities: item.inputModalities,
+      vision: item.vision
+    });
+  };
+  try {
+    if (typeof llm.listProviders === "function") {
+      for (const p of llm.listProviders() ?? []) {
+        if (typeof p.listModels === "function") {
+          try {
+            const list = await p.listModels() ?? [];
+            for (const item of list) addEntry(item, p.id, p.baseUrl);
+          } catch {
+          }
+        }
+      }
+    }
+    if (rawEntries.length === 0 && typeof llm.listModels === "function") {
+      const list = await llm.listModels() ?? [];
+      for (const item of list) addEntry(item);
+    }
+  } catch {
+    return { tier: "none", models: [], preferredLocal: null, preferredCloud: null };
+  }
+  const visionModels = [];
+  for (const entry of rawEntries) {
+    let supportsImage = entry.vision === true || Array.isArray(entry.inputModalities) && entry.inputModalities.includes("image");
+    if (!supportsImage && entry.inputModalities === void 0 && typeof llm.resolveModelInfo === "function") {
+      try {
+        const info = await llm.resolveModelInfo(entry.provider, entry.model);
+        if (Array.isArray(info?.inputModalities) && info.inputModalities.includes("image")) {
+          supportsImage = true;
+        }
+      } catch {
+      }
+    }
+    if (supportsImage) {
+      visionModels.push({
+        id: `${entry.provider}:${entry.model}`,
+        provider: entry.provider,
+        model: entry.model,
+        label: entry.label,
+        isLocal: isLocalVisionProvider(entry.provider, entry.baseUrl)
+      });
+    }
+  }
+  visionModels.sort((a, b) => Number(b.isLocal) - Number(a.isLocal));
+  const preferredLocal = visionModels.find((m) => m.isLocal) ?? null;
+  const preferredCloud = visionModels.find((m) => !m.isLocal) ?? null;
+  const tier = preferredLocal ? "local" : preferredCloud ? "cloud" : "none";
+  return {
+    tier,
+    models: visionModels,
+    preferredLocal,
+    preferredCloud
+  };
+}
+function createLlmVisionAdapter(opts) {
+  const modelKey = `${opts.provider}:${opts.model}`;
+  return {
+    id: `llm-vision:${modelKey}`,
+    async describeMedia(input) {
+      if (typeof opts.llm.stream !== "function") {
+        throw new Error("LLM stream service unavailable");
+      }
+      let imageBlock;
+      if (opts.attachments && typeof opts.attachments.saveImage === "function") {
+        const ref = await opts.attachments.saveImage({
+          bytes: input.bytes,
+          mediaType: input.mimeType,
+          name: input.filename
+        });
+        imageBlock = { type: "image", attachment: ref };
+      } else {
+        imageBlock = {
+          type: "image",
+          data: input.bytes.toString("base64"),
+          mimeType: input.mimeType
+        };
+      }
+      const stream = opts.llm.stream({
+        provider: opts.provider,
+        model: opts.model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: VISION_PROMPT },
+              imageBlock
+            ]
+          }
+        ],
+        signal: input.signal
+      });
+      let text = "";
+      for await (const chunk of stream) {
+        if (!chunk || typeof chunk !== "object") continue;
+        const c = chunk;
+        if (typeof c.delta === "string") {
+          text += c.delta;
+        } else if (c.type === "text-delta" && typeof c.text === "string") {
+          text += c.text;
+        } else if (c.type === "text" && typeof c.text === "string") {
+          text += c.text;
+        }
+      }
+      const parsed = parseVisionJsonResponse(text);
+      return {
+        description: parsed.description,
+        ocrText: parsed.ocrText,
+        suggestedTags: parsed.suggestedTags,
+        model: modelKey
+      };
+    }
+  };
+}
+function createFundusVisionController(vault, getDeps) {
+  let activeAbort = null;
+  let progress = {
+    running: false,
+    done: 0,
+    total: 0,
+    tagged: 0,
+    failed: 0,
+    model: ""
+  };
+  return {
+    async getStatus() {
+      const { llm } = getDeps();
+      const discovery = await discoverVisionModels(llm);
+      const untaggedCount = vault.listUntaggedMedia().length;
+      return {
+        ok: true,
+        ...discovery,
+        untaggedCount,
+        progress
+      };
+    },
+    cancel() {
+      if (activeAbort) {
+        activeAbort.abort();
+        return { ok: true, cancelled: true };
+      }
+      return { ok: true, cancelled: false };
+    },
+    async runBatch(opts) {
+      if (activeAbort) {
+        return { ok: false, code: "BUSY", message: "Auto-tagging batch already in progress" };
+      }
+      const { llm, attachments, onMutate } = getDeps();
+      let adapter = opts?.adapter;
+      let selectedModelLabel = "";
+      if (!adapter) {
+        const discovery = await discoverVisionModels(llm);
+        let chosen = null;
+        if (opts?.provider && opts?.model) {
+          chosen = discovery.models.find((m) => m.provider === opts.provider && m.model === opts.model) ?? {
+            id: `${opts.provider}:${opts.model}`,
+            provider: opts.provider,
+            model: opts.model,
+            label: `${opts.model} (${opts.provider})`,
+            isLocal: isLocalVisionProvider(opts.provider)
+          };
+        } else {
+          chosen = discovery.preferredLocal ?? discovery.preferredCloud;
+        }
+        if (!chosen || !llm) {
+          return {
+            ok: false,
+            code: "NO_VISION_MODEL",
+            message: "No vision-capable model is available. Edit captions manually or enable a vision model."
+          };
+        }
+        selectedModelLabel = chosen.id;
+        adapter = createLlmVisionAdapter({
+          llm,
+          attachments,
+          provider: chosen.provider,
+          model: chosen.model
+        });
+      }
+      const ac = new AbortController();
+      activeAbort = ac;
+      progress = {
+        running: true,
+        done: 0,
+        total: vault.listUntaggedMedia({ force: opts?.force, sourceIds: opts?.sourceIds }).length,
+        tagged: 0,
+        failed: 0,
+        model: selectedModelLabel
+      };
+      try {
+        const res = await vault.autoTagMediaBatch({
+          adapter,
+          sourceIds: opts?.sourceIds,
+          force: opts?.force,
+          signal: ac.signal,
+          onProgress: (p) => {
+            progress = {
+              running: true,
+              done: p.done,
+              total: p.total,
+              tagged: p.tagged,
+              failed: p.failed,
+              model: selectedModelLabel,
+              currentSourceId: p.currentSourceId
+            };
+          }
+        });
+        if (res.tagged > 0) onMutate?.();
+        progress = {
+          running: false,
+          done: res.total,
+          total: res.total,
+          tagged: res.tagged,
+          failed: res.failed,
+          model: res.model || selectedModelLabel
+        };
+        return res;
+      } finally {
+        activeAbort = null;
+        progress = { ...progress, running: false };
+      }
+    }
   };
 }
 
@@ -4787,10 +5339,27 @@ function attachIvoryShell(ctx, vault) {
   return refreshShelfBadge;
 }
 function attachHttp(ctx, vault, onMutate) {
+  let llmSvc = safeGet(ctx, "llm");
+  let attachmentsSvc = safeGet(
+    ctx,
+    "attachments"
+  );
+  withOptionalService(ctx, "llm", (_inner, svc) => {
+    llmSvc = svc;
+  });
+  withOptionalService(ctx, "attachments", (_inner, svc) => {
+    attachmentsSvc = svc;
+  });
+  const vision = createFundusVisionController(vault, () => ({
+    llm: llmSvc ?? safeGet(ctx, "llm"),
+    attachments: attachmentsSvc ?? safeGet(ctx, "attachments"),
+    onMutate
+  }));
   withOptionalService(ctx, "webServer", (innerCtx, webServer) => {
     if (!webServer.register) return;
     const unregister = attachFundusRoutes(webServer.register.bind(webServer), vault, {
-      onMutate
+      onMutate,
+      vision
     });
     innerCtx.effect(() => unregister, "fundus: /api/fundus/*");
   });

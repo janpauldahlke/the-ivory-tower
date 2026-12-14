@@ -46,6 +46,30 @@ type UnimportedMission = {
   fullPageCount: number
 }
 
+type VisionModelOption = {
+  id: string
+  provider: string
+  model: string
+  label: string
+  isLocal: boolean
+}
+
+type VisionStatusSnap = {
+  tier: 'local' | 'cloud' | 'none'
+  models: VisionModelOption[]
+  preferredLocal: VisionModelOption | null
+  preferredCloud: VisionModelOption | null
+  untaggedCount: number
+  progress: {
+    running: boolean
+    done: number
+    total: number
+    tagged: number
+    failed: number
+    model: string
+  }
+}
+
 const PAGE_LIMIT = 50
 const DEFAULT_VISIBLE_TAGS = 8
 
@@ -161,6 +185,108 @@ export function FundusPane(props: FundusSlotProps = {}) {
     null,
   )
   const [unimportedMissions, setUnimportedMissions] = useState<UnimportedMission[]>([])
+  const [visionStatus, setVisionStatus] = useState<VisionStatusSnap | null>(null)
+  const [selectedVisionModelId, setSelectedVisionModelId] = useState<string>('')
+  const [autoTagging, setAutoTagging] = useState(false)
+
+  const fetchVisionStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/fundus/vision/status')
+      if (!res.ok) return
+      const data = (await res.json()) as VisionStatusSnap & { ok?: boolean }
+      if (data?.ok) {
+        setVisionStatus(data)
+        setSelectedVisionModelId((cur) => {
+          if (cur && data.models.some((m) => m.id === cur)) return cur
+          return data.preferredLocal?.id ?? data.preferredCloud?.id ?? ''
+        })
+      }
+    } catch {
+      /* fail-open when offline */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeFilter === 'images') {
+      void fetchVisionStatus()
+    }
+  }, [typeFilter, fetchVisionStatus])
+
+  const handleAutoTag = useCallback(async () => {
+    if (!visionStatus || autoTagging) return
+    const chosen =
+      visionStatus.models.find((m) => m.id === selectedVisionModelId) ??
+      visionStatus.preferredLocal ??
+      visionStatus.preferredCloud
+    if (!chosen) return
+    setAutoTagging(true)
+    const pollId = setInterval(() => {
+      void fetchVisionStatus()
+    }, 1500)
+    try {
+      const res = await fetch('/api/fundus/media/auto-tag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: chosen.provider, model: chosen.model }),
+      })
+      const data = (await res.json()) as { ok?: boolean; tagged?: number; message?: string }
+      if (data?.ok) {
+        setNotice(t(locale, 'autoTagDoneNotice').replace('{tagged}', String(data.tagged ?? 0)))
+      } else if (data?.message) {
+        setNotice(data.message)
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      clearInterval(pollId)
+      setAutoTagging(false)
+      void fetchVisionStatus()
+      void refreshNowRef.current?.()
+    }
+  }, [visionStatus, autoTagging, selectedVisionModelId, fetchVisionStatus, locale])
+
+  const handleCancelAutoTag = useCallback(async () => {
+    try {
+      await fetch('/api/fundus/media/auto-tag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cancel: true }),
+      })
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const handleSaveMedia = useCallback(
+    async (input: { sourceId: string; title: string; caption: string; tags: string[] }) => {
+      try {
+        const res = await fetch('/api/fundus/media/update', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+        })
+        const data = (await res.json()) as { ok?: boolean; message?: string }
+        if (!res.ok || !data?.ok) {
+          setNotice(data?.message ?? 'Failed to save metadata')
+          return false
+        }
+        setLightboxItem((cur) =>
+          cur && cur.sourceId === input.sourceId
+            ? { ...cur, title: input.title, caption: input.caption, tags: input.tags }
+            : cur,
+        )
+        setNotice(t(locale, 'savedNotice'))
+        void refreshNowRef.current?.()
+        void fetchVisionStatus()
+        return true
+      } catch {
+        return false
+      }
+    },
+    [locale, fetchVisionStatus],
+  )
+
+  const refreshNowRef = useRef<(() => Promise<void>) | null>(null)
 
   const isSearch = query.trim().length > 0 && query.trim() !== '*'
   const effectiveSort: LibrarySortKey =
@@ -261,6 +387,9 @@ export function FundusPane(props: FundusSlotProps = {}) {
     })
     void loadUnimportedMissions(resolvedCwd)
   }, [fetchLibrary, loadUnimportedMissions, resolvedCwd])
+  refreshNowRef.current = async () => {
+    refreshAll()
+  }
 
   // Debounced reload when query / filters / sort change
   useEffect(() => {
@@ -793,6 +922,71 @@ export function FundusPane(props: FundusSlotProps = {}) {
       ) : null}
 
       <div className="dsh-fundus-list">
+        {typeFilter === 'images' && visionStatus && (visionStatus.untaggedCount > 0 || autoTagging || visionStatus.progress.running) ? (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 8px',
+              marginBottom: 6,
+              borderRadius: 6,
+              border: '1px solid var(--f-line)',
+              background: 'var(--f-desk)',
+              fontSize: 11.5,
+            }}
+          >
+            {autoTagging || visionStatus.progress.running ? (
+              <>
+                <span>
+                  {t(locale, 'autoTagRunning')
+                    .replace('{done}', String(visionStatus.progress.done))
+                    .replace('{total}', String(visionStatus.progress.total || visionStatus.untaggedCount))}
+                </span>
+                <button
+                  type="button"
+                  className="dsh-fundus-btn"
+                  onClick={() => void handleCancelAutoTag()}
+                >
+                  {t(locale, 'autoTagCancel')}
+                </button>
+              </>
+            ) : visionStatus.tier === 'local' ? (
+              <button
+                type="button"
+                className="dsh-fundus-btn dsh-fundus-btn-accent"
+                onClick={() => void handleAutoTag()}
+              >
+                ✨ {t(locale, 'autoTagLocalBtn').replace('{count}', String(visionStatus.untaggedCount))}
+              </button>
+            ) : visionStatus.tier === 'cloud' ? (
+              <>
+                <select
+                  value={selectedVisionModelId}
+                  onChange={(e: { target: { value: string } }) => setSelectedVisionModelId(e.target.value)}
+                  className="dsh-fundus-sort"
+                >
+                  {visionStatus.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="dsh-fundus-btn"
+                  onClick={() => void handleAutoTag()}
+                >
+                  ✨ {t(locale, 'autoTagCloudBtn').replace('{count}', String(visionStatus.untaggedCount))}
+                </button>
+              </>
+            ) : (
+              <span style={{ opacity: 0.78 }}>{t(locale, 'autoTagNoVisionHint')}</span>
+            )}
+          </div>
+        ) : null}
+
         {items.length === 0 ? (
           <div className="dsh-fundus-empty-box">
             <p className="dsh-fundus-empty">
@@ -866,6 +1060,7 @@ export function FundusPane(props: FundusSlotProps = {}) {
         busy={busy}
         onClose={() => setLightboxItem(null)}
         onInsertIntoGalley={(it) => void handleInsertMediaIntoGalley(it)}
+        onSaveMedia={handleSaveMedia}
       />
     </div>
   )
